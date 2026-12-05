@@ -1,0 +1,383 @@
+"""
+Pruebas de utils/ (funciones de la consola) y de los datos de demostración.
+
+Las funciones pedir_* usan input(). Para probarlas sin teclado se REEMPLAZA
+input() por una función falsa que entrega respuestas escritas de antemano
+(unittest.mock.patch). Así se comprueba que vuelven a preguntar cuando el
+usuario se equivoca.
+"""
+
+import io
+import unittest
+from contextlib import redirect_stdout
+from datetime import date
+from decimal import Decimal
+from unittest.mock import patch
+
+import main
+from config import Configuracion
+from exceptions import ConfiguracionError, DatosInvalidosError, PersistenciaError
+from models import EstadoConsulta
+from tests.test_clinica_service import crear_servicio
+from utils import (
+    formatear_decimal,
+    formatear_fecha,
+    formatear_pesos,
+    formatear_rut,
+    formatear_telefono,
+    mostrar_error_negocio,
+    mostrar_titulo,
+    pedir_confirmacion,
+    pedir_entero,
+    pedir_fecha,
+    pedir_opcion,
+    pedir_texto,
+)
+from utils.datos_demo import cargar_datos_demo, hay_datos_cargados
+
+
+def simular(funcion, respuestas, *args, **kwargs):
+    """Ejecuta 'funcion' como si el usuario escribiera 'respuestas' en orden.
+
+    Devuelve (resultado, preguntas_hechas, texto_impreso):
+      - preguntas_hechas: lista con cada mensaje que mostró input()
+      - texto_impreso: todo lo que la función imprimió con print()
+    """
+    entradas = iter(respuestas)
+    preguntas = []
+
+    def input_falso(mensaje=""):
+        preguntas.append(mensaje)
+        return next(entradas)  # la siguiente respuesta "tecleada"
+
+    salida = io.StringIO()
+    with patch("builtins.input", input_falso), redirect_stdout(salida):
+        resultado = funcion(*args, **kwargs)
+    return resultado, preguntas, salida.getvalue()
+
+
+# ======================================================================
+# 1. PEDIR DATOS (vuelven a preguntar si se escribe mal)
+# ======================================================================
+class TestPedirEntero(unittest.TestCase):
+
+    def test_repite_hasta_recibir_un_entero(self) -> None:
+        resultado, preguntas, salida = simular(
+            pedir_entero, ["abc", "5.5", "", "5.000", " 42 "], "Precio: "
+        )
+        self.assertEqual(resultado, 42)
+        self.assertEqual(len(preguntas), 5)  # preguntó 5 veces
+        self.assertEqual(salida.count("Debe ingresar un número entero"), 4)
+
+    def test_acepta_negativos(self) -> None:
+        # Que sea > 0 es regla del MODELO; utils solo revisa que sea número
+        self.assertEqual(simular(pedir_entero, ["-500"], "Precio: ")[0], -500)
+
+    def test_enter_mantiene_el_valor_actual(self) -> None:
+        resultado, preguntas, _ = simular(
+            pedir_entero, [""], "Cantidad", valor_actual=3
+        )
+        self.assertEqual(resultado, 3)
+        self.assertIn("Enter = mantener 3", preguntas[0])
+
+    def test_con_valor_actual_igual_acepta_uno_nuevo(self) -> None:
+        resultado, _, _ = simular(pedir_entero, ["x", "7"], "Cantidad", valor_actual=3)
+        self.assertEqual(resultado, 7)
+
+
+class TestPedirTexto(unittest.TestCase):
+
+    def test_quita_espacios_externos(self) -> None:
+        self.assertEqual(simular(pedir_texto, ["  Ana  "], "Nombre: ")[0], "Ana")
+
+    def test_texto_vacio_se_devuelve_para_que_lo_rechace_el_modelo(self) -> None:
+        # No repite: "no puede estar vacío" es regla del modelo (DRY)
+        resultado, preguntas, _ = simular(pedir_texto, [""], "Nombre: ")
+        self.assertEqual(resultado, "")
+        self.assertEqual(len(preguntas), 1)
+
+    def test_enter_mantiene_el_valor_actual(self) -> None:
+        resultado, preguntas, _ = simular(
+            pedir_texto, ["   "], "Indicaciones", valor_actual="1 c/12h"
+        )
+        self.assertEqual(resultado, "1 c/12h")
+        self.assertIn("mantener '1 c/12h'", preguntas[0])
+
+
+class TestPedirFecha(unittest.TestCase):
+
+    def test_formato_chileno_con_guion_o_barra(self) -> None:
+        for escrito in ("25-12-2020", "25/12/2020", "  25-12-2020 "):
+            with self.subTest(escrito=escrito):
+                self.assertEqual(
+                    simular(pedir_fecha, [escrito], "Fecha: ")[0], date(2020, 12, 25)
+                )
+
+    def test_acepta_dia_y_mes_sin_cero(self) -> None:
+        self.assertEqual(simular(pedir_fecha, ["5-3-2021"], "F: ")[0], date(2021, 3, 5))
+
+    def test_repite_si_la_fecha_no_sirve(self) -> None:
+        respuestas = [
+            "",  # solo Enter
+            "2020-12-25",  # formato AAAA-MM-DD (no es el acordado)
+            "31-02-2025",  # el 31 de febrero no existe
+            "hola",
+            "25-12-2020",  # recién esta sirve
+        ]
+        resultado, _, salida = simular(pedir_fecha, respuestas, "Fecha: ")
+        self.assertEqual(resultado, date(2020, 12, 25))
+        self.assertEqual(salida.count("Fecha inválida"), 4)
+
+    def test_devuelve_date_sin_hora(self) -> None:
+        resultado = simular(pedir_fecha, ["25-12-2020"], "Fecha: ")[0]
+        self.assertIs(type(resultado), date)  # date, NO datetime
+
+    def test_enter_mantiene_la_fecha_actual(self) -> None:
+        actual = date(2019, 4, 8)
+        resultado, preguntas, _ = simular(pedir_fecha, [""], "Fecha", actual)
+        self.assertEqual(resultado, actual)
+        self.assertIn("08-04-2019", preguntas[0])  # se muestra cuál se mantiene
+        # Y si escribe otra, se usa la nueva
+        nueva = simular(pedir_fecha, ["01-01-2020"], "Fecha", actual)[0]
+        self.assertEqual(nueva, date(2020, 1, 1))
+
+
+class TestPedirOpcion(unittest.TestCase):
+
+    def test_repite_si_esta_fuera_del_menu(self) -> None:
+        resultado, _, salida = simular(
+            pedir_opcion, ["9", "-1", "x", "3"], "Opción: ", 0, 5
+        )
+        self.assertEqual(resultado, 3)
+        self.assertEqual(salida.count("Opción inválida"), 2)  # 9 y -1
+        self.assertEqual(salida.count("Debe ingresar"), 1)  # "x"
+
+    def test_acepta_los_extremos(self) -> None:
+        self.assertEqual(simular(pedir_opcion, ["0"], "Op: ", 0, 5)[0], 0)
+        self.assertEqual(simular(pedir_opcion, ["5"], "Op: ", 0, 5)[0], 5)
+
+
+class TestPedirConfirmacion(unittest.TestCase):
+
+    def test_respuestas_validas(self) -> None:
+        casos = [("s", True), ("SI", True), ("sí", True), (" n ", False), ("No", False)]
+        for respuesta, esperado in casos:
+            with self.subTest(respuesta=respuesta):
+                resultado = simular(pedir_confirmacion, [respuesta], "¿?")[0]
+                self.assertIs(resultado, esperado)
+
+    def test_repite_si_no_es_si_o_no(self) -> None:
+        resultado, preguntas, _ = simular(pedir_confirmacion, ["quizás", "", "s"], "¿?")
+        self.assertTrue(resultado)
+        self.assertEqual(len(preguntas), 3)
+
+
+# ======================================================================
+# 2. MOSTRAR DATOS
+# ======================================================================
+class TestFormatear(unittest.TestCase):
+
+    def test_formatear_fecha(self) -> None:
+        self.assertEqual(formatear_fecha(date(2020, 12, 25)), "25-12-2020")
+        self.assertEqual(formatear_fecha(date(2021, 3, 5)), "05-03-2021")
+
+    def test_formatear_pesos_con_punto_de_miles(self) -> None:
+        casos = [(0, "$0"), (500, "$500"), (15000, "$15.000"), (1234567, "$1.234.567")]
+        for monto, esperado in casos:
+            with self.subTest(monto=monto):
+                self.assertEqual(formatear_pesos(monto), esperado)
+
+    def test_formatear_decimal_con_punto_de_miles_y_coma_decimal(self) -> None:
+        casos = [
+            ("0", "0,00"),
+            ("5", "5,00"),
+            ("1034.97", "1.034,97"),
+            ("1234567.8", "1.234.567,80"),
+        ]
+        for valor, esperado in casos:
+            with self.subTest(valor=valor):
+                self.assertEqual(formatear_decimal(Decimal(valor)), esperado)
+
+    def test_formatear_decimal_redondea_hacia_arriba_el_medio(self) -> None:
+        # El formato de Python solo daría "0,00" y "1.034,96" (redondeo al par)
+        casos = [("0.005", "0,01"), ("1034.965", "1.034,97"), ("2.994", "2,99")]
+        for valor, esperado in casos:
+            with self.subTest(valor=valor):
+                self.assertEqual(formatear_decimal(Decimal(valor)), esperado)
+
+    def test_formatear_decimal_con_un_decimal_para_temperaturas(self) -> None:
+        casos = [
+            ("31.2", "31,2"),
+            ("31.25", "31,3"),
+            ("28", "28,0"),
+            ("-5.55", "-5,6"),
+            ("-0.04", "0,0"),  # sin "-0,0"
+        ]
+        for valor, esperado in casos:
+            with self.subTest(valor=valor):
+                self.assertEqual(formatear_decimal(Decimal(valor), 1), esperado)
+
+    def test_formatear_rut_con_puntos(self) -> None:
+        casos = [
+            ("12345678-5", "12.345.678-5"),
+            ("7654321-6", "7.654.321-6"),
+            ("10000013-K", "10.000.013-K"),
+            ("abc", "abc"),  # sin la forma CUERPO-DV: se muestra igual
+            ("١٢٣-4", "١٢٣-4"),  # dígitos árabes: no se convierten
+        ]
+        for rut, esperado in casos:
+            with self.subTest(rut=rut):
+                self.assertEqual(formatear_rut(rut), esperado)
+
+    def test_formatear_telefono_chileno(self) -> None:
+        casos = [
+            ("912345678", "+56 9 1234 5678"),
+            ("223456789", "+56 2 2345 6789"),  # fijo de Santiago
+            ("12345", "12345"),  # sin 9 dígitos: se muestra igual
+        ]
+        for telefono, esperado in casos:
+            with self.subTest(telefono=telefono):
+                self.assertEqual(formatear_telefono(telefono), esperado)
+
+    def test_mostrar_titulo_centrado_de_80(self) -> None:
+        salida = io.StringIO()
+        with patch("utils.utilidades.limpiar_pantalla"), redirect_stdout(salida):
+            mostrar_titulo("PROPIETARIOS", "Listado")
+        lineas = salida.getvalue().splitlines()
+        self.assertEqual(lineas[0], "=" * 80)
+        self.assertEqual(lineas[1].strip(), "PROPIETARIOS - LISTADO")
+        self.assertEqual(len(lineas[1]) - len(lineas[1].lstrip()), 29)  # centrado
+        self.assertEqual(lineas[2], "=" * 80)
+
+    def test_mostrar_error_negocio(self) -> None:
+        salida = io.StringIO()
+        with redirect_stdout(salida):
+            mostrar_error_negocio(DatosInvalidosError("El precio debe ser mayor a 0."))
+        texto = salida.getvalue()
+        self.assertIn("[!] REGLA DE NEGOCIO: El precio debe ser mayor a 0.", texto)
+        self.assertIn("No se guardó ningún cambio. Intente nuevamente.", texto)
+
+
+# ======================================================================
+# 3. DATOS DE DEMOSTRACIÓN
+# ======================================================================
+class TestDatosDemo(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.servicio = crear_servicio(self)
+
+    def test_carga_sin_errores_y_cuenta_bien(self) -> None:
+        # Si una regla del modelo cambiara y el demo no la cumpliera,
+        # cargar_datos_demo lanzaría VetCareError y este test fallaría
+        resumen = cargar_datos_demo(self.servicio)
+        self.assertEqual(
+            resumen,
+            {
+                "propietarios": 2,
+                "veterinarios": 2,
+                "mascotas": 4,
+                "medicamentos": 3,
+                "consultas": 3,
+            },
+        )
+
+    def test_hay_datos_cargados(self) -> None:
+        self.assertFalse(hay_datos_cargados(self.servicio))  # sistema vacío
+        cargar_datos_demo(self.servicio)
+        self.assertTrue(hay_datos_cargados(self.servicio))
+
+    def test_consultas_quedan_en_distintos_estados(self) -> None:
+        cargar_datos_demo(self.servicio)
+        estados = [c.estado for c in self.servicio.listar_consultas()]
+        self.assertEqual(
+            estados,
+            [
+                EstadoConsulta.AGENDADA,
+                EstadoConsulta.AGENDADA,
+                EstadoConsulta.EN_ATENCION,
+            ],
+        )
+
+    def test_la_consulta_en_atencion_se_puede_completar(self) -> None:
+        # El demo deja todo listo para mostrar el flujo de cobro
+        cargar_datos_demo(self.servicio)
+        consulta = self.servicio.finalizar_consulta(3)
+        self.assertEqual(consulta.estado, EstadoConsulta.COMPLETADA)
+        # 18.000 (base) + 2 x 3.000 (Meloxicam) = 24.000
+        self.assertEqual(self.servicio.calcular_costo_consulta(3), 24000)
+
+    def test_incluye_casos_para_mostrar_avisos(self) -> None:
+        cargar_datos_demo(self.servicio)
+        firulais = self.servicio.buscar_mascota_por_id(1)
+        ivermectina = self.servicio.buscar_medicamento_por_nombre("Ivermectina")
+        assert firulais is not None and ivermectina is not None
+        self.assertTrue(firulais.es_paciente_geriatrico())  # aviso GERIÁTRICO
+        self.assertEqual(ivermectina.stock, 0)  # aviso SIN STOCK
+
+
+# ======================================================================
+# 3. PUNTO DE ENTRADA (main.py): cerrar sin mostrar el traceback
+# ======================================================================
+class TestMain(unittest.TestCase):
+    """main() se prueba SIN abrir la BD real: armar_servicio y el menú se
+    reemplazan con patch por versiones falsas que lanzan cada error."""
+
+    def ejecutar_main(self, error: BaseException) -> str:
+        salida = io.StringIO()
+        with (
+            patch("main.Configuracion"),  # no lee el .env real
+            patch("main.ConexionDB"),  # no crea database/clinica_vetcare.db
+            patch("main.armar_servicio"),
+            patch("main.armar_servicio_dolar"),  # sin internet ni tabla DIVISA
+            patch("main.armar_servicio_clima"),  # sin internet
+            patch("main.iniciar_menu_principal", side_effect=error),
+            redirect_stdout(salida),
+        ):
+            main.main()  # si el error escapara, el test fallaría aquí
+        return salida.getvalue()
+
+    def test_ctrl_c_o_fin_de_entrada_salen_con_un_mensaje(self) -> None:
+        for error in (KeyboardInterrupt(), EOFError()):
+            with self.subTest(error=type(error).__name__):
+                self.assertIn("Saliendo de VetCare", self.ejecutar_main(error))
+
+    def test_error_inesperado_no_muestra_detalles_internos(self) -> None:
+        bug = RuntimeError(r"C:\ruta\secreta.py linea 42 en _metodo_interno")
+        salida = self.ejecutar_main(bug)
+        self.assertIn("error inesperado", salida)
+        for detalle in ("Traceback", "secreta", "RuntimeError", "_metodo"):
+            self.assertNotIn(detalle, salida)
+
+    def test_error_al_iniciar_la_bd_dice_que_paso(self) -> None:
+        salida = io.StringIO()
+        with (
+            patch("main.Configuracion"),
+            patch("main.ConexionDB"),
+            patch("main.armar_servicio", side_effect=PersistenciaError("BD dañada")),
+            redirect_stdout(salida),
+        ):
+            main.main()
+        self.assertIn("No se pudo iniciar VetCare: BD dañada", salida.getvalue())
+
+    def test_armar_servicio_clima_usa_la_configuracion(self) -> None:
+        # Solo arma las piezas: no va a internet hasta que se pide el clima
+        configuracion = Configuracion("clavedeprueba1234567890", "Nacimiento")
+        servicio_clima = main.armar_servicio_clima(configuracion)
+        self.assertEqual(servicio_clima.comuna_sucursal, "Nacimiento")
+
+    def test_sin_env_no_inicia_ni_abre_la_bd(self) -> None:
+        # Fail-fast: el .env se revisa ANTES de tocar la base de datos
+        salida = io.StringIO()
+        falla = ConfiguracionError("Falta WEATHER_API_KEY en el archivo .env.")
+        with (
+            patch("main.Configuracion.cargar", side_effect=falla),
+            patch("main.ConexionDB") as conexion,
+            redirect_stdout(salida),
+        ):
+            main.main()
+        self.assertIn("No se pudo iniciar VetCare: Falta", salida.getvalue())
+        conexion.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

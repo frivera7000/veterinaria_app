@@ -1,0 +1,336 @@
+"""
+DAO de los veterinarios: tabla VETERINARIO + 2 intermedias N:M
+(VETERINARIO_ESPECIALIDAD y VETERINARIO_ESPECIE), que se borran con él
+(ON DELETE CASCADE). Las reglas las revisan el modelo y el servicio antes.
+"""
+
+import sqlite3
+from typing import Dict, List, Optional
+
+from dao.base_dao import BaseDAO
+from dao.especialidad_dao import EspecialidadDAO
+from dao.especie_dao import EspecieDAO
+from exceptions import ElementoNoEncontradoError, PersistenciaError
+from models import Especialidad, Especie, Veterinario
+
+_MENSAJE_RUT_DUPLICADO = "Ya existe un veterinario con ese RUT."
+
+
+class VeterinarioDAO(BaseDAO):
+    """CRUD de veterinarios con sus especialidades y especies."""
+
+    def crear_tabla(self) -> None:
+        """Crea VETERINARIO y sus 2 tablas intermedias si no existen."""
+        # Mismos CHECK que PROPIETARIO
+        ddl_veterinario = """
+            CREATE TABLE IF NOT EXISTS VETERINARIO (
+                id_veterinario INTEGER PRIMARY KEY AUTOINCREMENT,
+                rut            TEXT    NOT NULL UNIQUE,
+                nombre         TEXT    NOT NULL,
+                apellido       TEXT    NOT NULL,
+                telefono       TEXT    NOT NULL,
+                CONSTRAINT chk_rut CHECK (
+                    rut GLOB '[0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9K]'
+                    OR rut GLOB '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9K]'
+                ),
+                CONSTRAINT chk_nombre CHECK (
+                    trim(nombre) <> '' AND nombre NOT GLOB '*[0-9]*'
+                ),
+                CONSTRAINT chk_apellido CHECK (
+                    trim(apellido) <> '' AND apellido NOT GLOB '*[0-9]*'
+                ),
+                CONSTRAINT chk_telefono CHECK (
+                    length(telefono) = 9 AND telefono NOT GLOB '*[^0-9]*'
+                )
+            ) STRICT;
+        """
+        # PK compuesta: el mismo par no se repite. CASCADE: al borrar el vet
+        # se borran sus filas (requiere PRAGMA foreign_keys = ON)
+        ddl_especialidades = """
+            CREATE TABLE IF NOT EXISTS VETERINARIO_ESPECIALIDAD (
+                id_veterinario  INTEGER NOT NULL,
+                id_especialidad INTEGER NOT NULL,
+                PRIMARY KEY (id_veterinario, id_especialidad),
+                FOREIGN KEY (id_veterinario)
+                    REFERENCES VETERINARIO (id_veterinario) ON DELETE CASCADE,
+                FOREIGN KEY (id_especialidad)
+                    REFERENCES ESPECIALIDAD (id_especialidad)
+            ) STRICT;
+        """
+        ddl_especies = """
+            CREATE TABLE IF NOT EXISTS VETERINARIO_ESPECIE (
+                id_veterinario INTEGER NOT NULL,
+                id_especie     INTEGER NOT NULL,
+                PRIMARY KEY (id_veterinario, id_especie),
+                FOREIGN KEY (id_veterinario)
+                    REFERENCES VETERINARIO (id_veterinario) ON DELETE CASCADE,
+                FOREIGN KEY (id_especie) REFERENCES ESPECIE (id_especie)
+            ) STRICT;
+        """
+        with self._abrir_sesion("preparar las tablas de veterinarios") as conn:
+            conn.execute(ddl_veterinario)
+            conn.execute(ddl_especialidades)
+            conn.execute(ddl_especies)
+
+    # ------------------------------------------------------------------
+    # C
+    # ------------------------------------------------------------------
+    def insertar(self, veterinario: Veterinario) -> None:
+        """Guarda el veterinario con sus especialidades y especies en UNA
+        transacción (nunca queda un veterinario sin especialidades)."""
+        if veterinario.id_veterinario is not None:
+            raise PersistenciaError("El veterinario ya está guardado.")
+        sql_veterinario = """
+            INSERT INTO VETERINARIO (rut, nombre, apellido, telefono)
+            VALUES (?, ?, ?, ?);
+        """
+        sql_especialidad = """
+            INSERT INTO VETERINARIO_ESPECIALIDAD (id_veterinario, id_especialidad)
+            VALUES (?, ?);
+        """
+        sql_especie = """
+            INSERT INTO VETERINARIO_ESPECIE (id_veterinario, id_especie)
+            VALUES (?, ?);
+        """
+        with self._abrir_sesion(
+            "guardar el veterinario", duplicado=_MENSAJE_RUT_DUPLICADO
+        ) as conn:
+            cursor = conn.execute(
+                sql_veterinario,
+                (
+                    veterinario.rut,
+                    veterinario.nombre,
+                    veterinario.apellido,
+                    veterinario.telefono,
+                ),
+            )
+            id_nuevo = cursor.lastrowid
+            for especialidad in veterinario.especialidades:
+                conn.execute(sql_especialidad, (id_nuevo, especialidad.id_especialidad))
+            for especie in veterinario.especies:
+                conn.execute(sql_especie, (id_nuevo, especie.id_especie))
+        if id_nuevo is None:
+            raise PersistenciaError("La base de datos no entregó el ID.")
+        veterinario.asignar_id(id_nuevo)
+
+    def agregar_especialidad(self, id_veterinario: int, id_especialidad: int) -> None:
+        """Le agrega una especialidad (fila en VETERINARIO_ESPECIALIDAD)."""
+        sql = """
+            INSERT INTO VETERINARIO_ESPECIALIDAD (id_veterinario, id_especialidad)
+            VALUES (?, ?);
+        """
+        with self._abrir_sesion(
+            "agregar la especialidad",
+            duplicado="El veterinario ya tiene esa especialidad.",
+            referencia="El veterinario o la especialidad no existen.",
+        ) as conn:
+            conn.execute(sql, (id_veterinario, id_especialidad))
+
+    def asignar_especie(self, id_veterinario: int, id_especie: int) -> None:
+        """Le asigna una especie (fila en VETERINARIO_ESPECIE)."""
+        sql = """
+            INSERT INTO VETERINARIO_ESPECIE (id_veterinario, id_especie)
+            VALUES (?, ?);
+        """
+        with self._abrir_sesion(
+            "asignar la especie",
+            duplicado="El veterinario ya atiende esa especie.",
+            referencia="El veterinario o la especie no existen.",
+        ) as conn:
+            conn.execute(sql, (id_veterinario, id_especie))
+
+    # ------------------------------------------------------------------
+    # R
+    # ------------------------------------------------------------------
+    def listar_todos(self) -> List[Veterinario]:
+        """Todos, por ID. Siempre 3 consultas, haya los que haya."""
+        sql = """
+            SELECT id_veterinario, rut, nombre, apellido, telefono
+            FROM VETERINARIO
+            ORDER BY id_veterinario;
+        """
+        with self._abrir_sesion("leer los veterinarios") as conn:
+            filas = conn.execute(sql).fetchall()
+            return self._armar_veterinarios(conn, filas, id_veterinario=None)
+
+    def obtener_por_id_estricto(self, id_veterinario: int) -> Veterinario:
+        """El veterinario con ese ID, o ElementoNoEncontradoError."""
+        veterinarios: List[Veterinario] = []
+        if self._es_id_posible(id_veterinario):
+            sql = """
+                SELECT id_veterinario, rut, nombre, apellido, telefono
+                FROM VETERINARIO
+                WHERE id_veterinario = ?;
+            """
+            with self._abrir_sesion("leer el veterinario") as conn:
+                filas = conn.execute(sql, (id_veterinario,)).fetchall()
+                veterinarios = self._armar_veterinarios(conn, filas, id_veterinario)
+        if not veterinarios:
+            raise ElementoNoEncontradoError(
+                f"El veterinario con ID {id_veterinario} no existe."
+            )
+        return veterinarios[0]
+
+    def obtener_por_rut_estricto(self, rut: str) -> Veterinario:
+        """El veterinario con ese RUT (normalizado), o ElementoNoEncontradoError."""
+        sql = "SELECT id_veterinario FROM VETERINARIO WHERE rut = ?;"
+        with self._abrir_sesion("buscar el veterinario") as conn:
+            fila = conn.execute(sql, (rut,)).fetchone()
+        if fila is None:
+            raise ElementoNoEncontradoError(
+                f"No se encontró un veterinario con el RUT '{rut}'."
+            )
+        return self.obtener_por_id_estricto(fila["id_veterinario"])
+
+    def existe_rut(self, rut: str) -> bool:
+        """¿Hay un veterinario con ese RUT (normalizado)?"""
+        sql = "SELECT EXISTS (SELECT 1 FROM VETERINARIO WHERE rut = ?);"
+        with self._abrir_sesion("buscar el veterinario") as conn:
+            respuesta = conn.execute(sql, (rut,)).fetchone()[0]
+        return respuesta == 1
+
+    # ------------------------------------------------------------------
+    # U
+    # ------------------------------------------------------------------
+    def actualizar(self, veterinario: Veterinario) -> None:
+        """Guarda los datos personales, incluido el RUT (especialidades y
+        especies tienen sus propios métodos)."""
+        sql = """
+            UPDATE VETERINARIO
+            SET rut = ?, nombre = ?, apellido = ?, telefono = ?
+            WHERE id_veterinario = ?;
+        """
+        with self._abrir_sesion(
+            "actualizar el veterinario", duplicado=_MENSAJE_RUT_DUPLICADO
+        ) as conn:
+            cursor = conn.execute(
+                sql,
+                (
+                    veterinario.rut,
+                    veterinario.nombre,
+                    veterinario.apellido,
+                    veterinario.telefono,
+                    veterinario.id_veterinario,
+                ),
+            )
+        if cursor.rowcount == 0:
+            raise ElementoNoEncontradoError(
+                f"El veterinario con ID {veterinario.id_veterinario} no existe."
+            )
+
+    # ------------------------------------------------------------------
+    # D
+    # ------------------------------------------------------------------
+    def quitar_especialidad(self, id_veterinario: int, id_especialidad: int) -> None:
+        """Le quita una especialidad; si no le quedaría ninguna, rollback
+        (se cuenta en la MISMA transacción)."""
+        sql_borrar = """
+            DELETE FROM VETERINARIO_ESPECIALIDAD
+            WHERE id_veterinario = ? AND id_especialidad = ?;
+        """
+        sql_contar = """
+            SELECT COUNT(*) FROM VETERINARIO_ESPECIALIDAD WHERE id_veterinario = ?;
+        """
+        with self._abrir_sesion("quitar la especialidad") as conn:
+            cursor = conn.execute(sql_borrar, (id_veterinario, id_especialidad))
+            if cursor.rowcount == 0:
+                raise ElementoNoEncontradoError(
+                    "El veterinario no tiene esa especialidad."
+                )
+            if conn.execute(sql_contar, (id_veterinario,)).fetchone()[0] == 0:
+                # Lanzar DENTRO del with: rollback y la fila borrada vuelve
+                raise PersistenciaError(
+                    "No se puede quitar la única especialidad del veterinario."
+                )
+
+    def eliminar(self, id_veterinario: int) -> None:
+        """Borra un veterinario sin consultas; sus filas intermedias se borran
+        solas (ON DELETE CASCADE)."""
+        sql = "DELETE FROM VETERINARIO WHERE id_veterinario = ?;"
+        with self._abrir_sesion(
+            "eliminar el veterinario",
+            referencia=(
+                "No se puede eliminar el veterinario: tiene consultas registradas."
+            ),
+        ) as conn:
+            cursor = conn.execute(sql, (id_veterinario,))
+        if cursor.rowcount == 0:
+            raise ElementoNoEncontradoError(
+                f"El veterinario con ID {id_veterinario} no existe."
+            )
+
+    # ------------------------------------------------------------------
+    # AYUDANTES INTERNOS
+    # ------------------------------------------------------------------
+    def _armar_veterinarios(
+        self,
+        conn: sqlite3.Connection,
+        filas: List[sqlite3.Row],
+        id_veterinario: Optional[int],
+    ) -> List[Veterinario]:
+        """Filas -> veterinarios con sus especialidades y especies.
+
+        Siempre 2 consultas más (uno por uno sería el problema N+1: 50 vets =
+        101 consultas). id_veterinario=None = todos.
+        """
+        if not filas:
+            return []
+        # "(? IS NULL OR ...)": None no filtra. ORDER BY rowid: orden de ingreso
+        sql_especialidades = """
+            SELECT ve.id_veterinario, e.id_especialidad, e.nombre_especialidad,
+                   e.es_quirurgica, e.atiende_exoticos
+            FROM VETERINARIO_ESPECIALIDAD AS ve
+            JOIN ESPECIALIDAD AS e ON e.id_especialidad = ve.id_especialidad
+            WHERE (? IS NULL OR ve.id_veterinario = ?)
+            ORDER BY ve.rowid;
+        """
+        sql_especies = """
+            SELECT ve.id_veterinario, e.id_especie, e.nombre_especie,
+                   e.es_exotica, e.edad_geriatrica
+            FROM VETERINARIO_ESPECIE AS ve
+            JOIN ESPECIE AS e ON e.id_especie = ve.id_especie
+            WHERE (? IS NULL OR ve.id_veterinario = ?)
+            ORDER BY ve.rowid;
+        """
+        datos = (id_veterinario, id_veterinario)
+
+        # Mapa de identidad: dos vets con MEDICINA GENERAL comparten el objeto
+        especialidades_leidas: Dict[int, Especialidad] = {}
+        especies_leidas: Dict[int, Especie] = {}
+        especialidades_de: Dict[int, List[Especialidad]] = {}
+        especies_de: Dict[int, List[Especie]] = {}
+
+        for fila in conn.execute(sql_especialidades, datos).fetchall():
+            clave = fila["id_especialidad"]
+            if clave not in especialidades_leidas:
+                especialidades_leidas[clave] = EspecialidadDAO._fila_a_especialidad(
+                    fila
+                )
+            especialidades_de.setdefault(fila["id_veterinario"], []).append(
+                especialidades_leidas[clave]
+            )
+        for fila in conn.execute(sql_especies, datos).fetchall():
+            clave = fila["id_especie"]
+            if clave not in especies_leidas:
+                especies_leidas[clave] = EspecieDAO._fila_a_especie(fila)
+            especies_de.setdefault(fila["id_veterinario"], []).append(
+                especies_leidas[clave]
+            )
+
+        veterinarios = []
+        for fila in filas:
+            id_vet = fila["id_veterinario"]
+            # Sin especialidades el constructor falla: se informa como dato dañado
+            veterinario = self._construir(
+                Veterinario,
+                rut=fila["rut"],
+                nombre=fila["nombre"],
+                apellido=fila["apellido"],
+                telefono=fila["telefono"],
+                especialidades=especialidades_de.get(id_vet, []),
+                id_veterinario=id_vet,
+            )
+            for especie in especies_de.get(id_vet, []):
+                veterinario.agregar_especie_atendida(especie)
+            veterinarios.append(veterinario)
+        return veterinarios

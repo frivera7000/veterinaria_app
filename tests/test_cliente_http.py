@@ -1,0 +1,195 @@
+"""
+Pruebas de ClienteHTTP SIN internet: la conexión se reemplaza por una
+simulada (Mock) que devuelve las respuestas o los errores que cada test
+necesita, y las pausas se anotan en una lista en vez de esperar de verdad.
+
+Cómo ejecutarlas (desde la carpeta del proyecto):
+    py -m unittest tests.test_cliente_http -v
+"""
+
+import json
+import unittest
+from decimal import Decimal
+from typing import List, Tuple
+from unittest import mock
+
+import requests
+
+from clientes import ClienteHTTP
+from exceptions import ServicioExternoError, VetCareError
+
+URL = "https://api.ejemplo.cl/datos"
+
+
+def respuesta(codigo: int, texto: str = '{"valor": 1034.97}') -> mock.Mock:
+    """Una respuesta simulada con su código y su texto JSON. Su .json()
+    convierte el texto de verdad (respeta parse_float)."""
+    simulada = mock.Mock(spec=requests.Response)
+    simulada.status_code = codigo
+    simulada.json.side_effect = lambda **opciones: json.loads(texto, **opciones)
+    return simulada
+
+
+def crear_cliente(
+    *resultados: object, **opciones: int
+) -> Tuple[ClienteHTTP, mock.Mock, List[float]]:
+    """Cliente con una conexión simulada: cada llamada a get() entrega el
+    siguiente de 'resultados' (una respuesta, o un error que se lanza).
+    Devuelve también la conexión (para contar llamadas) y las pausas."""
+    sesion = mock.Mock(spec=requests.Session)
+    sesion.get.side_effect = list(resultados)
+    pausas: List[float] = []
+    cliente = ClienteHTTP(sesion=sesion, esperar=pausas.append, **opciones)
+    return cliente, sesion, pausas
+
+
+class TestRespuestaCorrecta(unittest.TestCase):
+    def test_devuelve_el_json_convertido(self) -> None:
+        cliente, sesion, pausas = crear_cliente(respuesta(200))
+        self.assertEqual(cliente.obtener_json(URL), {"valor": Decimal("1034.97")})
+        self.assertEqual(sesion.get.call_count, 1)
+        self.assertEqual(pausas, [])
+
+    def test_los_decimales_llegan_como_decimal_exacto(self) -> None:
+        cliente, _, _ = crear_cliente(respuesta(200, '{"valor": 0.1}'))
+        valor = cliente.obtener_json(URL)["valor"]
+        self.assertIsInstance(valor, Decimal)
+        self.assertEqual(valor, Decimal("0.1"))
+
+    def test_envia_parametros_aparte_y_siempre_con_timeout(self) -> None:
+        cliente, sesion, _ = crear_cliente(respuesta(200), timeout_segundos=7)
+        cliente.obtener_json(URL, {"q": "San Pedro & Ñuñoa"})
+        sesion.get.assert_called_once_with(
+            URL, params={"q": "San Pedro & Ñuñoa"}, timeout=7
+        )
+
+    def test_cualquier_codigo_2xx_es_exito(self) -> None:
+        cliente, _, _ = crear_cliente(respuesta(201))
+        self.assertEqual(cliente.obtener_json(URL), {"valor": Decimal("1034.97")})
+
+
+class TestReintentos(unittest.TestCase):
+    def test_falla_pasajera_y_luego_responde(self) -> None:
+        fallas = {
+            "timeout": requests.Timeout(),
+            "sin conexión": requests.ConnectionError(),
+            "error 503": respuesta(503),
+            "error 429": respuesta(429),
+        }
+        for nombre, falla in fallas.items():
+            with self.subTest(falla=nombre):
+                cliente, sesion, pausas = crear_cliente(falla, respuesta(200))
+                self.assertEqual(
+                    cliente.obtener_json(URL), {"valor": Decimal("1034.97")}
+                )
+                self.assertEqual(sesion.get.call_count, 2)
+                self.assertEqual(pausas, [1])
+
+    def test_siempre_timeout_se_rinde_tras_el_maximo(self) -> None:
+        error = requests.Timeout()
+        cliente, sesion, pausas = crear_cliente(error, error, error)
+        with self.assertRaises(ServicioExternoError) as contexto:
+            cliente.obtener_json(URL)
+        self.assertEqual(sesion.get.call_count, 3)
+        # Pausa ANTES de cada reintento, no después del último
+        self.assertEqual(pausas, [1, 2])
+        self.assertIn("no respondió a tiempo", str(contexto.exception))
+        self.assertIn("3 veces", str(contexto.exception))
+        # El error original no se pierde (raise ... from error)
+        self.assertIs(contexto.exception.__cause__, error)
+
+    def test_siempre_sin_conexion(self) -> None:
+        error = requests.ConnectionError()
+        cliente, _, _ = crear_cliente(error, error, error)
+        with self.assertRaises(ServicioExternoError) as contexto:
+            cliente.obtener_json(URL)
+        self.assertIn("No hay conexión", str(contexto.exception))
+
+    def test_timeout_al_conectar_se_informa_como_demora(self) -> None:
+        # ConnectTimeout es Timeout Y ConnectionError: debe ganar "a tiempo"
+        error = requests.ConnectTimeout()
+        cliente, _, _ = crear_cliente(error, error, error)
+        with self.assertRaises(ServicioExternoError) as contexto:
+            cliente.obtener_json(URL)
+        self.assertIn("no respondió a tiempo", str(contexto.exception))
+
+    def test_siempre_error_del_servidor(self) -> None:
+        cliente, sesion, _ = crear_cliente(
+            respuesta(500), respuesta(502), respuesta(500)
+        )
+        with self.assertRaises(ServicioExternoError) as contexto:
+            cliente.obtener_json(URL)
+        self.assertEqual(sesion.get.call_count, 3)
+        self.assertIn("código 500", str(contexto.exception))
+
+    def test_pausa_crece_al_doble(self) -> None:
+        error = requests.Timeout()
+        cliente, _, pausas = crear_cliente(
+            error, error, error, error, max_intentos=4, pausa_segundos=2
+        )
+        with self.assertRaises(ServicioExternoError):
+            cliente.obtener_json(URL)
+        self.assertEqual(pausas, [2, 4, 8])
+
+    def test_con_un_solo_intento_no_reintenta(self) -> None:
+        cliente, sesion, pausas = crear_cliente(requests.Timeout(), max_intentos=1)
+        with self.assertRaises(ServicioExternoError):
+            cliente.obtener_json(URL)
+        self.assertEqual(sesion.get.call_count, 1)
+        self.assertEqual(pausas, [])
+
+
+class TestErroresPermanentes(unittest.TestCase):
+    def test_errores_4xx_no_se_reintentan(self) -> None:
+        for codigo in (400, 401, 403, 404):
+            with self.subTest(codigo=codigo):
+                cliente, sesion, pausas = crear_cliente(respuesta(codigo))
+                with self.assertRaises(ServicioExternoError) as contexto:
+                    cliente.obtener_json(URL)
+                self.assertEqual(sesion.get.call_count, 1)
+                self.assertEqual(pausas, [])
+                self.assertIn(f"código {codigo}", str(contexto.exception))
+
+    def test_otra_falla_de_requests_no_se_reintenta(self) -> None:
+        error = requests.TooManyRedirects()
+        cliente, sesion, _ = crear_cliente(error)
+        with self.assertRaises(ServicioExternoError) as contexto:
+            cliente.obtener_json(URL)
+        self.assertEqual(sesion.get.call_count, 1)
+        self.assertIs(contexto.exception.__cause__, error)
+
+    def test_json_ilegible_es_error_sin_reintentar(self) -> None:
+        cliente, sesion, _ = crear_cliente(respuesta(200, "<html>caido</html>"))
+        with self.assertRaises(ServicioExternoError) as contexto:
+            cliente.obtener_json(URL)
+        self.assertEqual(sesion.get.call_count, 1)
+        self.assertIsInstance(contexto.exception.__cause__, ValueError)
+
+    def test_el_error_es_de_vetcare(self) -> None:
+        # Así las pantallas lo atrapan con el mismo except VetCareError
+        self.assertTrue(issubclass(ServicioExternoError, VetCareError))
+
+
+class TestConfiguracion(unittest.TestCase):
+    def test_solo_acepta_https(self) -> None:
+        for url in ("http://api.ejemplo.cl", "ftp://api.ejemplo.cl", "api.ejemplo.cl"):
+            with self.subTest(url=url):
+                cliente, sesion, _ = crear_cliente(respuesta(200))
+                with self.assertRaises(ValueError):
+                    cliente.obtener_json(url)
+                sesion.get.assert_not_called()
+
+    def test_numeros_de_configuracion_invalidos(self) -> None:
+        for campo in ("timeout_segundos", "max_intentos", "pausa_segundos"):
+            for valor in (0, -1, 1.5, True):
+                with self.subTest(campo=campo, valor=valor):
+                    with self.assertRaises(ValueError):
+                        ClienteHTTP(**{campo: valor})  # type: ignore[arg-type]
+
+    def test_sin_sesion_crea_una_real(self) -> None:
+        # El programa no le pasa sesión: debe poder crearse igual
+        ClienteHTTP()
+
+
+if __name__ == "__main__":
+    unittest.main()

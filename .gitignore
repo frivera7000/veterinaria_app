@@ -1,0 +1,17 @@
+# Secretos locales (la plantilla .env.example SÍ se entrega)
+.env
+
+# Entorno virtual (se recrea con: pip install -r requirements.txt)
+venv/
+.venv/
+
+# Base de datos local (se crea sola al abrir el programa)
+database/*.db
+
+# Configuración local de Claude Code y bitácora de trabajo (no son parte del programa)
+.claude/
+CLAUDE.md
+
+# Archivos generados por Python
+__pycache__/
+*.pyc
