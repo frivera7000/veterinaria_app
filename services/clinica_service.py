@@ -1,9 +1,10 @@
 """ClinicaService: todas las reglas de negocio de la clínica."""
 
 import re
+from dataclasses import dataclass
 from datetime import date
 from difflib import get_close_matches
-from typing import Callable, List, Optional, TypeVar
+from typing import Callable, List, Optional, Tuple, TypeVar
 from dao import (
     ConsultaDAO,
     EspecialidadDAO,
@@ -25,6 +26,7 @@ from models import (
     RecetaMedica,
     DetalleConsulta,
     Consulta,
+    Feriado,
 )
 from models.comunas import comunas_parecidas
 from models.validaciones import (
@@ -40,7 +42,9 @@ from exceptions import (
     ElementoNoEncontradoError,
     StockInsuficienteError,
     OperacionInvalidaError,
+    ServicioExternoError,
 )
+from services.feriado_service import FeriadoService
 
 # "Cualquier tipo": _buscar_o_none(dao.obtener_por_id_estricto, 1) -> Medicamento
 T = TypeVar("T")
@@ -50,6 +54,18 @@ T = TypeVar("T")
 SIMILITUD_MINIMA = 0.8
 # Unidades pegadas a un número ("500MG"); otra se avisa, no se rechaza
 UNIDADES_CONOCIDAS = frozenset({"MG", "MCG", "G", "KG", "ML", "L", "UI"})
+
+
+@dataclass(frozen=True)
+class ConsultasEnFeriado:
+    """Resultado de revisar la agenda contra los feriados (API 3).
+
+    @dataclass escribe el __init__; frozen=True lo deja inmutable."""
+
+    # (consulta, feriado) ordenadas por fecha: recepción debe confirmarlas
+    en_feriado: Tuple[Tuple[Consulta, Feriado], ...]
+    # No se pudo saber si son feriado (sin internet o año que la API no conoce)
+    sin_verificar: Tuple[Consulta, ...]
 
 
 class ClinicaService:
@@ -66,8 +82,10 @@ class ClinicaService:
         mascota_dao: MascotaDAO,
         medicamento_dao: MedicamentoDAO,
         consulta_dao: ConsultaDAO,
+        feriado_service: FeriadoService,
     ) -> None:
-        """Recibe los 7 DAO (inyectados) y carga los catálogos si faltan."""
+        """Recibe los 7 DAO y el servicio de feriados (inyectados) y carga los
+        catálogos si faltan."""
         self.__propietarios = propietario_dao
         self.__veterinarios = veterinario_dao
         self.__especies = especie_dao
@@ -75,6 +93,8 @@ class ClinicaService:
         self.__mascotas = mascota_dao
         self.__medicamentos = medicamento_dao
         self.__consultas = consulta_dao
+        # Para la regla de agendar en feriado (API 3)
+        self.__feriados = feriado_service
 
         self.__especies.cargar_catalogo(self.crear_catalogo_especies())
         self.__especialidades.cargar_catalogo(self.crear_catalogo_especialidades())
@@ -919,8 +939,10 @@ class ClinicaService:
         fecha_consulta: date,
         motivo: str,
         valor_base: int,
+        confirmar_feriado: bool = False,
     ) -> Consulta:
-        """Agenda una consulta (hoy o futura; el vet debe atender la especie)."""
+        """Agenda una consulta (hoy o futura; el vet debe atender la especie).
+        En un feriado, solo si 'confirmar_feriado' es True (hay quien atienda)."""
         # 1. La mascota y el veterinario deben existir
         mascota = self._obtener_mascota(id_mascota)
         veterinario = self.buscar_veterinario_por_id(id_veterinario)
@@ -951,9 +973,33 @@ class ClinicaService:
                 f"{mascota.especie.nombre_especie}."
             )
 
+        # 3c. Feriado (irrenunciable o no): solo con confirmación explícita
+        feriado = self._feriado_o_none(nueva_consulta.fecha_consulta)
+        if feriado is not None and confirmar_feriado is not True:
+            tipo = "feriado irrenunciable" if feriado.irrenunciable else "feriado"
+            raise OperacionInvalidaError(
+                f"El {nueva_consulta.fecha_consulta:%d-%m-%Y} es {tipo} "
+                f"({feriado.nombre}). Confirme que hay quien atienda para "
+                "agendar igual."
+            )
+
         # 4. Guardar al final, con su mascota
         self.__consultas.insertar(nueva_consulta, id_mascota)
         return nueva_consulta
+
+    def consultar_feriado(self, fecha: date) -> Optional[Feriado]:
+        """El feriado de esa fecha, o None si es un día normal (para que la
+        pantalla pregunte ANTES de agendar). Sin internet, ServicioExternoError:
+        "no sé" no es "no es feriado"."""
+        return self.__feriados.buscar_feriado(fecha)
+
+    def _feriado_o_none(self, fecha: date) -> Optional[Feriado]:
+        """Como consultar_feriado, pero sin internet da None: se agenda igual
+        (decidido con Fer: no se deja sin atención a un animal por la API)."""
+        try:
+            return self.__feriados.buscar_feriado(fecha)
+        except ServicioExternoError:
+            return None
 
     def _obtener_consulta(self, id_consulta: int) -> Consulta:
         """La consulta, o ElementoNoEncontradoError."""
@@ -1124,6 +1170,33 @@ class ClinicaService:
     def listar_consultas(self) -> List[Consulta]:
         """Todas las consultas."""
         return self.__consultas.listar_todas()
+
+    def revisar_consultas_en_feriados(self) -> ConsultasEnFeriado:
+        """Consultas AGENDADAS de hoy en adelante que caen en feriado, para
+        confirmar que alguien atiende (API 3). Una que no se puede revisar
+        queda aparte: no tumba la lista completa."""
+        hoy = date.today()
+        pendientes = sorted(
+            (
+                consulta
+                for consulta in self.__consultas.listar_todas()
+                if consulta.estado == EstadoConsulta.AGENDADA
+                and consulta.fecha_consulta >= hoy
+            ),
+            key=lambda consulta: (consulta.fecha_consulta, consulta.id_consulta or 0),
+        )
+        en_feriado: List[Tuple[Consulta, Feriado]] = []
+        sin_verificar: List[Consulta] = []
+        for consulta in pendientes:
+            # FeriadoService pide cada año una sola vez (memoria)
+            try:
+                feriado = self.__feriados.buscar_feriado(consulta.fecha_consulta)
+            except ServicioExternoError:
+                sin_verificar.append(consulta)
+                continue
+            if feriado is not None:
+                en_feriado.append((consulta, feriado))
+        return ConsultasEnFeriado(tuple(en_feriado), tuple(sin_verificar))
 
     # ==========================================
     # FACTURACIÓN

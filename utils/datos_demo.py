@@ -72,9 +72,16 @@ def cargar_datos_demo(servicio: ClinicaService) -> Dict[str, int]:
     servicio.registrar_medicamento("Ivermectina", 8000, 0)
 
     # --- Consultas en distintos estados, listas para seguir el flujo ---
+    # confirmar_feriado=True: si hoy o en una semana es feriado, la demo
+    # asume que hay quien atienda (si no, fallaría justo en un feriado)
     # 1. AGENDADA hoy: para probar "Iniciar atención"
     servicio.agendar_consulta(
-        firulais.id_mascota, carlos.id_veterinario, hoy, "Control geriátrico", 20000
+        firulais.id_mascota,
+        carlos.id_veterinario,
+        hoy,
+        "Control geriátrico",
+        20000,
+        confirmar_feriado=True,
     )
     # 2. AGENDADA en una semana, con la veterinaria de exóticos
     servicio.agendar_consulta(
@@ -83,10 +90,16 @@ def cargar_datos_demo(servicio: ClinicaService) -> Dict[str, int]:
         hoy + timedelta(days=7),
         "Revisión dental",
         25000,
+        confirmar_feriado=True,
     )
     # 3. EN_ATENCION con receta: para probar "Receta" y "Completar"
     cojera = servicio.agendar_consulta(
-        rocky.id_mascota, carlos.id_veterinario, hoy, "Cojera pata trasera", 18000
+        rocky.id_mascota,
+        carlos.id_veterinario,
+        hoy,
+        "Cojera pata trasera",
+        18000,
+        confirmar_feriado=True,
     )
     servicio.agregar_detalle_consulta(
         cojera.id_consulta, "Esguince leve", "Reposo y antiinflamatorio"

@@ -4,9 +4,10 @@ Pantalla de CONSULTAS. Flujo de una atención:
                                           +-> Cancelar
 """
 
+from datetime import date
 from typing import Dict, List, Optional, Tuple
 
-from exceptions import VetCareError
+from exceptions import ServicioExternoError, VetCareError
 from models import Consulta, EstadoConsulta, Mascota, Propietario, RecetaMedica
 from services import ClinicaService, DolarService
 from screens.dolar_screen import mostrar_total_en_dolares
@@ -208,14 +209,24 @@ def subflujo_agendar(servicio: ClinicaService) -> None:
         )
     id_veterinario = pedir_entero("ID del veterinario: ")
 
-    # 3. Datos de la consulta
+    # 3. Datos de la consulta (si es feriado se pregunta apenas se escribe)
     fecha = pedir_fecha("Fecha de la consulta (DD-MM-AAAA): ")
+    confirmar_feriado = preguntar_si_es_feriado(servicio, fecha)
+    if confirmar_feriado is None:
+        print("\nNo se agendó la consulta.")
+        pausar()
+        return
     motivo = pedir_texto("Motivo: ")
     valor_base = pedir_entero("Valor base de la consulta en pesos (ej: 20000): ")
 
     try:
         consulta = servicio.agendar_consulta(
-            mascota.id_mascota, id_veterinario, fecha, motivo, valor_base
+            mascota.id_mascota,
+            id_veterinario,
+            fecha,
+            motivo,
+            valor_base,
+            confirmar_feriado=confirmar_feriado,
         )
     except VetCareError as error:
         mostrar_error_negocio(error)
@@ -225,6 +236,28 @@ def subflujo_agendar(servicio: ClinicaService) -> None:
             f"{mascota.nombre} el {formatear_fecha(consulta.fecha_consulta)}."
         )
     pausar()
+
+
+def preguntar_si_es_feriado(
+    servicio: ClinicaService, fecha: date
+) -> Optional[bool]:
+    """Si la fecha es feriado, pregunta si se agenda igual (API 3).
+    Devuelve True = sí (confirmado), False = no es feriado o no se pudo
+    revisar, None = el usuario dijo que no."""
+    try:
+        feriado = servicio.consultar_feriado(fecha)
+    except ServicioExternoError:
+        # Decidido con Fer: sin internet se agenda igual, avisando
+        print("\n[!] No se pudo verificar si la fecha es feriado (sin conexión).")
+        print("    La consulta se puede agendar igual.")
+        return False
+    if feriado is None:
+        return False
+    tipo = "feriado irrenunciable" if feriado.irrenunciable else "feriado"
+    print(f"\n[!] El {formatear_fecha(fecha)} es {tipo}: {feriado.nombre}.")
+    if pedir_confirmacion("¿Hay quien atienda ese día? ¿Agendar igual?"):
+        return True
+    return None
 
 
 def subflujo_ver_detalle(

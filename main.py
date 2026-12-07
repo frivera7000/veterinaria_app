@@ -4,9 +4,15 @@ Punto de entrada: arma las piezas y arranca el menú.
     conexión -> DAOs -> servicio -> menú
     conexión -> cliente HTTP + DivisaDAO -> servicio del dólar -> menú
     configuración -> cliente HTTP + clave -> servicio del clima -> menú
+    cliente HTTP -> servicio de feriados -> servicio de la clínica y menú
 """
 
-from clientes import ClienteHTTP, MindicadorCliente, WeatherApiCliente
+from clientes import (
+    ClienteHTTP,
+    FeriadosCliente,
+    MindicadorCliente,
+    WeatherApiCliente,
+)
 from config import Configuracion
 from dao import (
     ConsultaDAO,
@@ -21,10 +27,12 @@ from dao import (
 from database import ConexionDB
 from exceptions import VetCareError
 from screens.menu_principal_screen import iniciar_menu_principal
-from services import ClimaService, ClinicaService, DolarService
+from services import ClimaService, ClinicaService, DolarService, FeriadoService
 
 
-def armar_servicio(conexion: ConexionDB) -> ClinicaService:
+def armar_servicio(
+    conexion: ConexionDB, servicio_feriados: FeriadoService
+) -> ClinicaService:
     """Crea los DAO y el servicio de la clínica (también lo usan los tests).
 
     El orden importa: una tabla con FOREIGN KEY va después de la que apunta.
@@ -45,6 +53,7 @@ def armar_servicio(conexion: ConexionDB) -> ClinicaService:
         mascota_dao=mascota_dao,
         medicamento_dao=medicamento_dao,
         consulta_dao=consulta_dao,
+        feriado_service=servicio_feriados,
     )
 
 
@@ -70,6 +79,13 @@ def armar_servicio_clima(configuracion: Configuracion) -> ClimaService:
     )
 
 
+def armar_servicio_feriados() -> FeriadoService:
+    """Crea las piezas de los feriados: sin BD ni clave (API pública; los
+    feriados quedan en memoria mientras el programa está abierto)."""
+    cliente_http = ClienteHTTP(timeout_segundos=3, max_intentos=2)
+    return FeriadoService(cliente=FeriadosCliente(cliente_http))
+
+
 MENSAJE_SALIDA = "\n\nSaliendo de VetCare... Lo ya guardado se mantiene."
 MENSAJE_ERROR_INESPERADO = (
     "\n[!] Ocurrió un error inesperado y VetCare se cerró.\n"
@@ -84,10 +100,13 @@ def main() -> None:
         configuracion = Configuracion.cargar()
         # Una sola conexión (database/clinica_vetcare.db) para los dos servicios
         conexion = ConexionDB()
-        servicio = armar_servicio(conexion)
+        servicio_feriados = armar_servicio_feriados()
+        servicio = armar_servicio(conexion, servicio_feriados)
         servicio_dolar = armar_servicio_dolar(conexion)
         servicio_clima = armar_servicio_clima(configuracion)
-        iniciar_menu_principal(servicio, servicio_dolar, servicio_clima)
+        iniciar_menu_principal(
+            servicio, servicio_dolar, servicio_clima, servicio_feriados
+        )
     except VetCareError as error:
         # Falla al iniciar (.env incompleto, BD bloqueada o dañada)
         print(f"[!] No se pudo iniciar VetCare: {error}")

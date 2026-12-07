@@ -10,15 +10,16 @@ usuario se equivoca.
 import io
 import unittest
 from contextlib import redirect_stdout
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
 import main
 from config import Configuracion
 from exceptions import ConfiguracionError, DatosInvalidosError, PersistenciaError
-from models import EstadoConsulta
+from models import EstadoConsulta, Feriado
 from tests.test_clinica_service import crear_servicio
+from tests.test_feriado_service import crear_feriado_service
 from utils import (
     formatear_decimal,
     formatear_fecha,
@@ -314,6 +315,16 @@ class TestDatosDemo(unittest.TestCase):
         self.assertTrue(firulais.es_paciente_geriatrico())  # aviso GERIÁTRICO
         self.assertEqual(ivermectina.stock, 0)  # aviso SIN STOCK
 
+    def test_carga_aunque_hoy_y_en_una_semana_sean_feriado(self) -> None:
+        # El demo agenda hoy y en 7 días: si cae en feriado, confirma igual
+        hoy = date.today()
+        feriados = crear_feriado_service(
+            Feriado(hoy, "Feriado de hoy", True),
+            Feriado(hoy + timedelta(days=7), "Feriado en una semana", False),
+        )
+        servicio = crear_servicio(self, feriados)
+        self.assertEqual(cargar_datos_demo(servicio)["consultas"], 3)
+
 
 # ======================================================================
 # 3. PUNTO DE ENTRADA (main.py): cerrar sin mostrar el traceback
@@ -330,6 +341,7 @@ class TestMain(unittest.TestCase):
             patch("main.armar_servicio"),
             patch("main.armar_servicio_dolar"),  # sin internet ni tabla DIVISA
             patch("main.armar_servicio_clima"),  # sin internet
+            patch("main.armar_servicio_feriados"),  # sin internet
             patch("main.iniciar_menu_principal", side_effect=error),
             redirect_stdout(salida),
         ):

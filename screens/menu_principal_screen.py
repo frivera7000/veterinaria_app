@@ -6,11 +6,18 @@ Las opciones 1 a 4 tienen los números del enunciado; las secciones que
 el enunciado no pide van después (5 a 9). Salir = 0.
 """
 
+from datetime import date
 from typing import Optional
 
 from exceptions import VetCareError
-from models import Clima
-from services import ClimaService, ClinicaService, DolarObtenido, DolarService
+from models import Clima, Feriado
+from services import (
+    ClimaService,
+    ClinicaService,
+    DolarObtenido,
+    DolarService,
+    FeriadoService,
+)
 from screens.clima_screen import (
     consultar_clima_para_encabezado,
     mostrar_clima_encabezado,
@@ -19,6 +26,11 @@ from screens.dolar_screen import (
     consultar_dolar_para_encabezado,
     mostrar_dolar_encabezado,
     subflujo_ver_dolar,
+)
+from screens.feriado_screen import (
+    consultar_feriado_para_encabezado,
+    mostrar_feriado_encabezado,
+    subflujo_consultas_en_feriados,
 )
 from screens.propietarios_screen import ejecutar_submenu_propietarios
 from screens.veterinarios_screen import ejecutar_submenu_veterinarios
@@ -38,16 +50,22 @@ from utils.datos_demo import cargar_datos_demo, hay_datos_cargados
 
 
 def mostrar_menu_principal(
-    comuna_sucursal: str, clima: Optional[Clima], dolar: Optional[DolarObtenido]
+    comuna_sucursal: str,
+    clima: Optional[Clima],
+    dolar: Optional[DolarObtenido],
+    feriado: Optional[Feriado],
 ) -> None:
     """Dashboard: encabezado en vivo + opciones del menú principal."""
     mostrar_titulo("VETCARE SYSTEM v3.0", "Gestión clínica y farmacéutica")
     mostrar_clima_encabezado(comuna_sucursal, clima)
     mostrar_dolar_encabezado(dolar)
+    # "Hoy" se mira en cada vuelta: si el programa queda abierto de un día
+    # para otro, "en 2 días" pasa a "mañana"
+    mostrar_feriado_encabezado(feriado, date.today())
     mostrar_separador("=")
     print(" 1. Gestión Farmacéutica e Insumos Médicos")
     print(" 2. Registro de Propietarios y Fichas Clínicas")
-    print(" 3. [Módulo de la API 3] (próximamente)")
+    print(" 3. Agenda en Feriados: Consultas por Confirmar")
     print(" 4. Auditoría y Estado de Conectividad de Servicios (próximamente)")
     print(" 5. Veterinarios")
     print(" 6. Mascotas")
@@ -59,10 +77,10 @@ def mostrar_menu_principal(
 
 
 def subflujo_proximamente(modulo: str) -> None:
-    """Opciones 3 y 4: módulos que llegan con las próximas APIs."""
+    """Opción 4: módulo que todavía no está hecho."""
     mostrar_titulo(modulo)
     print("\n[!] Este módulo todavía no está disponible.")
-    print("    Se agrega junto con las próximas APIs de VetCare v3.0.")
+    print("    Se agrega en una próxima entrega de VetCare v3.0.")
     pausar()
 
 
@@ -98,14 +116,16 @@ def iniciar_menu_principal(
     servicio: ClinicaService,
     servicio_dolar: DolarService,
     servicio_clima: ClimaService,
+    servicio_feriados: FeriadoService,
 ) -> None:
     """Bucle del menú principal: deriva a cada sección hasta elegir 0."""
     # Clima y dólar se piden UNA vez al iniciar; la opción 8 actualiza el
     # dólar y el clima se actualizará desde la opción Auditoría (pendiente)
     clima = consultar_clima_para_encabezado(servicio_clima)
     dolar = consultar_dolar_para_encabezado(servicio_dolar)
+    feriado = consultar_feriado_para_encabezado(servicio_feriados)
     while True:
-        mostrar_menu_principal(servicio_clima.comuna_sucursal, clima, dolar)
+        mostrar_menu_principal(servicio_clima.comuna_sucursal, clima, dolar, feriado)
         opcion = pedir_opcion("Seleccione una opción: ", 0, 9)
 
         if opcion == 1:
@@ -113,7 +133,7 @@ def iniciar_menu_principal(
         elif opcion == 2:
             ejecutar_submenu_propietarios(servicio, servicio_clima)
         elif opcion == 3:
-            subflujo_proximamente("MÓDULO DE LA API 3")
+            subflujo_consultas_en_feriados(servicio)
         elif opcion == 4:
             subflujo_proximamente("AUDITORÍA Y ESTADO DE CONECTIVIDAD")
         elif opcion == 5:

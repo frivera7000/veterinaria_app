@@ -12,6 +12,7 @@ from models.detalleconsulta import DetalleConsulta
 from models.consulta import Consulta
 from models.divisa import Divisa
 from models.clima import Clima
+from models.feriado import Feriado
 
 __all__ = [
     "Entidad",
@@ -28,4 +29,5 @@ __all__ = [
     "Consulta",
     "Divisa",
     "Clima",
+    "Feriado",
 ]

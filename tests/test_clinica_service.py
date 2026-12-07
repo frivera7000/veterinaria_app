@@ -9,6 +9,8 @@ import tempfile
 import unittest
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Optional
+from unittest import mock
 
 from models import (
     Consulta,
@@ -17,6 +19,7 @@ from models import (
     Especialidad,
     Especie,
     EstadoConsulta,
+    Feriado,
     Mascota,
     Medicamento,
     Propietario,
@@ -37,13 +40,16 @@ from models.validaciones import (
     STOCK_MAXIMO,
     VALOR_BASE_MAXIMO,
 )
-from services import ClinicaService
+from clientes import FeriadosCliente
+from services import ClinicaService, FeriadoService
+from tests.test_feriado_service import crear_feriado_service
 from exceptions import (
     DatosInvalidosError,
     ElementoDuplicadoError,
     ElementoNoEncontradoError,
     StockInsuficienteError,
     OperacionInvalidaError,
+    ServicioExternoError,
 )
 
 # RUTs válidos (con dígito verificador correcto) para usar en las pruebas
@@ -52,7 +58,9 @@ RUT_2 = "11111111-1"
 RUT_3 = "87654321-4"
 
 
-def crear_servicio(test: unittest.TestCase) -> ClinicaService:
+def crear_servicio(
+    test: unittest.TestCase, feriados: Optional[FeriadoService] = None
+) -> ClinicaService:
     """Un servicio con su propia BD temporal, NUEVA y vacía (solo catálogos).
 
     Se arma igual que en el programa (armar_servicio de main.py), con los DAO
@@ -62,7 +70,11 @@ def crear_servicio(test: unittest.TestCase) -> ClinicaService:
     """
     carpeta = tempfile.TemporaryDirectory()
     test.addCleanup(carpeta.cleanup)
-    return armar_servicio(ConexionDB(Path(carpeta.name) / "prueba.db"))
+    # Sin feriados por defecto: TestAgendarEnFeriado pasa los suyos
+    return armar_servicio(
+        ConexionDB(Path(carpeta.name) / "prueba.db"),
+        feriados or crear_feriado_service(),
+    )
 
 
 # ======================================================================
@@ -1141,7 +1153,7 @@ class BaseConsultas(unittest.TestCase):
     """
 
     def setUp(self) -> None:
-        self.servicio = crear_servicio(self)
+        self.servicio = crear_servicio(self, self.crear_feriados())
         self.dueno = self.servicio.registrar_propietario(
             RUT_1, "Ana", "Pérez", "912345678", "Los Ángeles"
         )
@@ -1160,6 +1172,10 @@ class BaseConsultas(unittest.TestCase):
         )
         self.amoxicilina = self.servicio.registrar_medicamento("Amoxicilina", 5000, 10)
         self.meloxicam = self.servicio.registrar_medicamento("Meloxicam", 3000, 4)
+
+    def crear_feriados(self) -> FeriadoService:
+        """Sin feriados (TestAgendarEnFeriado lo cambia por unos simulados)."""
+        return crear_feriado_service()
 
     def agendar(self, **cambios):
         """Agenda una consulta válida por defecto (Firulais, hoy, $20.000)."""
@@ -1296,6 +1312,150 @@ class TestAgendarConsulta(BaseConsultas):
         c = self.agendar()
         self.assertEqual(self.servicio.buscar_consulta_por_id(1), c)
         self.assertIsNone(self.servicio.buscar_consulta_por_id(99))
+
+
+# ======================================================================
+# 5a-bis. AGENDAR EN FERIADO (API 3): se pregunta, no se bloquea
+# ======================================================================
+EN_10_DIAS = date.today() + timedelta(days=10)
+EN_20_DIAS = date.today() + timedelta(days=20)
+
+
+class TestAgendarEnFeriado(BaseConsultas):
+    """En 10 días hay un feriado normal y en 20 uno irrenunciable (simulados)."""
+
+    def crear_feriados(self) -> FeriadoService:
+        self.feriado_normal = Feriado(EN_10_DIAS, "Feriado de prueba", False)
+        self.irrenunciable = Feriado(EN_20_DIAS, "Feriado irrenunciable", True)
+        # Cliente simulado guardado en self: un test puede "cortar internet"
+        self.cliente_feriados = mock.Mock(spec=FeriadosCliente)
+        self.cliente_feriados.obtener_feriados.side_effect = lambda anio: [
+            feriado
+            for feriado in (self.feriado_normal, self.irrenunciable)
+            if feriado.fecha.year == anio
+        ]
+        return FeriadoService(self.cliente_feriados)
+
+    def test_feriado_sin_confirmar_se_rechaza_y_no_guarda_nada(self) -> None:
+        with self.assertRaises(OperacionInvalidaError) as contexto:
+            self.agendar(fecha_consulta=EN_10_DIAS)
+        mensaje = str(contexto.exception)
+        self.assertIn("Feriado de prueba", mensaje)
+        self.assertIn(EN_10_DIAS.strftime("%d-%m-%Y"), mensaje)
+        self.assertIn("Confirme", mensaje)
+        self.assertEqual(self.servicio.listar_consultas(), [])
+        self.assertEqual(self.agendar().id_consulta, 1)  # no gastó ID
+
+    def test_feriado_confirmado_se_agenda(self) -> None:
+        consulta = self.agendar(fecha_consulta=EN_10_DIAS, confirmar_feriado=True)
+        self.assertEqual(self.leer(consulta).fecha_consulta, EN_10_DIAS)
+
+    def test_irrenunciable_tambien_se_pregunta_y_no_se_bloquea(self) -> None:
+        # Decidido con Fer: si hay quien atienda, se agenda igual
+        with self.assertRaises(OperacionInvalidaError) as contexto:
+            self.agendar(fecha_consulta=EN_20_DIAS)
+        self.assertIn("feriado irrenunciable", str(contexto.exception))
+        consulta = self.agendar(fecha_consulta=EN_20_DIAS, confirmar_feriado=True)
+        self.assertEqual(self.leer(consulta).fecha_consulta, EN_20_DIAS)
+
+    def test_dia_normal_no_necesita_confirmar(self) -> None:
+        self.agendar(fecha_consulta=EN_10_DIAS - timedelta(days=1))
+        # Confirmar en un día normal no cambia nada
+        self.agendar(fecha_consulta=date.today(), confirmar_feriado=True)
+        self.assertEqual(len(self.servicio.listar_consultas()), 2)
+
+    def test_confirmar_solo_acepta_true(self) -> None:
+        # "s" o 1 no son una confirmación (la pantalla manda True)
+        for valor in ("s", 1, "True", None):
+            with self.subTest(valor=valor):
+                with self.assertRaises(OperacionInvalidaError):
+                    self.agendar(fecha_consulta=EN_10_DIAS, confirmar_feriado=valor)
+
+    def test_sin_internet_se_agenda_igual(self) -> None:
+        # Decidido con Fer: no se deja sin atención a un animal por la API
+        self.cliente_feriados.obtener_feriados.side_effect = ServicioExternoError(
+            "El servicio de feriados no respondió a tiempo."
+        )
+        consulta = self.agendar(fecha_consulta=EN_10_DIAS)
+        self.assertEqual(self.leer(consulta).fecha_consulta, EN_10_DIAS)
+
+    def test_las_otras_reglas_van_antes_que_el_feriado(self) -> None:
+        # Fecha pasada o vet que no atiende la especie: falla igual aunque
+        # se confirme el feriado
+        with self.assertRaises(OperacionInvalidaError):
+            self.agendar(
+                id_mascota=self.conejo.id_mascota,
+                fecha_consulta=EN_10_DIAS,
+                confirmar_feriado=True,
+            )
+
+    def test_consultar_feriado_para_la_pantalla(self) -> None:
+        feriado = self.servicio.consultar_feriado(EN_20_DIAS)
+        assert feriado is not None
+        self.assertEqual(feriado.nombre, "Feriado irrenunciable")
+        self.assertIs(feriado.irrenunciable, True)
+        self.assertIsNone(self.servicio.consultar_feriado(date.today()))
+
+    # --- Opción 3 del menú: revisar la agenda contra los feriados ---
+
+    def test_revisar_lista_solo_las_agendadas_en_feriado_por_fecha(self) -> None:
+        irrenunciable = self.agendar(fecha_consulta=EN_20_DIAS, confirmar_feriado=True)
+        self.agendar(fecha_consulta=date.today())  # día normal: no sale
+        normal = self.agendar(fecha_consulta=EN_10_DIAS, confirmar_feriado=True)
+        revision = self.servicio.revisar_consultas_en_feriados()
+        # Ordenadas por fecha, no por orden de agendado
+        self.assertEqual(
+            [(c, f.nombre) for c, f in revision.en_feriado],
+            [(normal, "Feriado de prueba"), (irrenunciable, "Feriado irrenunciable")],
+        )
+        self.assertEqual(revision.sin_verificar, ())
+
+    def test_revisar_mismo_dia_ordena_por_numero(self) -> None:
+        primera = self.agendar(fecha_consulta=EN_10_DIAS, confirmar_feriado=True)
+        segunda = self.agendar(fecha_consulta=EN_10_DIAS, confirmar_feriado=True)
+        revision = self.servicio.revisar_consultas_en_feriados()
+        self.assertEqual([c for c, _ in revision.en_feriado], [primera, segunda])
+
+    def test_revisar_ignora_canceladas_y_en_atencion(self) -> None:
+        cancelada = self.agendar(fecha_consulta=EN_10_DIAS, confirmar_feriado=True)
+        self.servicio.cancelar_consulta(cancelada.id_consulta)
+        en_atencion = self.agendar(fecha_consulta=EN_20_DIAS, confirmar_feriado=True)
+        self.servicio.agregar_detalle_consulta(
+            en_atencion.id_consulta, "Otitis leve", "Limpieza"
+        )
+        revision = self.servicio.revisar_consultas_en_feriados()
+        self.assertEqual(revision.en_feriado, ())
+
+    def test_revisar_sin_consultas_no_sale_a_internet(self) -> None:
+        revision = self.servicio.revisar_consultas_en_feriados()
+        self.assertEqual((revision.en_feriado, revision.sin_verificar), ((), ()))
+        self.cliente_feriados.obtener_feriados.assert_not_called()
+
+    def test_revisar_sin_internet_las_deja_sin_verificar(self) -> None:
+        # Internet caído desde antes de agendar (si no, el año queda en memoria)
+        self.cliente_feriados.obtener_feriados.side_effect = ServicioExternoError(
+            "Sin conexión."
+        )
+        consulta = self.agendar(fecha_consulta=EN_10_DIAS)
+        revision = self.servicio.revisar_consultas_en_feriados()
+        self.assertEqual(revision.en_feriado, ())
+        self.assertEqual(revision.sin_verificar, (consulta,))
+
+    def test_revisar_un_anio_desconocido_no_tumba_la_lista(self) -> None:
+        # 2150: fuera del rango de la API -> solo ESA queda sin verificar
+        lejana = self.agendar(fecha_consulta=date(2150, 1, 2))
+        en_feriado = self.agendar(fecha_consulta=EN_10_DIAS, confirmar_feriado=True)
+        revision = self.servicio.revisar_consultas_en_feriados()
+        self.assertEqual([c for c, _ in revision.en_feriado], [en_feriado])
+        self.assertEqual(revision.sin_verificar, (lejana,))
+
+    def test_consultar_feriado_sin_internet_avisa(self) -> None:
+        # La pantalla necesita saber "no sé" para mostrar el aviso
+        self.cliente_feriados.obtener_feriados.side_effect = ServicioExternoError(
+            "Sin conexión."
+        )
+        with self.assertRaises(ServicioExternoError):
+            self.servicio.consultar_feriado(EN_10_DIAS)
 
 
 # ======================================================================
@@ -2428,7 +2588,9 @@ class TestServicioConBaseDeDatos(unittest.TestCase):
 
     def abrir(self, conexion=None) -> ClinicaService:
         """Abre el programa sobre la misma BD (como ejecutar main.py otra vez)."""
-        return armar_servicio(conexion or ConexionDB(self.ruta))
+        return armar_servicio(
+            conexion or ConexionDB(self.ruta), crear_feriado_service()
+        )
 
     def atender_y_cobrar(self) -> tuple:
         """Ana, Firulais, Carlos, Amoxicilina (stock 10): consulta COMPLETADA

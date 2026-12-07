@@ -9,11 +9,13 @@ capas** (Presentación, Servicio, Acceso a Datos, Modelo y Persistencia), usa
 **transacciones atómicas**, **traducción de excepciones por capa** y
 **defensa en profundidad contra la inyección SQL** y otras entradas maliciosas.
 
-Además consume **APIs externas** con `requests`: el **dólar del día**
-(mindicador.cl), para mostrar precios y totales en dólares, y el **clima en
+Además consume **tres APIs externas** con `requests`: el **dólar del día**
+(mindicador.cl), para mostrar precios y totales en dólares; el **clima en
 vivo** (WeatherAPI.com) de la sucursal y de la comuna de cada propietario,
-con **alertas preventivas** para sus mascotas. Si internet falla, el programa
-sigue funcionando.
+con **alertas preventivas** para sus mascotas; y los **feriados oficiales de
+Chile** (api.boostr.cl), para avisar al agendar en un feriado y listar las
+consultas que hay que confirmar. Si internet falla, el programa sigue
+funcionando.
 
 > Curso: Programación Orientada a Objetos Seguro — INACAP.
 > Dependencias externas: `requests` y `python-dotenv`; el resto es la
@@ -27,6 +29,7 @@ sigue funcionando.
    - [Integración con APIs externas](#integración-con-apis-externas)
    - [Alertas climáticas preventivas](#alertas-climáticas-preventivas)
    - [Catálogo de comunas](#catálogo-de-comunas)
+   - [Feriados oficiales (API 3)](#feriados-oficiales-api-3)
 2. [Seguridad y Prevención de SQL Injection (OWASP A03)](#2-seguridad-y-prevención-de-sql-injection-owasp-a03)
    - [El riesgo: inyección SQL por concatenación (f-strings)](#el-riesgo-inyección-sql-por-concatenación-f-strings)
    - [La solución: consultas parametrizadas](#la-solución-consultas-parametrizadas)
@@ -58,7 +61,7 @@ sigue funcionando.
      ▼
 [ Servicios (services/) ] ─────────────► [ Modelos de dominio (models/) ]
      │  ClinicaService, DolarService,              ▲          ▲
-     │  ClimaService                               │          │ (JSON -> objeto)
+     │  ClimaService, FeriadoService               │          │ (JSON -> objeto)
      ├──► [ Clientes de APIs (clientes/) ] ────────┼──────────┘
      │      requests: https, timeout, reintentos   │
      ▼                                             │ (hidratación)
@@ -78,13 +81,14 @@ sigue funcionando.
   objetos (duplicados, regla de exóticos, estados de la consulta, stock,
   facturación). No guarda listas en memoria: **la base de datos es la única
   fuente de verdad**. Cada operación: *leer con el DAO → aplicar reglas en
-  memoria → guardar con el DAO*. `DolarService` y `ClimaService` son
-  servicios **aparte** (responsabilidad única): deciden de dónde sale el
-  dólar y a qué mascotas alertar según el clima.
+  memoria → guardar con el DAO*. `DolarService`, `ClimaService` y
+  `FeriadoService` son servicios **aparte** (responsabilidad única): deciden
+  de dónde sale el dólar, a qué mascotas alertar según el clima y qué días
+  son feriado.
 - **Clientes (`clientes/`)**: las únicas piezas que hablan con internet.
-  `ClienteHTTP` hace las peticiones; `MindicadorCliente` y
-  `WeatherApiCliente` traducen el JSON de cada API a un objeto del dominio
-  (`Divisa`, `Clima`).
+  `ClienteHTTP` hace las peticiones; `MindicadorCliente`, `WeatherApiCliente`
+  y `FeriadosCliente` traducen el JSON de cada API a un objeto del dominio
+  (`Divisa`, `Clima`, `Feriado`).
 - **Configuración (`config/`)**: `Configuracion` lee el `.env` una vez al
   iniciar y valida cada dato.
 - **DAO (`dao/`)**: un DAO por entidad (y uno por agregado: `ConsultaDAO`
@@ -99,8 +103,8 @@ sigue funcionando.
 
 **Regla de dependencias (Clean Architecture):** `models/` y `services/` nunca
 importan `screens/` ni `utils/`. Las dependencias se **inyectan** por el
-constructor (`ClinicaService` recibe sus 7 DAO; cada DAO recibe la
-`ConexionDB`). Así, los tests usan exactamente las mismas clases con una base
+constructor (`ClinicaService` recibe sus 7 DAO y el `FeriadoService`; cada
+DAO recibe la `ConexionDB`). Así, los tests usan exactamente las mismas clases con una base
 de datos temporal, sin tocar la real. Lo mismo con internet: los clientes
 reciben el `ClienteHTTP` y este recibe la sesión de `requests`, así los tests
 usan una sesión simulada (sin internet y sin esperar segundos reales).
@@ -111,7 +115,7 @@ usan una sesión simulada (sin internet y sin esperar segundos reales).
 |---|---|---|---|
 | **1. mindicador.cl** (dólar observado, sin clave) | Pesos por 1 dólar y su fecha | Encabezado del menú, opción 8, detalle de un medicamento (Farmacia 7) y total de una consulta (Consultas 3) | Se muestra el **último valor guardado** (tabla `DIVISA`) con el aviso `[!] Valor guardado del ...`; si no hay ninguno, "no disponible" |
 | **2. WeatherAPI.com** (clima actual, con clave en `.env`) | Temperatura, sensación térmica, humedad, condición y si llueve | Encabezado del menú (clima de la sucursal) y ficha del propietario (clima de **su** comuna, con alertas) | `[!] Clima no disponible: ...` y la pantalla se muestra igual |
-| **3.** (por elegir) | — | Menú principal, opción 3 (próximamente) | — |
+| **3. api.boostr.cl** (feriados de Chile, sin clave) | Fecha, nombre y si es irrenunciable de cada feriado del año | Encabezado del menú (próximo feriado), al agendar una consulta ("¿agendar igual?") y opción 3 (consultas agendadas en feriados) | Encabezado "no disponible"; al agendar, aviso `[!] No se pudo verificar...` y se agenda igual; en la opción 3, las consultas que no se pudieron revisar se listan aparte |
 
 Cada API pasa por las mismas cuatro piezas, cada una con una sola tarea:
 
@@ -119,25 +123,39 @@ Cada API pasa por las mismas cuatro piezas, cada una con una sola tarea:
 ClienteHTTP        GET con https, timeout y reintentos  ──► JSON (dict)
       │
       ▼
-MindicadorCliente / WeatherApiCliente   JSON -> Divisa / Clima (deserialización)
+MindicadorCliente / WeatherApiCliente / FeriadosCliente
+                   JSON -> Divisa / Clima / Feriado (deserialización)
       │
       ▼
-DolarService / ClimaService   reglas: respaldo, "ya es de hoy", a quién alertar
+DolarService / ClimaService / FeriadoService
+                   reglas: respaldo, "ya es de hoy", a quién alertar, ¿es feriado?
       │
       ▼
-dolar_screen / clima_screen   solo muestran (y avisan si algo falló)
+dolar_screen / clima_screen / feriado_screen   solo muestran (y avisan si algo falló)
 ```
+
+**Por qué la API 1 y la API 3 no usan clave:** mindicador.cl y api.boostr.cl
+son **servicios públicos de solo lectura**: entregan datos que ya son públicos
+(el dólar observado que publica el Banco Central y los feriados que fija la
+ley) y no piden registrarse ni identificarse, así que no hay ninguna
+credencial que proteger. Las tres medidas de seguridad que sí aplican se
+mantienen igual que en la API 2: solo `https://` (los datos no viajan sin
+cifrar), timeout y reintentos acotados (no se abusa del servicio) y la
+respuesta se valida como **entrada no confiable** (si la API fuera
+suplantada o respondiera algo dañado, no entra al sistema). Solo WeatherAPI
+exige clave, y por eso es la única que va en el `.env`.
 
 **Deserialización en 3 capas** (el JSON de una API es una entrada no
 confiable, igual que lo que escribe un usuario):
 
 1. **Estructura:** ¿llegó un `dict` con las llaves esperadas (`serie`,
-   `location`, `current`...)? Si no, `ServicioExternoError`.
+   `location`, `current`, `status`, `data`...)? Si no, `ServicioExternoError`.
 2. **Mapeo a mano:** cada dato se toma con `.get("llave")` y se entrega al
    constructor con su nombre. Nunca `Divisa(**datos)`: eso sería
    *asignación masiva* (la API decidiría qué atributos llenar).
-3. **Contenido:** lo valida el modelo (`Divisa`, `Clima`) con las mismas
-   reglas de siempre (rango de temperatura, valor positivo, fecha válida...).
+3. **Contenido:** lo valida el modelo (`Divisa`, `Clima`, `Feriado`) con las
+   mismas reglas de siempre (rango de temperatura, valor positivo, fecha
+   válida...).
 
 Los números con decimales se leen como `Decimal` (`parse_float=Decimal`), no
 como `float`, que no es exacto (`0.1 + 0.2` da `0.30000000000000004`).
@@ -151,8 +169,9 @@ como `float`, que no es exacto (`0.1 + 0.2` da `0.30000000000000004`).
   reintentan: insistir no las arregla.
 - **Degradación elegante:** si una API falla, se avisa con `[!]` y el resto
   del programa sigue. El dólar tiene **respaldo** en la base de datos.
-- **No pedir de más:** el dólar y el clima del encabezado se consultan una vez
-  al iniciar; si el dólar guardado ya es de hoy, no se va a internet.
+- **No pedir de más:** el dólar, el clima y el próximo feriado del encabezado
+  se consultan una vez al iniciar; si el dólar guardado ya es de hoy, no se va
+  a internet; los feriados de cada año se piden una sola vez por sesión.
 
 **Configuración (`.env`, fail-fast):** la clave de WeatherAPI
 (`WEATHER_API_KEY`) y la comuna de la sucursal (`VETCARE_COMUNA_SUCURSAL`)
@@ -239,6 +258,73 @@ Comunas parecidas:
 - Se aplica en un solo lugar (`validar_comuna`), así protege a la vez al
   propietario, a la comuna de la sucursal del `.env`, al clima y al cliente
   de WeatherAPI.
+
+### Feriados oficiales (API 3)
+
+API elegida del catálogo oficial: **Feriados Oficiales de Chile**
+(`https://api.boostr.cl/holidays/{año}.json`). Se usa en tres lugares:
+
+1. **Encabezado del menú:** el próximo feriado y cuánto falta.
+
+```
+ [PRÓXIMO FERIADO]  : Inmaculada Concepción, martes 08-12 (en 2 días)
+```
+
+2. **Al agendar una consulta:** si la fecha es feriado (irrenunciable o no),
+   el sistema pregunta si hay quien atienda. La clínica puede abrir en un
+   feriado si hay personal, así que **no se bloquea**: se pide confirmar.
+
+```
+Fecha de la consulta (DD-MM-AAAA): 25-12-2026
+[!] El 25-12-2026 es feriado irrenunciable: Navidad.
+¿Hay quien atienda ese día? ¿Agendar igual? (s/n):
+```
+
+   La regla vive en el **servicio**, no solo en la pantalla:
+   `agendar_consulta(..., confirmar_feriado=False)` rechaza un feriado que
+   no venga confirmado con `True`. Así, aunque una pantalla se olvide de
+   preguntar, nunca se agenda un feriado sin confirmación.
+
+3. **Opción 3 del menú, "Agenda en Feriados: Consultas por Confirmar"**
+   (la Pantalla 4 del enunciado): las consultas AGENDADAS que caen en un
+   feriado, agrupadas por día, con el tutor y su teléfono, para que
+   recepción confirme quién atiende o llame para cambiar la hora.
+
+```
+================================================================================
+                  AGENDA EN FERIADOS - CONSULTAS POR CONFIRMAR
+================================================================================
+ [CONSULTAS AGENDADAS EN DÍAS FERIADOS]:
+
+ viernes 25-12-2026 - Navidad (irrenunciable)
+ 1. Consulta N° 5: Rocky (PERRO) con Carlos Soto
+    * Tutor    : Pedro Díaz
+    * Teléfono : +56 9 9887 7665
+    * Motivo   : Urgencia: vomitos
+--------------------------------------------------------------------------------
+ Indicación: confirme que el veterinario atiende ese día; si no,
+ llame al tutor para cambiar la hora (Consultas > Cancelar y agendar).
+================================================================================
+```
+
+**Mañas de la API** (probadas con la API real):
+
+- Un año que **no conoce** (1990, 2030) responde `"status": "success"` con la
+  lista **vacía**. Eso no significa "ese año no hay feriados" sino "no sé":
+  `FeriadosCliente` lo trata como error.
+- Un año **inválido** (`/holidays/abc.json`) devuelve los feriados del año
+  actual **sin avisar**. Por eso el año se valida antes de salir a internet
+  (entero entre 2000 y 2100, lo único variable de la URL) y se revisa que
+  cada feriado recibido sea del año pedido.
+- El parámetro `?year=2027` no funciona (lo ignora): el año va en la ruta.
+
+**"No sé" no es "no":** si la API no responde, `FeriadoService.buscar_feriado`
+lanza `ServicioExternoError` en vez de devolver `None` ("no es feriado").
+Así la pantalla dice "no se pudo verificar" y la opción 3 lista esas
+consultas aparte, en vez de mostrar un `[OK]` falso. Los feriados **no se
+guardan** en la base de datos: se piden por año y quedan en memoria mientras
+el programa está abierto (si la API falló, se vuelve a intentar en la
+siguiente pregunta).
 
 ---
 
@@ -344,6 +430,8 @@ sigue intacta.
 | **Parámetros de la URL con `params={}`** (requests los codifica) + **lista blanca** en lo que viaja en la URL (comuna: letras, espacio, `-`, `'`; código de divisa: `a-z` y `_`) | `ClienteHTTP`, `validar_comuna`, `Divisa` | *Inyección de parámetros*: una comuna `Temuco&key=otra` agregaría otro parámetro |
 | **Respuestas de las APIs validadas como entrada no confiable** (estructura, mapeo a mano sin asignación masiva, contenido validado por el modelo) | `clientes/` | Que una respuesta alterada o dañada meta datos inválidos al sistema |
 | **Comuna solo del catálogo oficial** (346 comunas) | `models/comunas.py` | Comunas inventadas o mal escritas que la API del clima confundiría con otro lugar |
+| **Año de los feriados validado antes de armar la URL** (solo un entero de 2000 a 2100) y **cada feriado revisado contra el año pedido** | `FeriadosCliente` | Que algo como `2026/../otra` viaje en la ruta; aceptar los feriados de otro año que la API devuelve sin avisar |
+| **Confirmación explícita para agendar en feriado** (`confirmar_feriado is True`, no basta `"s"` ni `1`) revisada en el servicio | `ClinicaService.agendar_consulta` | Que una pantalla mal hecha agende un feriado sin preguntar |
 
 ---
 
@@ -388,14 +476,15 @@ traceback de Python.
 | Fila que el modelo rechaza al leer (archivo modificado a mano) | `PersistenciaError` ("dato dañado") | `BaseDAO._construir` |
 | ID que no existe | `ElementoNoEncontradoError` | DAO (`obtener_por_id_estricto`) |
 | `requests.Timeout` / `ConnectionError` (tras reintentar), código HTTP de error, JSON ilegible | `ServicioExternoError` | `ClienteHTTP` |
-| JSON con llaves faltantes o datos que el modelo rechaza, lugar equivocado del clima | `ServicioExternoError` ("datos incompletos o no válidos", "no encontró la comuna") | `MindicadorCliente`, `WeatherApiCliente` |
+| JSON con llaves faltantes o datos que el modelo rechaza, lugar equivocado del clima, feriados de otro año o lista vacía | `ServicioExternoError` ("datos incompletos o no válidos", "no encontró la comuna", "aún no tiene los del año ...") | `MindicadorCliente`, `WeatherApiCliente`, `FeriadosCliente` |
+| Fecha de feriado sin confirmar al agendar | `OperacionInvalidaError` ("Confirme que hay quien atienda...") | `ClinicaService.agendar_consulta` |
 | Falta un dato del `.env` o está mal escrito | `ConfiguracionError` (el programa no inicia) | `Configuracion.cargar` |
 | Ctrl+C / error inesperado | Mensaje genérico, sin traceback | `main.py` |
 
 Los errores de las APIs **no cortan la pantalla**: el encabezado muestra "no
-disponible", la ficha del propietario muestra `[!] Clima no disponible: ...`
-y el dólar usa su respaldo guardado. Solo un `.env` incompleto detiene el
-inicio (fail-fast).
+disponible", la ficha del propietario muestra `[!] Clima no disponible: ...`,
+el dólar usa su respaldo guardado y, sin los feriados, la consulta se agenda
+igual con un aviso. Solo un `.env` incompleto detiene el inicio (fail-fast).
 
 En todas las traducciones se usa `raise NuevoError(...) from error`: el
 mensaje es para el usuario y el error original queda en `__cause__` para
@@ -438,15 +527,15 @@ VetCareError
 | `contextlib.contextmanager` | Conexión y transacción con `with` (commit/rollback/close) |
 | `abc` (`ABC`, `abstractmethod`) | Clases abstractas: `Entidad`, `Persona`, `BaseDAO` |
 | `enum` | `EstadoConsulta` (AGENDADA, EN_ATENCION, COMPLETADA, CANCELADA) |
-| `datetime` | Fechas de nacimiento y de consulta |
+| `datetime` | Fechas de nacimiento, de consulta y de feriados |
 | `pathlib` | Ruta absoluta de la BD (funciona desde cualquier carpeta) |
 | `typing` | Tipos: `List`, `Dict`, `Optional`, `TYPE_CHECKING`... |
-| `re` | RUT, email, unidades de medicamentos, código de divisa, clave de la API |
+| `re` | RUT, email, unidades de medicamentos, código de divisa, clave de la API, fecha de un feriado |
 | `difflib` | "¿Quiso decir...?" con medicamentos y comunas parecidas |
 | `decimal` | Dólar, montos en USD y temperaturas exactos (`float` no lo es) |
-| `dataclasses` | Resultados inmutables: `DolarObtenido`, `AlertasClima`, `Configuracion` |
+| `dataclasses` | Resultados inmutables: `DolarObtenido`, `AlertasClima`, `ConsultasEnFeriado`, `Configuracion` |
 | `unicodedata` | Comparar comunas sin tildes (`"Ñuñoa"` -> `"nunoa"`) |
-| `textwrap` | Cortar las alertas a 80 columnas sin partir palabras |
+| `textwrap` | Cortar las alertas a 80 columnas sin partir palabras; acortar el motivo en la lista de feriados |
 | `time` | Pausa entre reintentos de una petición |
 | `subprocess`, `os` | Limpiar la pantalla (sin `shell=True`); leer variables del `.env` |
 | `unittest`, `unittest.mock`, `tempfile`, `ast` | Pruebas automatizadas |
@@ -498,13 +587,15 @@ Sistema Veterinarias/
 │   ├── estadoconsulta.py        # Enum EstadoConsulta
 │   ├── consulta.py              # Consulta: raíz del agregado, máquina de estados
 │   ├── divisa.py                # Divisa: valor del dólar (objeto de valor inmutable)
-│   └── clima.py                 # Clima: clima actual y sus riesgos (objeto de valor inmutable)
+│   ├── clima.py                 # Clima: clima actual y sus riesgos (objeto de valor inmutable)
+│   └── feriado.py               # Feriado: fecha, nombre, irrenunciable (objeto de valor inmutable)
 │
 ├── clientes/                    # Las únicas piezas que hablan con internet
 │   ├── __init__.py
 │   ├── cliente_http.py          # ClienteHTTP: GET con https, timeout y reintentos
 │   ├── mindicador_cliente.py    # API 1: JSON de mindicador.cl -> Divisa
-│   └── weatherapi_cliente.py    # API 2: JSON de WeatherAPI.com -> Clima
+│   ├── weatherapi_cliente.py    # API 2: JSON de WeatherAPI.com -> Clima
+│   └── feriados_cliente.py      # API 3: JSON de api.boostr.cl -> lista de Feriado
 │
 ├── dao/                         # Acceso a datos (SQL parametrizado)
 │   ├── __init__.py
@@ -522,18 +613,20 @@ Sistema Veterinarias/
 │   ├── __init__.py
 │   ├── clinica_service.py       # ClinicaService: reglas de negocio de la clínica
 │   ├── dolar_service.py         # DolarService: guardado, internet o respaldo
-│   └── clima_service.py         # ClimaService: clima y a qué mascotas alertar
+│   ├── clima_service.py         # ClimaService: clima y a qué mascotas alertar
+│   └── feriado_service.py       # FeriadoService: próximo feriado y "¿es feriado?"
 │
 ├── screens/                     # Presentación (menús de consola)
 │   ├── __init__.py
-│   ├── menu_principal_screen.py # Dashboard: sucursal, clima y dólar en el encabezado
+│   ├── menu_principal_screen.py # Dashboard: sucursal, clima, dólar y próximo feriado
 │   ├── propietarios_screen.py
 │   ├── veterinarios_screen.py
 │   ├── mascotas_screen.py
 │   ├── farmacia_screen.py
 │   ├── consultas_screen.py
 │   ├── dolar_screen.py          # Encabezado, opción 8 y total en dólares
-│   └── clima_screen.py          # Encabezado y panel del clima con alertas
+│   ├── clima_screen.py          # Encabezado y panel del clima con alertas
+│   └── feriado_screen.py        # Encabezado y opción 3 (consultas en feriados)
 │
 ├── exceptions/
 │   ├── __init__.py
@@ -562,8 +655,11 @@ Sistema Veterinarias/
     ├── test_cliente_http.py     # Timeout, reintentos, https (sin internet)
     ├── test_mindicador_cliente.py
     ├── test_weatherapi_cliente.py
+    ├── test_feriados_cliente.py
     ├── test_dolar_service.py
     ├── test_clima_service.py
+    ├── test_feriado.py          # Feriado y días que faltan
+    ├── test_feriado_service.py  # Próximo feriado, "¿es feriado?", memoria por año
     ├── test_configuracion.py    # Lectura del .env (fail-fast)
     └── test_utilidades.py       # utils, datos de demostración y main()
 ```
@@ -728,6 +824,14 @@ classDiagram
         +es_riesgoso_para_geriatricos() bool
     }
 
+    class Feriado {
+        <<valor>>
+        -fecha: date
+        -nombre: str
+        -irrenunciable: bool
+        +dias_que_faltan(hoy) int
+    }
+
     Entidad <|-- Persona
     Persona <|-- Propietario
     Persona <|-- Veterinario
@@ -760,7 +864,7 @@ y se escribe con un setter que valida); `+` = público; `#` = interno (con
 `-->` = referencia; `..>` = dependencia (la recibe como parámetro). Las
 relaciones van **en un solo sentido**: la mascota no sabe quién es su dueño y
 la consulta no sabe de qué mascota es (la base de datos sí lo guarda, en las
-llaves foráneas). `Divisa` y `Clima` son **objetos de valor**: no heredan de
+llaves foráneas). `Divisa`, `Clima` y `Feriado` son **objetos de valor**: no heredan de
 `Entidad` porque no tienen ID (importan sus datos, como dos billetes de
 $1.000) y no tienen setters (si el valor cambia, llega un objeto nuevo).
 
@@ -804,8 +908,22 @@ classDiagram
         +eliminar_X() X
         +buscar_X_por_id() Optional
         +listar_X() List
+        +agendar_consulta(..., confirmar_feriado) Consulta
+        +consultar_feriado(fecha) Optional
+        +revisar_consultas_en_feriados() ConsultasEnFeriado
         +finalizar_consulta(id) Consulta
         +obtener_historial_facturacion(id) int
+    }
+
+    class FeriadoService {
+        -por_anio: Dict
+        +feriados_del_anio(anio) List
+        +proximo_feriado() Feriado
+        +buscar_feriado(fecha) Optional
+    }
+
+    class FeriadosCliente {
+        +obtener_feriados(anio) List
     }
 
     class DivisaDAO {
@@ -862,6 +980,9 @@ classDiagram
     ConsultaDAO --> MedicamentoDAO : arma medicamentos
     BaseDAO <|-- DivisaDAO
     ClinicaService o-- "7" BaseDAO : recibe por constructor
+    ClinicaService o-- FeriadoService : regla de agendar
+    FeriadoService o-- FeriadosCliente : internet
+    FeriadosCliente o-- ClienteHTTP
     DolarService o-- MindicadorCliente : internet
     DolarService o-- DivisaDAO : respaldo
     ClimaService o-- WeatherApiCliente
@@ -871,6 +992,7 @@ classDiagram
     Pantallas --> ClinicaService : solo habla con
     Pantallas --> DolarService
     Pantallas --> ClimaService
+    Pantallas --> FeriadoService : próximo feriado
 ```
 
 ### 6.3 Modelo de la base de datos
@@ -974,8 +1096,8 @@ obtenido, como respaldo para cuando internet falle (si llega uno más viejo,
 no reemplaza al guardado). El valor se guarda como texto porque `REAL` es un
 `float` y perdería exactitud. El precio en dólares de un medicamento **no se
 guarda**: se calcula en memoria con el dólar del día
-(`calcular_arancel_usd`), porque cambia todos los días. El clima tampoco se
-guarda.
+(`calcular_arancel_usd`), porque cambia todos los días. El clima y los
+feriados tampoco se guardan (viven en memoria).
 
 Todas las tablas son `STRICT` (SQLite rechaza un texto en una columna
 `INTEGER`) y, salvo `DIVISA` (su llave es el código), usan `AUTOINCREMENT` (un ID borrado no se reutiliza). Los
@@ -989,18 +1111,22 @@ clínica podría querer cambiar viven solo en el modelo.
 
 ### Punto de entrada (`main.py`)
 
-- **`armar_servicio(conexion) -> ClinicaService`**: crea los DAO en orden
-  (catálogos y "padres" primero, porque cada uno crea su tabla y las llaves
-  foráneas apuntan a tablas ya creadas) y se los entrega al servicio
-  (inyección de dependencias manual). Los tests usan esta misma función.
+- **`armar_servicio(conexion, servicio_feriados) -> ClinicaService`**: crea
+  los DAO en orden (catálogos y "padres" primero, porque cada uno crea su
+  tabla y las llaves foráneas apuntan a tablas ya creadas) y se los entrega
+  al servicio junto con el de feriados (inyección de dependencias manual).
+  Los tests usan esta misma función, con un servicio de feriados simulado.
+- **`armar_servicio_feriados() -> FeriadoService`**: `ClienteHTTP` (3 s,
+  2 intentos) → `FeriadosCliente`. Sin base de datos ni clave.
 - **`armar_servicio_dolar(conexion) -> DolarService`**: `ClienteHTTP` (3 s,
   2 intentos) → `MindicadorCliente` + `DivisaDAO` (misma conexión).
 - **`armar_servicio_clima(configuracion) -> ClimaService`**: `ClienteHTTP`
   → `WeatherApiCliente` con la clave del `.env` + comuna de la sucursal. Sin
   base de datos: el clima solo vive en memoria.
 - **`main()`**: `Configuracion.cargar()` (si falta algo del `.env`, avisa y
-  no abre ni la BD) → `ConexionDB()` → los tres servicios →
-  `iniciar_menu_principal(servicio, servicio_dolar, servicio_clima)`.
+  no abre ni la BD) → `ConexionDB()` → los cuatro servicios →
+  `iniciar_menu_principal(servicio, servicio_dolar, servicio_clima,
+  servicio_feriados)`.
   Atrapa los errores al iniciar, Ctrl+C y cualquier error inesperado, sin
   mostrar el traceback.
 
@@ -1036,6 +1162,10 @@ clínica podría querer cambiar viven solo en el modelo.
   humedad, condición, lluvia y hora de la medición;
   `es_riesgoso_para_braquicefalos()` (más de 28 °C) y
   `es_riesgoso_para_geriatricos()` (menos de 8 °C o lluvia).
+- **`Feriado`** (objeto de valor): fecha (`date`), nombre e irrenunciable
+  (`bool` estricto: `1` o `"true"` se rechazan); `dias_que_faltan(hoy)`
+  (0 = hoy, negativo = ya pasó). Recibe `hoy` como parámetro para que los
+  tests no dependan del día en que se ejecutan.
 - **`Entidad` (ABC)**: igualdad por ID (`__eq__`/`__hash__`). Con la BD,
   cada lectura crea un objeto nuevo; "el mismo" significa "mismo ID". Un
   objeto sin ID no se puede usar en un `dict`/`set` (lanza `TypeError`).
@@ -1078,8 +1208,9 @@ cuentan).
 ### Negocio (`services/clinica_service.py`)
 
 **`ClinicaService(propietario_dao, veterinario_dao, especie_dao,
-especialidad_dao, mascota_dao, medicamento_dao, consulta_dao)`**. Al crearse
-carga los catálogos de especies y especialidades si faltan.
+especialidad_dao, mascota_dao, medicamento_dao, consulta_dao,
+feriado_service)`**. Al crearse carga los catálogos de especies y
+especialidades si faltan.
 
 | Área | Métodos |
 |---|---|
@@ -1088,7 +1219,8 @@ carga los catálogos de especies y especialidades si faltan.
 | Catálogos | `crear_catalogo_especies/especialidades`, `listar_especies/especialidades`, `buscar_especie/especialidad_por_id`, `actualizar_edad_geriatrica_especie` |
 | Mascotas | `registrar_mascota`, `actualizar_mascota`, `eliminar_mascota`, `listar_mascotas`, `buscar_mascota_por_id` |
 | Farmacia | `registrar_medicamento`, `revisar_nombre_medicamento`, `buscar_medicamentos_parecidos` (`difflib`), `unidades_desconocidas`, `corregir_nombre_medicamento`, `actualizar_precio_medicamento`, `reponer_stock_medicamento`, `eliminar_medicamento`, `listar_medicamentos`, `buscar_medicamento_por_id/nombre` |
-| Consultas | `agendar_consulta`, `agregar_detalle_consulta`, `agregar/modificar/anular_receta_de_consulta`, `finalizar_consulta`, `cancelar_consulta`, `listar_consultas`, `buscar_consulta_por_id`, `calcular_costo_consulta` |
+| Consultas | `agendar_consulta` (con `confirmar_feriado`), `agregar_detalle_consulta`, `agregar/modificar/anular_receta_de_consulta`, `finalizar_consulta`, `cancelar_consulta`, `listar_consultas`, `buscar_consulta_por_id`, `calcular_costo_consulta` |
+| Feriados (API 3) | `consultar_feriado(fecha)` (para que la pantalla pregunte antes; sin internet lanza `ServicioExternoError`), `revisar_consultas_en_feriados() -> ConsultasEnFeriado(en_feriado, sin_verificar)` |
 
 - Patrón de todo `registrar_*`: revisar que existan los relacionados → crear
   el objeto **sin guardar** (el modelo valida) → revisar duplicados con el
@@ -1102,7 +1234,7 @@ carga los catálogos de especies y especialidades si faltan.
   las pantallas pregunten "¿existe?"; Pylance obliga a revisar el `None`. La
   regla "sin `Optional`" se aplica a los DAO, como pide la pauta.
 
-### Servicios de las APIs (`services/dolar_service.py`, `services/clima_service.py`)
+### Servicios de las APIs (`dolar_service.py`, `clima_service.py`, `feriado_service.py`)
 
 - **`DolarService(cliente, divisa_dao, hoy=date.today)`** →
   `obtener_dolar() -> DolarObtenido(divisa, es_respaldo, motivo)`:
@@ -1116,8 +1248,15 @@ carga los catálogos de especies y especialidades si faltan.
   posibles_braquicefalos, geriatricos)` con `hay_alertas()`. Las especies
   con razas braquicéfalas están en `ESPECIES_CON_RAZAS_BRAQUICEFALAS`
   (`PERRO`, `GATO`).
-- Ambos resultados son `@dataclass(frozen=True)` con tuplas: la pantalla los
-  muestra, pero no los puede modificar.
+- **`FeriadoService(cliente, hoy=date.today)`** → `feriados_del_anio(anio)`,
+  `proximo_feriado()` (si hoy es feriado, el de hoy; después del último del
+  año pasa al año siguiente) y `buscar_feriado(fecha) -> Optional[Feriado]`
+  (`None` = día normal; sin internet, `ServicioExternoError`). Guarda en
+  memoria los feriados de cada año (se piden una vez); si internet falla no
+  guarda nada y vuelve a intentar la próxima vez.
+- Los resultados (`DolarObtenido`, `AlertasClima`, `ConsultasEnFeriado`) son
+  `@dataclass(frozen=True)` con tuplas: la pantalla los muestra, pero no los
+  puede modificar.
 
 ### Clientes de APIs (`clientes/`)
 
@@ -1133,6 +1272,12 @@ carga los catálogos de especies y especialidades si faltan.
   `obtener_clima(comuna) -> Clima` (envía la comuna sin tildes + `", Chile"`,
   `lang=es`; revisa país y nombre de la respuesta; reconoce la lluvia por los
   códigos oficiales de condición).
+- **`FeriadosCliente(cliente_http)`** → `obtener_feriados(anio) ->
+  List[Feriado]` ordenados por fecha (año validado antes de armar la URL;
+  `status` debe ser `"success"`; lista vacía = la API no conoce el año; todos
+  los feriados deben ser del año pedido; fecha exacta `AAAA-MM-DD`). Si uno
+  solo viene malo, se rechaza toda la respuesta: un calendario a medias
+  engañaría.
 
 ### Configuración (`config/configuracion.py`)
 
@@ -1151,8 +1296,14 @@ Funciones `ejecutar_submenu_X(servicio)` y un `subflujo_*` por opción. Atrapan
 servicio vuelve a revisar todo. Eliminar y completar piden confirmación s/n.
 
 - `menu_principal_screen.py`: dashboard con `[SUCURSAL VETCARE]`,
-  `[CLIMA EN VIVO]` (más la alerta general) y `[MERCADO CAMBIARIO]`; clima y
-  dólar se piden una vez al iniciar.
+  `[CLIMA EN VIVO]` (más la alerta general), `[MERCADO CAMBIARIO]` y
+  `[PRÓXIMO FERIADO]`; clima, dólar y feriado se piden una vez al iniciar.
+- `feriado_screen.py`: línea del próximo feriado ("en 2 días", "mañana",
+  "hoy"; los días de la semana escritos a mano porque `strftime("%A")`
+  depende del idioma de Windows) y la opción 3, `subflujo_consultas_en_feriados`.
+- `consultas_screen.preguntar_si_es_feriado`: apenas se escribe la fecha al
+  agendar, avisa si es feriado y pregunta "¿Agendar igual? (s/n)"; sin
+  internet avisa que no se pudo verificar.
 - `dolar_screen.py`: encabezado, opción 8 y el total en dólares de una
   consulta; si el valor es el guardado, lo avisa con `[!]`.
 - `clima_screen.py`: encabezado y panel `[MONITOREO CLIMÁTICO COMUNAL]` de la
@@ -1181,7 +1332,7 @@ Ver la [jerarquía en la sección 3](#3-flujo-y-manejo-de-excepciones-por-capas)
 
 ### Pruebas (`tests/`)
 
-**594 pruebas** con `unittest`. Cada test usa **una base de datos temporal
+**661 pruebas** con `unittest`. Cada test usa **una base de datos temporal
 nueva** y los DAO reales (`armar_servicio` de `main.py`), así se prueban
 también los `CHECK`, las llaves foráneas y las transacciones; la base de
 datos real nunca se toca. Para revisar un resultado se **vuelve a leer** de
@@ -1195,13 +1346,14 @@ para comprobar que algún test falla con cada una.
 | Archivo | Qué prueba |
 |---|---|
 | `test_seguridad_sqli.py` | Auditoría SQLi de los 8 DAO (ver sección 2) |
-| `test_clinica_service.py` | Todas las reglas de negocio, editar/eliminar, topes, cerrar y abrir el programa, dos ventanas a la vez, N+1 |
+| `test_clinica_service.py` | Todas las reglas de negocio, editar/eliminar, topes, cerrar y abrir el programa, dos ventanas a la vez, N+1, agendar en feriado (con y sin confirmar, sin internet) y la lista de consultas en feriados |
 | `test_*_dao.py` | Cada DAO: CRUD, `CHECK`, llaves foráneas, duplicados, filas dañadas, ataques en las búsquedas |
 | `test_conexion.py` | `commit`, `rollback`, `PRAGMA foreign_keys`, ruta absoluta |
 | `test_utilidades.py` | Entradas por teclado (simuladas con `unittest.mock`), datos de demostración y `main()` (sin `.env` no abre la BD) |
 | `test_configuracion.py` | Lectura del `.env` con fail-fast: falta o vacía, clave inválida (sin mostrarla), comuna, inmutable, plantilla `.env.example` sin clave |
 | `test_cliente_http.py` | Solo https, timeout siempre, qué fallas se reintentan y cuáles no, pausa creciente, JSON ilegible, `Decimal` |
-| `test_mindicador_cliente.py`, `test_weatherapi_cliente.py` | JSON real → objeto; llaves faltantes, tipos malos, otro indicador, otro país u otro lugar, la clave nunca aparece en un error |
+| `test_mindicador_cliente.py`, `test_weatherapi_cliente.py`, `test_feriados_cliente.py` | JSON real → objeto; llaves faltantes, tipos malos, otro indicador, otro país u otro lugar, feriados de otro año o lista vacía, año inválido que no sale a internet, la clave nunca aparece en un error |
+| `test_feriado.py`, `test_feriado_service.py` | Validación del feriado, días que faltan (incluso al cambiar de año), próximo feriado, "¿es feriado?", "no sé" distinto de "no", cada año se pide una vez y se reintenta si falló |
 | `test_divisa.py`, `test_clima.py`, `test_divisa_dao.py` | Validación de los objetos de valor, conversión a USD, umbrales 28 °C y 8 °C, respaldo guardado sin perder decimales |
 | `test_dolar_service.py`, `test_clima_service.py` | Guardado/internet/respaldo según el día; a qué mascotas alertar (perros y gatos con calor, geriátricos con frío o lluvia, bordes exactos) |
 | `test_comunas.py` | Que sean 346 sin repetidas, nombre oficial sin tildes ni espacios, lista blanca antes del catálogo, sugerencias |
@@ -1241,12 +1393,12 @@ demostración** (2 propietarios, 2 veterinarios, 4 mascotas, 3 medicamentos y
 
 | Menú | Opciones |
 |---|---|
-| **Principal** (dashboard: sucursal, clima en vivo con alerta general y dólar en el encabezado; clima y dólar se consultan una vez al iniciar) | 1 Gestión farmacéutica · 2 Propietarios y fichas clínicas · 3 Módulo de la API 3 (próximamente) · 4 Auditoría y conectividad (próximamente) · 5 Veterinarios · 6 Mascotas · 7 Consultas y recetas · 8 Ver dólar del día (mindicador.cl; sin internet muestra el último guardado; actualiza el encabezado) · 9 Cargar datos de demostración · 0 Salir. Las opciones 1 a 4 tienen los números del enunciado v3 |
+| **Principal** (dashboard: sucursal, clima en vivo con alerta general, dólar y próximo feriado en el encabezado; se consultan una vez al iniciar) | 1 Gestión farmacéutica · 2 Propietarios y fichas clínicas · 3 Agenda en feriados: consultas por confirmar (API 3) · 4 Auditoría y conectividad (próximamente) · 5 Veterinarios · 6 Mascotas · 7 Consultas y recetas · 8 Ver dólar del día (mindicador.cl; sin internet muestra el último guardado; actualiza el encabezado) · 9 Cargar datos de demostración · 0 Salir. Las opciones 1 a 4 tienen los números del enunciado v3 |
 | **1. Farmacia** | 1 Listar inventario · 2 Registrar medicamento · 3 Actualizar precio · 4 Reponer stock · 5 Eliminar (solo si no está en recetas) · 6 Corregir nombre (solo si no está en recetas) · 7 Ver detalle (precio en USD calculado en memoria con `calcular_arancel_usd`; no se guarda en la BD) |
 | **2. Propietarios** | 1 Listar · 2 Registrar (la comuna se revisa apenas se escribe, con sugerencias) · 3 Ficha integral (RUT con puntos, teléfono +56, comuna, mascotas, total facturado y clima de su comuna con alertas para sus mascotas) · 4 Editar datos (RUT, nombre, teléfono, comuna, email) · 5 Eliminar (solo sin mascotas) |
 | **5. Veterinarios** | 1 Listar · 2 Registrar (una o más especialidades) · 3 Asignar especie · 4 Agregar especialidad · 5 Quitar especialidad · 6 Editar datos · 7 Eliminar (solo sin consultas) |
 | **6. Mascotas** | 1 Listar · 2 Registrar · 3 Ver ficha (historial) · 4 Editar (la especie solo sin consultas) · 5 Eliminar (solo sin consultas) · 6 Cambiar edad geriátrica de una especie |
-| **7. Consultas** | 1 Listar · 2 Agendar · 3 Ver detalle (incluye el total aproximado en dólares) · 4 Iniciar atención (diagnóstico) · 5 Receta (agregar o quitar medicamentos) · 6 Completar (cobrar) · 7 Cancelar |
+| **7. Consultas** | 1 Listar · 2 Agendar (si la fecha es feriado, pregunta si se agenda igual) · 3 Ver detalle (incluye el total aproximado en dólares) · 4 Iniciar atención (diagnóstico) · 5 Receta (agregar o quitar medicamentos) · 6 Completar (cobrar) · 7 Cancelar |
 
 En todos los menús, **0 = volver**. Al editar, **Enter vacío mantiene el
 valor actual**. Las fechas se escriben `DD-MM-AAAA`.
@@ -1262,7 +1414,7 @@ Agendar ──► Iniciar atención (diagnóstico) ──► Receta (medicamento
 ### Ejecutar las pruebas
 
 ```bash
-py -m unittest -v                              # todas (594, ~50 s)
+py -m unittest -v                              # todas (661, ~50 s)
 py -m unittest tests.test_seguridad_sqli -v    # solo la auditoría SQLi
 py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes en consola)
 ```
@@ -1296,7 +1448,9 @@ py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes
    que tenga alguna especialidad habilitada para exóticos; no se le puede
    quitar esa especialidad mientras atienda exóticos, ni su única especialidad.
 7. **Agendar:** fecha de hoy o futura, y el veterinario debe atender la
-   especie de la mascota.
+   especie de la mascota. Si la fecha es **feriado** (irrenunciable o no),
+   solo se agenda con confirmación explícita (hay quien atienda); si no se
+   puede saber porque la API no responde, se agenda igual avisando.
 8. **Estados de la consulta:** el diagnóstico se registra una sola vez y pasa
    la consulta a EN_ATENCION; la receta solo se cambia EN_ATENCION;
    COMPLETADA y CANCELADA son finales.
@@ -1327,6 +1481,11 @@ py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes
     perros y gatos del propietario (posibles braquicéfalos); menos de 8 °C o
     lluvia → alerta para sus pacientes geriátricos de cualquier especie. Se
     usa la temperatura real, no la sensación térmica.
+17. **Consultas en feriados:** la opción 3 lista solo las consultas
+    AGENDADAS de hoy en adelante que caen en feriado (las canceladas, en
+    atención o completadas no hay que confirmarlas). Una consulta que no se
+    puede revisar (sin internet o año que la API aún no publica) se muestra
+    aparte y no impide revisar las demás.
 
 ### Decisiones de diseño (y por qué)
 
@@ -1377,6 +1536,26 @@ py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes
   que no usan la base de datos. Se aceptan las 346
   y no solo las cercanas a la clínica: los clientes pueden venir de otras
   comunas, y la sucursal se puede cambiar en el `.env` sin tocar el código.
+- **API 3 = feriados** (del catálogo oficial), elegida tras probar también
+  Farmacias de Turno MINSAL (datos sucios: farmacias con fechas de meses
+  atrás y nombres dañados como `�U�OA`), TheDogAPI (exige clave y no dice
+  qué razas son braquicéfalas) y QR Server (devuelve una imagen, no JSON).
+  Los feriados se integran con una regla real de la clínica (agendar).
+- **Feriado: preguntar, no bloquear**, ni siquiera en los irrenunciables: si
+  hay un veterinario disponible, una urgencia debe poder agendarse.
+- **La regla del feriado en el servicio** (`confirmar_feriado`), aunque la
+  pregunta la hace la pantalla: la regla no depende de que cada pantalla se
+  acuerde de preguntar.
+- **`FeriadoService` inyectado en `ClinicaService`** (igual que los DAO): en
+  los tests se reemplaza por uno simulado, sin internet, con los feriados que
+  cada prueba necesita.
+- **Feriados en memoria, sin tabla:** cambian muy poco y se piden una vez por
+  año y sesión; guardarlos agregaría una tabla y un DAO sin una ganancia clara.
+- **El año de los feriados no va en el `.env`:** sale de la fecha (hoy, o la
+  fecha de la consulta). En el `.env` habría que cambiarlo a mano cada 1 de
+  enero.
+- **Opción 3 = consultas por confirmar** y no un calendario: un calendario
+  solo informa; la lista sirve para una tarea concreta de recepción.
 
 ---
 
@@ -1405,3 +1584,8 @@ py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes
   solo a las mascotas realmente braquicéfalas.
 - **Actualizar el clima del encabezado** sin reiniciar el programa (desde la
   opción "Auditoría y estado de conectividad").
+- **Recargo de urgencia en domingos y feriados:** cobrar un porcentaje extra
+  sobre el valor de la atención, calculado al agendar y guardado en la
+  consulta (como el precio congelado de los medicamentos).
+- **Reagendar una consulta** directamente desde la lista de consultas en
+  feriados (hoy se cancela y se agenda de nuevo).
