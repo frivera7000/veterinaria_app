@@ -16,6 +16,7 @@ import requests
 
 from clientes import ClienteHTTP, FeriadosCliente
 from exceptions import ServicioExternoError
+from tests.test_cliente_http import respuesta as respuesta_http
 
 # Misma forma que https://api.boostr.cl/holidays/2026.json (06-12-2026),
 # recortada a 4 feriados y A PROPÓSITO desordenada
@@ -257,11 +258,8 @@ class TestConClienteHTTPReal(unittest.TestCase):
 
     def test_texto_json_hasta_feriados(self) -> None:
         texto = json.dumps(RESPUESTA_REAL)  # true/false y tildes como en la API
-        simulada = mock.Mock(spec=requests.Response)
-        simulada.status_code = 200
-        simulada.json.side_effect = lambda **opciones: json.loads(texto, **opciones)
         sesion = mock.Mock(spec=requests.Session)
-        sesion.get.return_value = simulada
+        sesion.get.return_value = respuesta_http(200, texto)
 
         cliente = FeriadosCliente(ClienteHTTP(sesion=sesion))
         feriados = cliente.obtener_feriados(2026)

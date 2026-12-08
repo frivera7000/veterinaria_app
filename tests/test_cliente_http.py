@@ -7,7 +7,7 @@ Cómo ejecutarlas (desde la carpeta del proyecto):
     py -m unittest tests.test_cliente_http -v
 """
 
-import json
+import itertools
 import unittest
 from decimal import Decimal
 from typing import List, Tuple
@@ -21,12 +21,20 @@ from exceptions import ServicioExternoError, VetCareError
 URL = "https://api.ejemplo.cl/datos"
 
 
-def respuesta(codigo: int, texto: str = '{"valor": 1034.97}') -> mock.Mock:
-    """Una respuesta simulada con su código y su texto JSON. Su .json()
-    convierte el texto de verdad (respeta parse_float)."""
+def respuesta(
+    codigo: int, texto: str = '{"valor": 1034.97}', url_final: str = URL
+) -> mock.Mock:
+    """Una respuesta simulada con su código, su texto JSON (entregado en
+    bytes por iter_content, como requests con stream=True) y la dirección
+    final después de redirigir. La usan también los tests de los clientes."""
     simulada = mock.Mock(spec=requests.Response)
     simulada.status_code = codigo
-    simulada.json.side_effect = lambda **opciones: json.loads(texto, **opciones)
+    simulada.url = url_final
+    contenido = texto.encode("utf-8")
+    # Partes de 8 bytes: así se prueba que el texto se junta bien
+    simulada.iter_content.side_effect = lambda chunk_size=1: (
+        contenido[inicio : inicio + 8] for inicio in range(0, len(contenido), 8)
+    )
     return simulada
 
 
@@ -60,7 +68,7 @@ class TestRespuestaCorrecta(unittest.TestCase):
         cliente, sesion, _ = crear_cliente(respuesta(200), timeout_segundos=7)
         cliente.obtener_json(URL, {"q": "San Pedro & Ñuñoa"})
         sesion.get.assert_called_once_with(
-            URL, params={"q": "San Pedro & Ñuñoa"}, timeout=7
+            URL, params={"q": "San Pedro & Ñuñoa"}, timeout=7, stream=True
         )
 
     def test_cualquier_codigo_2xx_es_exito(self) -> None:
@@ -165,9 +173,104 @@ class TestErroresPermanentes(unittest.TestCase):
         self.assertEqual(sesion.get.call_count, 1)
         self.assertIsInstance(contexto.exception.__cause__, ValueError)
 
+    def test_texto_con_tildes_llega_bien(self) -> None:
+        # Las partes de bytes cortan la "ó" (2 bytes) por la mitad
+        texto = '{"nombre": "Dólar observado ñandú"}'
+        cliente, _, _ = crear_cliente(respuesta(200, texto))
+        self.assertEqual(cliente.obtener_json(URL)["nombre"], "Dólar observado ñandú")
+
     def test_el_error_es_de_vetcare(self) -> None:
         # Así las pantallas lo atrapan con el mismo except VetCareError
         self.assertTrue(issubclass(ServicioExternoError, VetCareError))
+
+
+class TestHallazgosAuditoria(unittest.TestCase):
+    """Correcciones de audit/informe_auditoria_ia.md (#3, #4 y #7)."""
+
+    def test_h04_redireccion_a_http_se_rechaza(self) -> None:
+        simulada = respuesta(200, url_final="http://api.ejemplo.cl/datos")
+        cliente, sesion, _ = crear_cliente(simulada)
+        with self.assertRaises(ServicioExternoError) as contexto:
+            cliente.obtener_json(URL)
+        self.assertIn("no segura", str(contexto.exception))
+        simulada.iter_content.assert_not_called()  # ni siquiera se lee
+        self.assertEqual(sesion.get.call_count, 1)  # no se reintenta
+
+    def test_h04_redireccion_a_otra_https_se_acepta(self) -> None:
+        simulada = respuesta(200, url_final="https://nuevo.ejemplo.cl/datos")
+        cliente, _, _ = crear_cliente(simulada)
+        self.assertEqual(cliente.obtener_json(URL), {"valor": Decimal("1034.97")})
+
+    def test_h03_respuesta_demasiado_grande_se_corta(self) -> None:
+        tope = ClienteHTTP.TAMANO_MAXIMO_RESPUESTA
+        simulada = mock.Mock(spec=requests.Response)
+        simulada.status_code = 200
+        simulada.url = URL
+        # Algo más de 1 MB en partes de 8 KB (sin tope llegaría a leerlo todo)
+        partes = tope // 8192 + 10
+        simulada.iter_content.return_value = itertools.repeat(b" " * 8192, partes)
+        cliente, _, _ = crear_cliente(simulada)
+        with self.assertRaises(ServicioExternoError) as contexto:
+            cliente.obtener_json(URL)
+        self.assertIn("demasiado grandes", str(contexto.exception))
+        self.assertGreater(tope, 100_000)  # holgado para las APIs reales (~2 KB)
+
+    def test_h03_justo_en_el_tope_se_acepta(self) -> None:
+        relleno = " " * (ClienteHTTP.TAMANO_MAXIMO_RESPUESTA - len('{"a": 1}'))
+        cliente, _, _ = crear_cliente(respuesta(200, '{"a": 1}' + relleno))
+        self.assertEqual(cliente.obtener_json(URL), {"a": 1})
+
+    def test_h07_respuesta_que_llega_de_a_poco_se_corta(self) -> None:
+        # Reloj falso: cada lectura "tarda" 3 s (justo el timeout por
+        # lectura, que requests no reclama). Sin plazo leería todo
+        tiempos = itertools.count(start=1000, step=3)
+        simulada = respuesta(200, '{"valor": "' + "x" * 200 + '"}')
+        sesion = mock.Mock(spec=requests.Session)
+        sesion.get.side_effect = [simulada]
+        cliente = ClienteHTTP(
+            sesion=sesion, esperar=lambda _: None, reloj=lambda: next(tiempos)
+        )
+        with self.assertRaises(ServicioExternoError) as contexto:
+            cliente.obtener_json(URL)
+        self.assertIn("tardó demasiado", str(contexto.exception))
+        self.assertEqual(sesion.get.call_count, 1)  # no se reintenta
+        simulada.close.assert_called_once_with()
+
+    def test_h07_justo_en_el_plazo_se_acepta(self) -> None:
+        # El reloj no parte en 0 (monotonic tampoco): inicio 1000 s, después
+        # siempre justo el plazo, sin pasarlo
+        tiempos = itertools.chain([1000], itertools.repeat(1010))
+        sesion = mock.Mock(spec=requests.Session)
+        sesion.get.side_effect = [respuesta(200)]
+        cliente = ClienteHTTP(sesion=sesion, reloj=lambda: next(tiempos))
+        self.assertEqual(ClienteHTTP.PLAZO_TOTAL_LECTURA, 10)
+        self.assertEqual(cliente.obtener_json(URL), {"valor": Decimal("1034.97")})
+
+    def test_conexion_cortada_a_mitad_de_la_respuesta(self) -> None:
+        simulada = respuesta(200)
+        falla = requests.exceptions.ChunkedEncodingError("cortado")
+        simulada.iter_content.side_effect = falla
+        cliente, _, _ = crear_cliente(simulada)
+        with self.assertRaises(ServicioExternoError) as contexto:
+            cliente.obtener_json(URL)
+        self.assertIs(contexto.exception.__cause__, falla)
+
+    def test_la_conexion_se_cierra_siempre(self) -> None:
+        casos = {
+            "éxito": respuesta(200),
+            "error 404": respuesta(404),
+            "error 503": respuesta(503),
+            "json ilegible": respuesta(200, "<html>"),
+            "redirige a http": respuesta(200, url_final="http://x.cl"),
+        }
+        for nombre, simulada in casos.items():
+            with self.subTest(caso=nombre):
+                cliente, _, _ = crear_cliente(simulada, max_intentos=1)
+                try:
+                    cliente.obtener_json(URL)
+                except ServicioExternoError:
+                    pass  # aquí solo importa que se cerró
+                simulada.close.assert_called_once_with()
 
 
 class TestConfiguracion(unittest.TestCase):

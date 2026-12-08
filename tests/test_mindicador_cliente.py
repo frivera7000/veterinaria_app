@@ -6,7 +6,6 @@ Cómo ejecutarlas (desde la carpeta del proyecto):
 """
 
 import copy
-import json
 import unittest
 from datetime import date
 from decimal import Decimal
@@ -18,6 +17,7 @@ import requests
 from clientes import ClienteHTTP, MindicadorCliente
 from exceptions import ServicioExternoError
 from models.validaciones import VALOR_DIVISA_MAXIMO
+from tests.test_cliente_http import respuesta as respuesta_http
 
 # Misma forma que la respuesta real de https://mindicador.cl/api/dolar
 # (01-12-2026), ya convertida por ClienteHTTP (decimales como Decimal)
@@ -200,11 +200,8 @@ class TestConClienteHTTPReal(unittest.TestCase):
             '{"codigo": "dolar", "nombre": "Dólar observado", "serie": '
             '[{"fecha": "2026-12-01T03:00:00.000Z", "valor": 1034.97}]}'
         )
-        simulada = mock.Mock(spec=requests.Response)
-        simulada.status_code = 200
-        simulada.json.side_effect = lambda **opciones: json.loads(texto, **opciones)
         sesion = mock.Mock(spec=requests.Session)
-        sesion.get.return_value = simulada
+        sesion.get.return_value = respuesta_http(200, texto)
 
         cliente = MindicadorCliente(ClienteHTTP(sesion=sesion))
         dolar = cliente.obtener_dolar()

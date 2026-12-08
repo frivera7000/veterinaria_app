@@ -15,7 +15,12 @@ vivo** (WeatherAPI.com) de la sucursal y de la comuna de cada propietario,
 con **alertas preventivas** para sus mascotas; y los **feriados oficiales de
 Chile** (api.boostr.cl), para avisar al agendar en un feriado y listar las
 consultas que hay que confirmar. Si internet falla, el programa sigue
-funcionando.
+funcionando, y la opción **Auditoría y estado de conectividad** revisa en el
+momento si la base de datos y las tres APIs responden.
+
+El código pasó por una **auditoría de seguridad estática (SAST)** contra el
+OWASP Top 10:2021; el informe está en
+[`audit/informe_auditoria_ia.md`](audit/informe_auditoria_ia.md).
 
 > Curso: Programación Orientada a Objetos Seguro — INACAP.
 > Dependencias externas: `requests` y `python-dotenv`; el resto es la
@@ -30,12 +35,14 @@ funcionando.
    - [Alertas climáticas preventivas](#alertas-climáticas-preventivas)
    - [Catálogo de comunas](#catálogo-de-comunas)
    - [Feriados oficiales (API 3)](#feriados-oficiales-api-3)
+   - [Auditoría y estado de conectividad (opción 4)](#auditoría-y-estado-de-conectividad-opción-4)
 2. [Seguridad y Prevención de SQL Injection (OWASP A03)](#2-seguridad-y-prevención-de-sql-injection-owasp-a03)
    - [El riesgo: inyección SQL por concatenación (f-strings)](#el-riesgo-inyección-sql-por-concatenación-f-strings)
    - [La solución: consultas parametrizadas](#la-solución-consultas-parametrizadas)
    - [Búsquedas parciales seguras (`LIKE ? ESCAPE`)](#búsquedas-parciales-seguras-like--escape)
    - [Cómo se comprueba](#cómo-se-comprueba)
    - [Otras medidas de seguridad](#otras-medidas-de-seguridad)
+   - [Auditoría de seguridad del código (`audit/`)](#auditoría-de-seguridad-del-código-audit)
 3. [Flujo y Manejo de Excepciones por Capas](#3-flujo-y-manejo-de-excepciones-por-capas)
 4. [Requisitos e Importaciones](#4-requisitos-e-importaciones)
 5. [Estructura del Repositorio](#5-estructura-del-repositorio)
@@ -44,6 +51,7 @@ funcionando.
 8. [Guía de Uso y Ejecución](#8-guía-de-uso-y-ejecución)
 9. [Reglas de Negocio, Invariantes y Decisiones de Diseño](#9-reglas-de-negocio-invariantes-y-decisiones-de-diseño)
 10. [Mejoras Futuras](#10-mejoras-futuras)
+11. [Soporte de Inteligencia Artificial](#11-soporte-de-inteligencia-artificial)
 
 ---
 
@@ -61,7 +69,8 @@ funcionando.
      ▼
 [ Servicios (services/) ] ─────────────► [ Modelos de dominio (models/) ]
      │  ClinicaService, DolarService,              ▲          ▲
-     │  ClimaService, FeriadoService               │          │ (JSON -> objeto)
+     │  ClimaService, FeriadoService,              │          │ (JSON -> objeto)
+     │  AuditoriaService                           │          │
      ├──► [ Clientes de APIs (clientes/) ] ────────┼──────────┘
      │      requests: https, timeout, reintentos   │
      ▼                                             │ (hidratación)
@@ -84,7 +93,8 @@ funcionando.
   memoria → guardar con el DAO*. `DolarService`, `ClimaService` y
   `FeriadoService` son servicios **aparte** (responsabilidad única): deciden
   de dónde sale el dólar, a qué mascotas alertar según el clima y qué días
-  son feriado.
+  son feriado. `AuditoriaService` revisa si la base de datos y las APIs
+  responden (opción 4).
 - **Clientes (`clientes/`)**: las únicas piezas que hablan con internet.
   `ClienteHTTP` hace las peticiones; `MindicadorCliente`, `WeatherApiCliente`
   y `FeriadosCliente` traducen el JSON de cada API a un objeto del dominio
@@ -326,6 +336,56 @@ guardan** en la base de datos: se piden por año y quedan en memoria mientras
 el programa está abierto (si la API falló, se vuelve a intentar en la
 siguiente pregunta).
 
+### Auditoría y estado de conectividad (opción 4)
+
+La opción 4 del menú principal revisa **en ese momento** las cuatro piezas de
+las que depende el programa y cuánto se demora cada una:
+
+```
+ Revisado el lunes 07-12-2026 a las 15:31:09
+--------------------------------------------------------------------------------
+ [OK] Base de datos (SQLite)        : íntegra (revisión quick_check)        1 ms
+ [OK] Configuración (.env)          : validada al iniciar, clave oculta
+ [!]  API 1 Dólar (mindicador.cl)   : no responde                       5.133 ms
+      Motivo: El servicio externo no respondió a tiempo. Se intentó 2 veces.
+ [OK] API 2 Clima (weatherapi.com)  : 24,9°C, Nublado                      77 ms
+ [OK] API 3 Feriados (api.boostr.cl): 08-12 Inmaculada Concepción          97 ms
+--------------------------------------------------------------------------------
+ Resultado: 3 de 4 servicios operativos.
+```
+
+- **Base de datos:** `ConexionDB.revisar_integridad()` ejecuta
+  `PRAGMA quick_check`, que revisa la estructura del archivo `.db` sin leer
+  cada fila. Si el archivo está dañado o ni siquiera es una base de datos, se
+  informa sin detalles técnicos.
+- **Configuración:** si el `.env` faltara o estuviera mal, el programa no
+  habría abierto (fail-fast), así que solo se informa que está validada. La
+  clave **nunca** se muestra, ni siquiera en parte.
+- **Las 3 APIs, siempre por internet:** la auditoría usa métodos que **no**
+  miran lo guardado (`DolarService.actualizar_dolar()`,
+  `FeriadoService.actualizar_proximo_feriado()` y el clima, que nunca se
+  guarda). Si usara el dólar guardado de hoy, diría `[OK]` aunque no hubiera
+  conexión: un "sí" falso. Si el dólar no responde pero hay uno guardado, la
+  fila marca `[!]` y además dice qué valor guardado se usará.
+- **Una falla no detiene la revisión:** se revisan las cuatro aunque alguna
+  falle. Si fallan las tres APIs a la vez, el problema más probable es la
+  conexión del equipo, y la pantalla lo dice.
+- **El tiempo** se mide con `time.perf_counter` (un cronómetro que no salta
+  si alguien cambia la hora del equipo).
+- **Actualiza el encabezado:** al volver al menú, el clima, el dólar y el
+  próximo feriado del encabezado quedan con lo recién revisado, sin volver a
+  preguntar a internet.
+- **Seguridad:** de cada API se muestra solo el dominio, nunca la URL completa
+  (la del clima lleva la clave), y los motivos son los mensajes propios de
+  `ServicioExternoError`, que no incluyen la URL.
+
+La revisión la hace `AuditoriaService` (servicio aparte, con sus piezas
+**inyectadas**: la conexión y los servicios del dólar, el clima y los
+feriados). Devuelve un `ResultadoAuditoria` inmutable con un `EstadoServicio`
+por pieza (`disponible`, `milisegundos`, `motivo`). Solo atrapa los errores de
+VetCare (red, base de datos): un error de programación sube y no se disfraza
+de "sin conexión".
+
 ---
 
 ## 2. Seguridad y Prevención de SQL Injection (OWASP A03)
@@ -427,11 +487,40 @@ sigue intacta.
 | **Sin usuarios ni contraseñas escritos en el código** (no hay "superadmin" oculto) | todo el proyecto | Puertas traseras (CWE-798) |
 | **Clave de la API fuera del código**: en el `.env` (no se entrega), validada al iniciar y **nunca mostrada** (no sale en `repr` ni en los mensajes de error; un test lo revisa) | `config/configuracion.py`, `WeatherApiCliente` | Filtrar la credencial en el código entregado o en pantalla (CWE-798) |
 | **Solo `https://`** y **timeout** en toda petición | `ClienteHTTP` | Datos viajando sin cifrar (CWE-319); programa colgado esperando a un servidor |
+| **https también después de redirigir**: se revisa la dirección final (`respuesta.url`), no solo la inicial | `ClienteHTTP._revisar_url_final` | Que una redirección lleve la consulta (y la clave) a `http://` sin cifrar (CWE-319; hallazgo #4 de la auditoría) |
+| **Tope de 1 MB por respuesta**, leída por partes (`stream=True` + `iter_content`), y conexión cerrada siempre | `ClienteHTTP._leer_json` | Que una respuesta gigante o comprimida agote la memoria (CWE-770; hallazgo #3) |
+| **Plazo total de 10 s para recibir una respuesta**, medido con `time.monotonic()` (el `timeout` de requests vale por cada lectura, no por toda la respuesta) | `ClienteHTTP._leer_json` | Que un servidor que envía la respuesta de a poco deje el menú congelado (CWE-400; hallazgo #7) |
+| **Dependencias revisadas con `pip-audit`** (sin vulnerabilidades conocidas, 07-12-2026) | `requirements.txt` | Usar una librería con una vulnerabilidad publicada (CWE-1104; hallazgo #6) |
 | **Parámetros de la URL con `params={}`** (requests los codifica) + **lista blanca** en lo que viaja en la URL (comuna: letras, espacio, `-`, `'`; código de divisa: `a-z` y `_`) | `ClienteHTTP`, `validar_comuna`, `Divisa` | *Inyección de parámetros*: una comuna `Temuco&key=otra` agregaría otro parámetro |
 | **Respuestas de las APIs validadas como entrada no confiable** (estructura, mapeo a mano sin asignación masiva, contenido validado por el modelo) | `clientes/` | Que una respuesta alterada o dañada meta datos inválidos al sistema |
 | **Comuna solo del catálogo oficial** (346 comunas) | `models/comunas.py` | Comunas inventadas o mal escritas que la API del clima confundiría con otro lugar |
 | **Año de los feriados validado antes de armar la URL** (solo un entero de 2000 a 2100) y **cada feriado revisado contra el año pedido** | `FeriadosCliente` | Que algo como `2026/../otra` viaje en la ruta; aceptar los feriados de otro año que la API devuelve sin avisar |
 | **Confirmación explícita para agendar en feriado** (`confirmar_feriado is True`, no basta `"s"` ni `1`) revisada en el servicio | `ClinicaService.agendar_consulta` | Que una pantalla mal hecha agende un feriado sin preguntar |
+
+### Auditoría de seguridad del código (`audit/`)
+
+El informe [`audit/informe_auditoria_ia.md`](audit/informe_auditoria_ia.md)
+es una **auditoría estática (SAST)** de todo el código, excepto `venv/`,
+`.vscode/`, `audit/` y `tests/`, contra el **OWASP Top 10:2021** y la
+clasificación **CWE**. Se hizo con 2 prompts de la clase: el de SAST de la
+Semana 13 (sobre el consumo de las APIs) y el de auditoría SAST (para todo el
+código). Sigue el formato del informe de ejemplo: tabla resumen, análisis de
+cada hallazgo, código de refactorización completo, matriz antes/después y
+dictamen. En anexos van la bitácora con los prompts, los controles que ya
+existían (cada uno con el test que lo vigila) y la **verificación humana** de
+cada hallazgo.
+
+| ID | Hallazgo | Severidad | Estado |
+|---|---|---|---|
+| #1 | Sin autenticación ni roles (A01/A07, CWE-306) | Media | Aceptado: sistema de un solo puesto; mejora futura |
+| #2 | Sin registro de operaciones (A09, CWE-778) | Media | Aceptado: se hará junto con los usuarios, porque el registro debe decir **quién** |
+| #3 | Respuesta de la API sin tope de tamaño (A05, CWE-770) | Baja | **Corregido** (tope de 1 MB) |
+| #4 | https solo en la dirección inicial (A02, CWE-319) | Baja | **Corregido** (https también al final) |
+| #5 | Datos personales sin cifrar en el `.db` (A02, CWE-312) | Baja | Aceptado: fuera de Git; mejora futura |
+| #6 | Dependencias sin escaneo de vulnerabilidades (A06, CWE-1104) | Baja | **Resuelto** (`pip-audit`, sin vulnerabilidades) |
+| #7 | Sin plazo total para recibir una respuesta lenta (A05, CWE-400) | Baja | **Corregido** (plazo total de 10 s) |
+
+No hubo hallazgos críticos ni altos.
 
 ---
 
@@ -477,6 +566,8 @@ traceback de Python.
 | ID que no existe | `ElementoNoEncontradoError` | DAO (`obtener_por_id_estricto`) |
 | `requests.Timeout` / `ConnectionError` (tras reintentar), código HTTP de error, JSON ilegible | `ServicioExternoError` | `ClienteHTTP` |
 | JSON con llaves faltantes o datos que el modelo rechaza, lugar equivocado del clima, feriados de otro año o lista vacía | `ServicioExternoError` ("datos incompletos o no válidos", "no encontró la comuna", "aún no tiene los del año ...") | `MindicadorCliente`, `WeatherApiCliente`, `FeriadosCliente` |
+| Respuesta de más de 1 MB, redirección a `http://` o conexión cortada a mitad de la respuesta | `ServicioExternoError` ("datos demasiado grandes", "dirección no segura", "se cortó la conexión") | `ClienteHTTP` |
+| Archivo `.db` dañado o que no se puede abrir, al revisar la integridad | `PersistenciaError` (sin detalles técnicos) | `ConexionDB.revisar_integridad` |
 | Fecha de feriado sin confirmar al agendar | `OperacionInvalidaError` ("Confirme que hay quien atienda...") | `ClinicaService.agendar_consulta` |
 | Falta un dato del `.env` o está mal escrito | `ConfiguracionError` (el programa no inicia) | `Configuracion.cargar` |
 | Ctrl+C / error inesperado | Mensaje genérico, sin traceback | `main.py` |
@@ -484,7 +575,9 @@ traceback de Python.
 Los errores de las APIs **no cortan la pantalla**: el encabezado muestra "no
 disponible", la ficha del propietario muestra `[!] Clima no disponible: ...`,
 el dólar usa su respaldo guardado y, sin los feriados, la consulta se agenda
-igual con un aviso. Solo un `.env` incompleto detiene el inicio (fail-fast).
+igual con un aviso, y la auditoría (opción 4) muestra cada falla con su
+motivo y sigue con las demás. Solo un `.env` incompleto detiene el inicio
+(fail-fast).
 
 En todas las traducciones se usa `raise NuevoError(...) from error`: el
 mensaje es para el usuario y el error original queda en `__cause__` para
@@ -561,13 +654,16 @@ Sistema Veterinarias/
 ├── .env                         # Configuración real con la clave (NO se entrega)
 ├── .gitignore                   # Lo que no se sube: .env, venv/, *.db, __pycache__/
 │
+├── audit/
+│   └── informe_auditoria_ia.md  # Auditoría de seguridad (SAST) contra OWASP Top 10:2021
+│
 ├── config/                      # Configuración
 │   ├── __init__.py
 │   └── configuracion.py         # Configuracion.cargar(): lee el .env y valida (fail-fast)
 │
 ├── database/                    # Persistencia
 │   ├── __init__.py              # Exporta ConexionDB y RUTA_DB_POR_DEFECTO
-│   ├── conexion.py              # ConexionDB: context manager (commit/rollback/close), PRAGMA FK
+│   ├── conexion.py              # ConexionDB: context manager (commit/rollback/close), PRAGMA FK, integridad
 │   └── clinica_vetcare.db       # Base de datos SQLite (se genera sola; no se entrega)
 │
 ├── models/                      # Dominio: POO, encapsulamiento, invariantes
@@ -592,7 +688,7 @@ Sistema Veterinarias/
 │
 ├── clientes/                    # Las únicas piezas que hablan con internet
 │   ├── __init__.py
-│   ├── cliente_http.py          # ClienteHTTP: GET con https, timeout y reintentos
+│   ├── cliente_http.py          # ClienteHTTP: GET con https, timeout, reintentos y tope de 1 MB
 │   ├── mindicador_cliente.py    # API 1: JSON de mindicador.cl -> Divisa
 │   ├── weatherapi_cliente.py    # API 2: JSON de WeatherAPI.com -> Clima
 │   └── feriados_cliente.py      # API 3: JSON de api.boostr.cl -> lista de Feriado
@@ -614,7 +710,8 @@ Sistema Veterinarias/
 │   ├── clinica_service.py       # ClinicaService: reglas de negocio de la clínica
 │   ├── dolar_service.py         # DolarService: guardado, internet o respaldo
 │   ├── clima_service.py         # ClimaService: clima y a qué mascotas alertar
-│   └── feriado_service.py       # FeriadoService: próximo feriado y "¿es feriado?"
+│   ├── feriado_service.py       # FeriadoService: próximo feriado y "¿es feriado?"
+│   └── auditoria_service.py     # AuditoriaService: ¿responden la BD y las 3 APIs? (opción 4)
 │
 ├── screens/                     # Presentación (menús de consola)
 │   ├── __init__.py
@@ -626,7 +723,8 @@ Sistema Veterinarias/
 │   ├── consultas_screen.py
 │   ├── dolar_screen.py          # Encabezado, opción 8 y total en dólares
 │   ├── clima_screen.py          # Encabezado y panel del clima con alertas
-│   └── feriado_screen.py        # Encabezado y opción 3 (consultas en feriados)
+│   ├── feriado_screen.py        # Encabezado y opción 3 (consultas en feriados)
+│   └── auditoria_screen.py      # Opción 4: estado de la BD y de las APIs
 │
 ├── exceptions/
 │   ├── __init__.py
@@ -660,6 +758,7 @@ Sistema Veterinarias/
     ├── test_clima_service.py
     ├── test_feriado.py          # Feriado y días que faltan
     ├── test_feriado_service.py  # Próximo feriado, "¿es feriado?", memoria por año
+    ├── test_auditoria_service.py # Revisión de conectividad (siempre por internet)
     ├── test_configuracion.py    # Lectura del .env (fail-fast)
     └── test_utilidades.py       # utils, datos de demostración y main()
 ```
@@ -878,6 +977,7 @@ classDiagram
     class ConexionDB {
         -ruta_db: Path
         +obtener_conexion() contextmanager
+        +revisar_integridad() bool
     }
 
     class BaseDAO {
@@ -919,6 +1019,7 @@ classDiagram
         -por_anio: Dict
         +feriados_del_anio(anio) List
         +proximo_feriado() Feriado
+        +actualizar_proximo_feriado() Feriado
         +buscar_feriado(fecha) Optional
     }
 
@@ -933,6 +1034,12 @@ classDiagram
 
     class DolarService {
         +obtener_dolar() DolarObtenido
+        +actualizar_dolar() DolarObtenido
+    }
+
+    class AuditoriaService {
+        -reloj: Callable
+        +revisar_conectividad() ResultadoAuditoria
     }
 
     class ClimaService {
@@ -944,6 +1051,8 @@ classDiagram
     class ClienteHTTP {
         -timeout: int
         -max_intentos: int
+        +TAMANO_MAXIMO_RESPUESTA$
+        +PLAZO_TOTAL_LECTURA$
         +obtener_json(url, parametros) dict
     }
 
@@ -993,6 +1102,11 @@ classDiagram
     Pantallas --> DolarService
     Pantallas --> ClimaService
     Pantallas --> FeriadoService : próximo feriado
+    AuditoriaService --> ConexionDB : integridad
+    AuditoriaService o-- DolarService
+    AuditoriaService o-- ClimaService
+    AuditoriaService o-- FeriadoService
+    Pantallas --> AuditoriaService : opción 4
 ```
 
 ### 6.3 Modelo de la base de datos
@@ -1125,8 +1239,10 @@ clínica podría querer cambiar viven solo en el modelo.
   base de datos: el clima solo vive en memoria.
 - **`main()`**: `Configuracion.cargar()` (si falta algo del `.env`, avisa y
   no abre ni la BD) → `ConexionDB()` → los cuatro servicios →
+  `AuditoriaService` (con la misma conexión y los servicios del dólar, el
+  clima y los feriados: revisa las **mismas** piezas que usa el programa) →
   `iniciar_menu_principal(servicio, servicio_dolar, servicio_clima,
-  servicio_feriados)`.
+  servicio_feriados, servicio_auditoria)`.
   Atrapa los errores al iniciar, Ctrl+C y cualquier error inesperado, sin
   mostrar el traceback.
 
@@ -1139,6 +1255,8 @@ clínica podría querer cambiar viven solo en el modelo.
     (columnas por nombre), `PRAGMA foreign_keys = ON` (SQLite las trae
     apagadas), `commit()` al terminar bien, `rollback()` ante cualquier
     error (incluido Ctrl+C) y `close()` siempre.
+  - `revisar_integridad() -> bool`: `PRAGMA quick_check` (para la opción 4);
+    si el archivo no se puede abrir, `PersistenciaError` sin detalles técnicos.
 
 ### Dominio (`models/`)
 
@@ -1234,7 +1352,7 @@ especialidades si faltan.
   las pantallas pregunten "¿existe?"; Pylance obliga a revisar el `None`. La
   regla "sin `Optional`" se aplica a los DAO, como pide la pauta.
 
-### Servicios de las APIs (`dolar_service.py`, `clima_service.py`, `feriado_service.py`)
+### Servicios de las APIs y de la auditoría (`dolar_service.py`, `clima_service.py`, `feriado_service.py`, `auditoria_service.py`)
 
 - **`DolarService(cliente, divisa_dao, hoy=date.today)`** →
   `obtener_dolar() -> DolarObtenido(divisa, es_respaldo, motivo)`:
@@ -1243,6 +1361,8 @@ especialidades si faltan.
   3. si internet falla, entrega el guardado con `es_respaldo=True` y el
      motivo; si no hay ninguno guardado, `ServicioExternoError`.
   `hoy` se inyecta para que los tests elijan qué día es "hoy".
+  `actualizar_dolar()` hace lo mismo pero **siempre** va a internet (lo usa
+  la auditoría), manteniendo el respaldo si falla.
 - **`ClimaService(cliente, comuna_sucursal)`** → `obtener_clima_sucursal()`
   y `revisar_clima_de(propietario) -> AlertasClima(clima,
   posibles_braquicefalos, geriatricos)` con `hay_alertas()`. Las especies
@@ -1254,18 +1374,34 @@ especialidades si faltan.
   (`None` = día normal; sin internet, `ServicioExternoError`). Guarda en
   memoria los feriados de cada año (se piden una vez); si internet falla no
   guarda nada y vuelve a intentar la próxima vez.
-- Los resultados (`DolarObtenido`, `AlertasClima`, `ConsultasEnFeriado`) son
+  `actualizar_proximo_feriado()` vuelve a pedir los de este año aunque estén
+  en memoria (auditoría); si falla, lo que había en memoria se mantiene.
+- **`AuditoriaService(conexion, servicio_dolar, servicio_clima,
+  servicio_feriados, reloj=time.perf_counter, ahora=datetime.now)`** →
+  `revisar_conectividad() -> ResultadoAuditoria(revisado, base_datos, dolar,
+  clima, feriados, valor_dolar, valor_clima, proximo_feriado)`, con
+  `estados()` y `cantidad_operativos()`. Cada estado es un
+  `EstadoServicio(disponible, milisegundos, motivo)`. `reloj` y `ahora` se
+  inyectan para que los tests fijen los tiempos.
+- Los resultados (`DolarObtenido`, `AlertasClima`, `ConsultasEnFeriado`,
+  `ResultadoAuditoria`, `EstadoServicio`) son
   `@dataclass(frozen=True)` con tuplas: la pantalla los muestra, pero no los
   puede modificar.
 
 ### Clientes de APIs (`clientes/`)
 
 - **`ClienteHTTP(timeout_segundos=5, max_intentos=3, pausa_segundos=1,
-  sesion=None, esperar=time.sleep)`** → `obtener_json(url, parametros)`:
+  sesion=None, esperar=time.sleep, reloj=time.monotonic)`** →
+  `obtener_json(url, parametros)`:
   solo `https://`, timeout siempre, reintentos con pausa creciente solo ante
   fallas pasajeras, JSON con `Decimal`. No imprime nada: avisa con
-  `ServicioExternoError` (con `from` para guardar la causa). La sesión y
-  `esperar` se inyectan para probarlo sin internet ni esperas reales.
+  `ServicioExternoError` (con `from` para guardar la causa). La sesión,
+  `esperar` y `reloj` se inyectan para probarlo sin internet ni esperas reales.
+  Correcciones de la auditoría: la respuesta se pide con `stream=True` y se
+  lee por partes hasta `TAMANO_MAXIMO_RESPUESTA` (1 MB) y dentro de
+  `PLAZO_TOTAL_LECTURA` (10 s); la dirección final,
+  después de redirigir, también debe ser `https://`; y la conexión se cierra
+  siempre (`finally`).
 - **`MindicadorCliente(cliente_http)`** → `obtener_dolar() -> Divisa`
   (URL fija `https://mindicador.cl/api/dolar`; rechaza otro indicador).
 - **`WeatherApiCliente(cliente_http, clave_api)`** →
@@ -1297,7 +1433,12 @@ servicio vuelve a revisar todo. Eliminar y completar piden confirmación s/n.
 
 - `menu_principal_screen.py`: dashboard con `[SUCURSAL VETCARE]`,
   `[CLIMA EN VIVO]` (más la alerta general), `[MERCADO CAMBIARIO]` y
-  `[PRÓXIMO FERIADO]`; clima, dólar y feriado se piden una vez al iniciar.
+  `[PRÓXIMO FERIADO]`; clima, dólar y feriado se piden una vez al iniciar y
+  la opción 4 los actualiza.
+- `auditoria_screen.py`: opción 4, `subflujo_auditoria`. Una fila por pieza
+  en 80 columnas, con `[OK]` o `[!]`, el detalle y los milisegundos a la
+  derecha; si falló, el motivo debajo. Devuelve el resultado para que el menú
+  actualice su encabezado.
 - `feriado_screen.py`: línea del próximo feriado ("en 2 días", "mañana",
   "hoy"; los días de la semana escritos a mano porque `strftime("%A")`
   depende del idioma de Windows) y la opción 3, `subflujo_consultas_en_feriados`.
@@ -1332,7 +1473,7 @@ Ver la [jerarquía en la sección 3](#3-flujo-y-manejo-de-excepciones-por-capas)
 
 ### Pruebas (`tests/`)
 
-**661 pruebas** con `unittest`. Cada test usa **una base de datos temporal
+**693 pruebas** con `unittest`. Cada test usa **una base de datos temporal
 nueva** y los DAO reales (`armar_servicio` de `main.py`), así se prueban
 también los `CHECK`, las llaves foráneas y las transacciones; la base de
 datos real nunca se toca. Para revisar un resultado se **vuelve a leer** de
@@ -1348,14 +1489,15 @@ para comprobar que algún test falla con cada una.
 | `test_seguridad_sqli.py` | Auditoría SQLi de los 8 DAO (ver sección 2) |
 | `test_clinica_service.py` | Todas las reglas de negocio, editar/eliminar, topes, cerrar y abrir el programa, dos ventanas a la vez, N+1, agendar en feriado (con y sin confirmar, sin internet) y la lista de consultas en feriados |
 | `test_*_dao.py` | Cada DAO: CRUD, `CHECK`, llaves foráneas, duplicados, filas dañadas, ataques en las búsquedas |
-| `test_conexion.py` | `commit`, `rollback`, `PRAGMA foreign_keys`, ruta absoluta |
+| `test_conexion.py` | `commit`, `rollback`, `PRAGMA foreign_keys`, ruta absoluta, revisión de integridad (base sana, una página dañada a propósito y un archivo que no es base de datos) |
 | `test_utilidades.py` | Entradas por teclado (simuladas con `unittest.mock`), datos de demostración y `main()` (sin `.env` no abre la BD) |
 | `test_configuracion.py` | Lectura del `.env` con fail-fast: falta o vacía, clave inválida (sin mostrarla), comuna, inmutable, plantilla `.env.example` sin clave |
-| `test_cliente_http.py` | Solo https, timeout siempre, qué fallas se reintentan y cuáles no, pausa creciente, JSON ilegible, `Decimal` |
+| `test_cliente_http.py` | Solo https, timeout siempre, qué fallas se reintentan y cuáles no, pausa creciente, JSON ilegible, `Decimal`, tildes partidas entre trozos; correcciones de la auditoría: tope de 1 MB, redirección a http rechazada, conexión cortada a mitad, conexión cerrada siempre, plazo total de 10 s |
 | `test_mindicador_cliente.py`, `test_weatherapi_cliente.py`, `test_feriados_cliente.py` | JSON real → objeto; llaves faltantes, tipos malos, otro indicador, otro país u otro lugar, feriados de otro año o lista vacía, año inválido que no sale a internet, la clave nunca aparece en un error |
 | `test_feriado.py`, `test_feriado_service.py` | Validación del feriado, días que faltan (incluso al cambiar de año), próximo feriado, "¿es feriado?", "no sé" distinto de "no", cada año se pide una vez y se reintenta si falló |
 | `test_divisa.py`, `test_clima.py`, `test_divisa_dao.py` | Validación de los objetos de valor, conversión a USD, umbrales 28 °C y 8 °C, respaldo guardado sin perder decimales |
 | `test_dolar_service.py`, `test_clima_service.py` | Guardado/internet/respaldo según el día; a qué mascotas alertar (perros y gatos con calor, geriátricos con frío o lluvia, bordes exactos) |
+| `test_auditoria_service.py` | Las 4 piezas con sus tiempos, siempre por internet (nunca lo guardado), dólar de respaldo = falla, una falla no detiene las demás, base de datos dañada o que no abre, un error de programación no se disfraza de "sin conexión" |
 | `test_comunas.py` | Que sean 346 sin repetidas, nombre oficial sin tildes ni espacios, lista blanca antes del catálogo, sugerencias |
 
 ---
@@ -1380,7 +1522,9 @@ py main.py
 ```
 
 La base de datos `database/clinica_vetcare.db` se crea sola la primera vez,
-con los catálogos de especies y especialidades cargados.
+con los catálogos de especies y especialidades cargados. El proyecto se
+entrega **sin** el archivo `.db`: al abrirlo por primera vez la base queda
+vacía, y los datos de la demostración se cargan con la opción 9.
 
 **Para probar rápido:** en el menú principal elija **9. Cargar datos de
 demostración** (2 propietarios, 2 veterinarios, 4 mascotas, 3 medicamentos y
@@ -1393,7 +1537,7 @@ demostración** (2 propietarios, 2 veterinarios, 4 mascotas, 3 medicamentos y
 
 | Menú | Opciones |
 |---|---|
-| **Principal** (dashboard: sucursal, clima en vivo con alerta general, dólar y próximo feriado en el encabezado; se consultan una vez al iniciar) | 1 Gestión farmacéutica · 2 Propietarios y fichas clínicas · 3 Agenda en feriados: consultas por confirmar (API 3) · 4 Auditoría y conectividad (próximamente) · 5 Veterinarios · 6 Mascotas · 7 Consultas y recetas · 8 Ver dólar del día (mindicador.cl; sin internet muestra el último guardado; actualiza el encabezado) · 9 Cargar datos de demostración · 0 Salir. Las opciones 1 a 4 tienen los números del enunciado v3 |
+| **Principal** (dashboard: sucursal, clima en vivo con alerta general, dólar y próximo feriado en el encabezado; se consultan una vez al iniciar) | 1 Gestión farmacéutica · 2 Propietarios y fichas clínicas · 3 Agenda en feriados: consultas por confirmar (API 3) · 4 Auditoría y estado de conectividad (revisa en el momento la BD y las 3 APIs, con su tiempo de respuesta; actualiza el encabezado) · 5 Veterinarios · 6 Mascotas · 7 Consultas y recetas · 8 Ver dólar del día (mindicador.cl; sin internet muestra el último guardado; actualiza el encabezado) · 9 Cargar datos de demostración · 0 Salir. Las opciones 1 a 4 tienen los números del enunciado v3 |
 | **1. Farmacia** | 1 Listar inventario · 2 Registrar medicamento · 3 Actualizar precio · 4 Reponer stock · 5 Eliminar (solo si no está en recetas) · 6 Corregir nombre (solo si no está en recetas) · 7 Ver detalle (precio en USD calculado en memoria con `calcular_arancel_usd`; no se guarda en la BD) |
 | **2. Propietarios** | 1 Listar · 2 Registrar (la comuna se revisa apenas se escribe, con sugerencias) · 3 Ficha integral (RUT con puntos, teléfono +56, comuna, mascotas, total facturado y clima de su comuna con alertas para sus mascotas) · 4 Editar datos (RUT, nombre, teléfono, comuna, email) · 5 Eliminar (solo sin mascotas) |
 | **5. Veterinarios** | 1 Listar · 2 Registrar (una o más especialidades) · 3 Asignar especie · 4 Agregar especialidad · 5 Quitar especialidad · 6 Editar datos · 7 Eliminar (solo sin consultas) |
@@ -1414,7 +1558,7 @@ Agendar ──► Iniciar atención (diagnóstico) ──► Receta (medicamento
 ### Ejecutar las pruebas
 
 ```bash
-py -m unittest -v                              # todas (661, ~50 s)
+py -m unittest -v                              # todas (693, ~50 s)
 py -m unittest tests.test_seguridad_sqli -v    # solo la auditoría SQLi
 py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes en consola)
 ```
@@ -1486,6 +1630,8 @@ py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes
     atención o completadas no hay que confirmarlas). Una consulta que no se
     puede revisar (sin internet o año que la API aún no publica) se muestra
     aparte y no impide revisar las demás.
+18. **Auditoría de conectividad:** cada revisión va siempre a internet (nunca
+    responde con lo guardado) y revisa todas las piezas aunque alguna falle.
 
 ### Decisiones de diseño (y por qué)
 
@@ -1556,6 +1702,17 @@ py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes
   enero.
 - **Opción 3 = consultas por confirmar** y no un calendario: un calendario
   solo informa; la lista sirve para una tarea concreta de recepción.
+- **La auditoría siempre va a internet:** responder con el dólar guardado o
+  los feriados en memoria daría un `[OK]` aunque no hubiera conexión, la misma
+  trampa de "no sé ≠ sí" que se evitó con los feriados.
+- **`AuditoriaService` aparte e inyectado**, y no la revisión dentro de la
+  pantalla: así se prueba con servicios simulados y tiempos fijos, sin
+  internet ni esperas.
+- **`quick_check` y no `integrity_check`:** revisa la estructura del archivo
+  sin leer cada fila, así la opción 4 responde rápido aunque la base crezca.
+- **`audit/` solo con el informe**, sobre el código real del proyecto, sin un
+  script vulnerable de demostración (como en todo el proyecto: ningún código
+  inseguro, ni de ejemplo).
 
 ---
 
@@ -1565,7 +1722,11 @@ py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes
   administrador) con contraseñas guardadas con *hash* y permisos revisados en
   el servicio, aplicando mínimo privilegio. En una versión web, además,
   protección contra **IDOR** (que un usuario cambie un ID en la URL y vea
-  datos ajenos).
+  datos ajenos). Junto con los usuarios, un **registro de operaciones**
+  (`logging`, hallazgo #2 de la auditoría): quién cambió qué y cuándo, solo
+  con IDs, sin datos personales ni la clave.
+- **Cifrar los datos personales en disco** (hallazgo #5): cifrado del disco
+  del equipo o una base de datos cifrada (SQLCipher).
 - **Horario de consultas:** bloques de 30 minutos en el horario de la
   clínica, sin que un veterinario o una mascota tengan dos consultas en el
   mismo bloque.
@@ -1582,10 +1743,32 @@ py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes
   Paz...).
 - **Raza de la mascota:** con la raza guardada, la alerta de calor nombraría
   solo a las mascotas realmente braquicéfalas.
-- **Actualizar el clima del encabezado** sin reiniciar el programa (desde la
-  opción "Auditoría y estado de conectividad").
 - **Recargo de urgencia en domingos y feriados:** cobrar un porcentaje extra
   sobre el valor de la atención, calculado al agendar y guardado en la
   consulta (como el precio congelado de los medicamentos).
 - **Reagendar una consulta** directamente desde la lista de consultas en
   feriados (hoy se cancela y se agenda de nuevo).
+
+---
+
+## 11. Soporte de Inteligencia Artificial
+
+Se usó un asistente de IA (Claude Code) como apoyo en dos tareas:
+
+- **Estructurar el proyecto:** ordenar las capas, las clases y los archivos
+  según Clean Architecture y el patrón DAO.
+- **Encontrar y corregir errores:** cada corrección se comprobó con tests
+  automáticos (`unittest`), con pruebas de mutación (romper el código a
+  propósito y ver que un test falle) y con sesiones de prueba del programa.
+
+La auditoría de seguridad de la carpeta `audit/` se hizo con dos prompts de
+la clase:
+
+- **Prompt especializado para SAST avanzado** (Semana 13): auditoría del
+  consumo de las APIs (timeouts, fuga de credenciales y errores
+  transitorios).
+- **Prompt de auditoría estática de código (SAST) con formato estricto:**
+  auditoría de todo el código contra el OWASP Top 10 y CWE.
+
+Cada hallazgo se verificó a mano antes de aceptarlo o corregirlo (Anexo D de
+[`audit/informe_auditoria_ia.md`](audit/informe_auditoria_ia.md)).

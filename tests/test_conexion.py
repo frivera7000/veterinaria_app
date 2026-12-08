@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 from database import RUTA_DB_POR_DEFECTO, ConexionDB
+from exceptions import PersistenciaError
 
 
 class BaseConexionTemporal(unittest.TestCase):
@@ -120,6 +121,35 @@ class TestCierre(BaseConexionTemporal):
                 raise RuntimeError("falla")
         with self.assertRaises(sqlite3.ProgrammingError):
             conn.execute("SELECT 1")
+
+
+class TestRevisarIntegridad(BaseConexionTemporal):
+    """revisar_integridad (auditoría): PRAGMA quick_check."""
+
+    def test_bd_sana_responde_true(self):
+        self.assertTrue(self.conexion.revisar_integridad())
+
+    def test_bd_con_una_pagina_danada_responde_false(self):
+        # Una BD real con datos; después se pisan bytes en medio del archivo
+        ruta = Path(self.carpeta.name) / "danada.db"
+        with ConexionDB(ruta).obtener_conexion() as conn:
+            conn.execute("CREATE TABLE T (texto TEXT)")
+            conn.execute("CREATE INDEX I ON T (texto)")
+            filas = [(f"fila {i:05d}" * 5,) for i in range(3000)]
+            conn.executemany("INSERT INTO T VALUES (?)", filas)
+        contenido = bytearray(ruta.read_bytes())
+        inicio = 4096 * 3 + 100  # dentro de la 4a página, lejos del encabezado
+        contenido[inicio : inicio + 300] = b"\xff" * 300
+        ruta.write_bytes(bytes(contenido))
+        self.assertFalse(ConexionDB(ruta).revisar_integridad())
+
+    def test_archivo_que_no_es_bd_lanza_error_sin_detalles_tecnicos(self):
+        ruta = Path(self.carpeta.name) / "texto.db"
+        ruta.write_bytes(b"esto no es una base de datos" * 100)
+        with self.assertRaises(PersistenciaError) as contexto:
+            ConexionDB(ruta).revisar_integridad()
+        self.assertIsInstance(contexto.exception.__cause__, sqlite3.DatabaseError)
+        self.assertNotIn("file is not a database", str(contexto.exception))
 
 
 if __name__ == "__main__":

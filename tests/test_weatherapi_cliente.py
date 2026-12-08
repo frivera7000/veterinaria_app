@@ -6,7 +6,6 @@ Cómo ejecutarlas (desde la carpeta del proyecto):
 """
 
 import copy
-import json
 import unittest
 from datetime import datetime
 from decimal import Decimal
@@ -17,6 +16,7 @@ import requests
 
 from clientes import ClienteHTTP, WeatherApiCliente
 from exceptions import ServicioExternoError
+from tests.test_cliente_http import respuesta as respuesta_http
 
 CLAVE = "clavedeprueba1234567890abcdef"
 
@@ -251,11 +251,8 @@ class TestConClienteHTTPReal(unittest.TestCase):
 
     @staticmethod
     def sesion_que_responde(texto: str, codigo: int = 200) -> mock.Mock:
-        simulada = mock.Mock(spec=requests.Response)
-        simulada.status_code = codigo
-        simulada.json.side_effect = lambda **opciones: json.loads(texto, **opciones)
         sesion = mock.Mock(spec=requests.Session)
-        sesion.get.return_value = simulada
+        sesion.get.return_value = respuesta_http(codigo, texto)
         return sesion
 
     def test_texto_json_hasta_clima_sin_pasar_por_float(self) -> None:

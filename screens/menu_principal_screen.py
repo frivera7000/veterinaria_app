@@ -12,12 +12,14 @@ from typing import Optional
 from exceptions import VetCareError
 from models import Clima, Feriado
 from services import (
+    AuditoriaService,
     ClimaService,
     ClinicaService,
     DolarObtenido,
     DolarService,
     FeriadoService,
 )
+from screens.auditoria_screen import subflujo_auditoria
 from screens.clima_screen import (
     consultar_clima_para_encabezado,
     mostrar_clima_encabezado,
@@ -66,7 +68,7 @@ def mostrar_menu_principal(
     print(" 1. Gestión Farmacéutica e Insumos Médicos")
     print(" 2. Registro de Propietarios y Fichas Clínicas")
     print(" 3. Agenda en Feriados: Consultas por Confirmar")
-    print(" 4. Auditoría y Estado de Conectividad de Servicios (próximamente)")
+    print(" 4. Auditoría y Estado de Conectividad de Servicios")
     print(" 5. Veterinarios")
     print(" 6. Mascotas")
     print(" 7. Consultas y Recetas")
@@ -74,14 +76,6 @@ def mostrar_menu_principal(
     print(" 9. Cargar datos de demostración")
     print(" 0. Salir del Sistema")
     mostrar_separador("=")
-
-
-def subflujo_proximamente(modulo: str) -> None:
-    """Opción 4: módulo que todavía no está hecho."""
-    mostrar_titulo(modulo)
-    print("\n[!] Este módulo todavía no está disponible.")
-    print("    Se agrega en una próxima entrega de VetCare v3.0.")
-    pausar()
 
 
 def subflujo_cargar_demo(servicio: ClinicaService) -> None:
@@ -117,10 +111,11 @@ def iniciar_menu_principal(
     servicio_dolar: DolarService,
     servicio_clima: ClimaService,
     servicio_feriados: FeriadoService,
+    servicio_auditoria: AuditoriaService,
 ) -> None:
     """Bucle del menú principal: deriva a cada sección hasta elegir 0."""
-    # Clima y dólar se piden UNA vez al iniciar; la opción 8 actualiza el
-    # dólar y el clima se actualizará desde la opción Auditoría (pendiente)
+    # Clima, dólar y feriado se piden UNA vez al iniciar; la opción 4
+    # (auditoría) actualiza los tres y la opción 8, el dólar
     clima = consultar_clima_para_encabezado(servicio_clima)
     dolar = consultar_dolar_para_encabezado(servicio_dolar)
     feriado = consultar_feriado_para_encabezado(servicio_feriados)
@@ -135,7 +130,11 @@ def iniciar_menu_principal(
         elif opcion == 3:
             subflujo_consultas_en_feriados(servicio)
         elif opcion == 4:
-            subflujo_proximamente("AUDITORÍA Y ESTADO DE CONECTIVIDAD")
+            # El encabezado queda con lo último revisado (None = "no disponible")
+            revision = subflujo_auditoria(servicio_auditoria)
+            clima = revision.valor_clima
+            dolar = revision.valor_dolar
+            feriado = revision.proximo_feriado
         elif opcion == 5:
             ejecutar_submenu_veterinarios(servicio)
         elif opcion == 6:

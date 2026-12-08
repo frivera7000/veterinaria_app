@@ -173,5 +173,39 @@ class TestMemoria(BaseFeriadoService):
         self.assertEqual(len(self.servicio.feriados_del_anio(2026)), 4)
 
 
+class TestActualizarProximoFeriado(BaseFeriadoService):
+    """actualizar_proximo_feriado (auditoría): SIEMPRE va a internet."""
+
+    def test_pide_de_nuevo_aunque_este_en_memoria(self) -> None:
+        self.servicio.proximo_feriado()
+        feriado = self.servicio.actualizar_proximo_feriado()
+        self.assertEqual(feriado.nombre, "Inmaculada Concepción")
+        self.assertEqual(self.anios_pedidos(), [2026, 2026])
+
+    def test_usa_lo_que_responde_internet_ahora(self) -> None:
+        self.servicio.proximo_feriado()
+        nuevo = Feriado(date(2026, 12, 7), "Feriado nuevo", False)
+        self.cliente.obtener_feriados.side_effect = lambda anio: [nuevo]
+        self.assertIs(self.servicio.actualizar_proximo_feriado(), nuevo)
+        # Y quedó en memoria para las demás preguntas
+        self.assertIs(self.servicio.buscar_feriado(date(2026, 12, 7)), nuevo)
+
+    def test_si_falla_la_memoria_se_mantiene(self) -> None:
+        self.servicio.proximo_feriado()
+        self.cliente.obtener_feriados.side_effect = FALLA_INTERNET
+        with self.assertRaises(ServicioExternoError):
+            self.servicio.actualizar_proximo_feriado()
+        # Sin internet, lo que ya sabía sigue sirviendo (sin volver a pedirlo)
+        navidad = self.servicio.buscar_feriado(date(2026, 12, 25))
+        self.assertIsNotNone(navidad)
+        self.assertEqual(self.anios_pedidos(), [2026, 2026])
+
+    def test_anio_fuera_de_rango_no_sale_a_internet(self) -> None:
+        self.hoy = date(2101, 1, 1)
+        with self.assertRaises(ServicioExternoError):
+            self.servicio.actualizar_proximo_feriado()
+        self.cliente.obtener_feriados.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

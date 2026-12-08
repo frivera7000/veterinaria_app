@@ -5,6 +5,7 @@ Punto de entrada: arma las piezas y arranca el menú.
     conexión -> cliente HTTP + DivisaDAO -> servicio del dólar -> menú
     configuración -> cliente HTTP + clave -> servicio del clima -> menú
     cliente HTTP -> servicio de feriados -> servicio de la clínica y menú
+    conexión + servicios del dólar, clima y feriados -> auditoría -> menú
 """
 
 from clientes import (
@@ -27,7 +28,13 @@ from dao import (
 from database import ConexionDB
 from exceptions import VetCareError
 from screens.menu_principal_screen import iniciar_menu_principal
-from services import ClimaService, ClinicaService, DolarService, FeriadoService
+from services import (
+    AuditoriaService,
+    ClimaService,
+    ClinicaService,
+    DolarService,
+    FeriadoService,
+)
 
 
 def armar_servicio(
@@ -104,8 +111,16 @@ def main() -> None:
         servicio = armar_servicio(conexion, servicio_feriados)
         servicio_dolar = armar_servicio_dolar(conexion)
         servicio_clima = armar_servicio_clima(configuracion)
+        # La auditoría revisa las MISMAS piezas que usa el programa
+        servicio_auditoria = AuditoriaService(
+            conexion, servicio_dolar, servicio_clima, servicio_feriados
+        )
         iniciar_menu_principal(
-            servicio, servicio_dolar, servicio_clima, servicio_feriados
+            servicio,
+            servicio_dolar,
+            servicio_clima,
+            servicio_feriados,
+            servicio_auditoria,
         )
     except VetCareError as error:
         # Falla al iniciar (.env incompleto, BD bloqueada o dañada)

@@ -5,6 +5,7 @@ ante fallas PASAJERAS, y sin insistir ante fallas permanentes (404, 401...).
 No imprime: avisa con ServicioExternoError.
 """
 
+import json
 import time
 from decimal import Decimal
 from typing import Any, Callable, Mapping, Optional
@@ -21,6 +22,12 @@ class ClienteHTTP:
     # 429 = "demasiadas peticiones" y 5xx = falla del servidor: suelen
     # arreglarse solos. Otros (400, 401, 404...) son permanentes
     _CODIGOS_PASAJEROS = frozenset({429, 500, 502, 503, 504})
+    # Tope del cuerpo de la respuesta: las APIs reales responden ~2 KB
+    # (auditoría #3: sin tope, una respuesta enorme agota la memoria)
+    TAMANO_MAXIMO_RESPUESTA = 1_000_000  # 1 MB
+    # Plazo para recibir el cuerpo COMPLETO: el timeout de requests vale
+    # por cada lectura, no por toda la respuesta (auditoría #7)
+    PLAZO_TOTAL_LECTURA = 10  # segundos
 
     def __init__(
         self,
@@ -29,6 +36,7 @@ class ClienteHTTP:
         pausa_segundos: int = 1,
         sesion: Optional[requests.Session] = None,
         esperar: Callable[[float], None] = time.sleep,
+        reloj: Callable[[], float] = time.monotonic,
     ) -> None:
         """Guarda cuánto esperar, cuántas veces intentar y cuánto pausar."""
         self.__timeout = validar_entero_positivo(
@@ -38,10 +46,12 @@ class ClienteHTTP:
             max_intentos, "máximo de intentos"
         )
         self.__pausa = validar_entero_positivo(pausa_segundos, "pausa en segundos")
-        # Inyectados: los tests pasan una sesión simulada y un "esperar" que
-        # no espera (sin internet ni segundos reales)
+        # Inyectados: los tests pasan una sesión simulada, un "esperar" que
+        # no espera y un reloj fijo (sin internet ni segundos reales).
+        # monotonic: no retrocede si se cambia la hora del equipo
         self.__sesion = sesion if sesion is not None else requests.Session()
         self.__esperar = esperar
+        self.__reloj = reloj
 
     def obtener_json(
         self, url: str, parametros: Optional[Mapping[str, str]] = None
@@ -63,8 +73,9 @@ class ClienteHTTP:
                 # Pausa creciente: 1 s, 2 s, 4 s...
                 self.__esperar(self.__pausa * 2 ** (intento - 2))
             try:
+                # stream=True: el cuerpo se lee después, por partes y con tope
                 respuesta = self.__sesion.get(
-                    url, params=parametros, timeout=self.__timeout
+                    url, params=parametros, timeout=self.__timeout, stream=True
                 )
             # Timeout PRIMERO: ConnectTimeout es Timeout y ConnectionError a la
             # vez (probado), y el mensaje correcto es "no respondió a tiempo"
@@ -80,15 +91,20 @@ class ClienteHTTP:
                     "No se pudo consultar el servicio externo."
                 ) from error
 
-            codigo = respuesta.status_code
-            if 200 <= codigo < 300:
-                return self._leer_json(respuesta)
-            if codigo not in self._CODIGOS_PASAJEROS:
-                raise ServicioExternoError(
-                    f"El servicio externo rechazó la consulta (código {codigo})."
-                )
-            mensaje = f"El servicio externo tiene problemas (código {codigo})."
-            causa = None
+            try:
+                codigo = respuesta.status_code
+                if 200 <= codigo < 300:
+                    self._revisar_url_final(respuesta)
+                    return self._leer_json(respuesta)
+                if codigo not in self._CODIGOS_PASAJEROS:
+                    raise ServicioExternoError(
+                        f"El servicio externo rechazó la consulta (código {codigo})."
+                    )
+                mensaje = f"El servicio externo tiene problemas (código {codigo})."
+                causa = None
+            finally:
+                # Con stream=True la conexión queda abierta hasta cerrarla
+                respuesta.close()
 
         # Se agotaron los intentos: se informa la ÚLTIMA falla
         raise ServicioExternoError(
@@ -96,11 +112,42 @@ class ClienteHTTP:
         ) from causa
 
     @staticmethod
-    def _leer_json(respuesta: requests.Response) -> Any:
-        """Texto JSON -> dict/list, con decimales EXACTOS (Decimal, no float)."""
+    def _revisar_url_final(respuesta: requests.Response) -> None:
+        """La dirección FINAL también debe ser https: requests sigue las
+        redirecciones solo y podría terminar en http (auditoría #4)."""
+        if not respuesta.url.startswith("https://"):
+            raise ServicioExternoError(
+                "El servicio externo redirigió a una dirección no segura."
+            )
+
+    def _leer_json(self, respuesta: requests.Response) -> Any:
+        """Texto JSON -> dict/list, con decimales EXACTOS (Decimal, no float).
+        Se lee por partes y se corta al pasar el tope de tamaño (auditoría
+        #3) o el plazo total (auditoría #7)."""
+        contenido = bytearray()
+        inicio = self.__reloj()
         try:
-            return respuesta.json(parse_float=Decimal)
-        except ValueError as error:  # JSONDecodeError es ValueError (probado)
+            # iter_content ya descomprime: el tope vale también para gzip
+            for parte in respuesta.iter_content(chunk_size=8192):
+                contenido.extend(parte)
+                if len(contenido) > self.TAMANO_MAXIMO_RESPUESTA:
+                    raise ServicioExternoError(
+                        "El servicio externo respondió con datos demasiado grandes."
+                    )
+                # Un servidor que envía de a poco nunca pasa el timeout
+                # de cada lectura: este plazo pone el límite total
+                if self.__reloj() - inicio > self.PLAZO_TOTAL_LECTURA:
+                    raise ServicioExternoError(
+                        "El servicio externo tardó demasiado en enviar los datos."
+                    )
+        except requests.RequestException as error:
+            # Se cortó la conexión a mitad de la respuesta
+            raise ServicioExternoError(
+                "Se cortó la conexión al recibir los datos del servicio externo."
+            ) from error
+        try:
+            return json.loads(contenido, parse_float=Decimal)
+        except ValueError as error:  # JSONDecodeError y UnicodeDecodeError lo son
             raise ServicioExternoError(
                 "El servicio externo respondió con datos que no se pueden leer."
             ) from error

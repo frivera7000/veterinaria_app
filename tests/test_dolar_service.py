@@ -132,5 +132,32 @@ class TestOtrosErroresNoSeEsconden(BaseDolarService):
             self.servicio.obtener_dolar()
 
 
+class TestActualizarDolar(BaseDolarService):
+    """actualizar_dolar (auditoría): SIEMPRE va a internet."""
+
+    def test_va_a_internet_aunque_el_guardado_sea_de_hoy(self) -> None:
+        self.dao.guardar(dolar("1000.00"))
+        self.internet_responde(dolar("1034.97"))
+        resultado = self.servicio.actualizar_dolar()
+        self.cliente.obtener_dolar.assert_called_once_with()
+        self.assertEqual(resultado.divisa.valor, Decimal("1034.97"))
+        self.assertFalse(resultado.es_respaldo)
+        # Mismo día: el valor nuevo corrige al guardado
+        self.assertEqual(self.guardado().valor, Decimal("1034.97"))
+
+    def test_sin_internet_entrega_el_guardado_como_respaldo(self) -> None:
+        self.dao.guardar(dolar("1000.00"))
+        self.internet_falla()
+        resultado = self.servicio.actualizar_dolar()
+        self.assertTrue(resultado.es_respaldo)
+        self.assertEqual(resultado.motivo, str(FALLA_INTERNET))
+        self.assertEqual(resultado.divisa.valor, Decimal("1000.00"))
+
+    def test_sin_internet_ni_guardado_lanza_error(self) -> None:
+        self.internet_falla()
+        with self.assertRaises(ServicioExternoError):
+            self.servicio.actualizar_dolar()
+
+
 if __name__ == "__main__":
     unittest.main()

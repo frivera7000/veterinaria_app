@@ -67,7 +67,15 @@ class DolarService:
         #    y no se le pide de más a la API, que puede responder 429)
         if guardado is not None and guardado.fecha >= self.__hoy():
             return DolarObtenido(guardado)
+        return self._pedir_a_internet(guardado)
 
+    def actualizar_dolar(self) -> DolarObtenido:
+        """Como obtener_dolar, pero SIEMPRE va a internet aunque el guardado
+        sea de hoy (auditoría: comprueba que la API responde de verdad)."""
+        return self._pedir_a_internet(self._leer_guardado())
+
+    def _pedir_a_internet(self, guardado: Optional[Divisa]) -> DolarObtenido:
+        """Reglas 2 y 3: pide a internet y guarda; si falla, el respaldo."""
         # 2. Pedirlo a internet (ClienteHTTP ya reintenta con timeout)
         try:
             nuevo = self.__cliente.obtener_dolar()

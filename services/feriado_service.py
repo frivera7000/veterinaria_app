@@ -40,11 +40,7 @@ class FeriadoService:
     def feriados_del_anio(self, anio: int) -> List[Feriado]:
         """Feriados del año ordenados por fecha (de memoria o de internet).
         Si no se pueden obtener, ServicioExternoError."""
-        # Año fuera del rango del cliente: se responde sin ir a internet
-        if not FeriadosCliente.ANIO_MINIMO <= anio <= FeriadosCliente.ANIO_MAXIMO:
-            raise ServicioExternoError(
-                f"No hay información de feriados para el año {anio}."
-            )
+        self._revisar_anio(anio)
         if anio not in self.__por_anio:
             # Si falla, el error sube y NO queda nada guardado (regla 2)
             self.__por_anio[anio] = tuple(self.__cliente.obtener_feriados(anio))
@@ -61,6 +57,23 @@ class FeriadoService:
         if not siguientes:  # el cliente real no lo permite; por si acaso
             raise ServicioExternoError("No hay información del próximo feriado.")
         return siguientes[0]
+
+    def actualizar_proximo_feriado(self) -> Feriado:
+        """Vuelve a pedir a internet los feriados de este año aunque estén en
+        memoria (auditoría) y da el próximo. Si falla, la memoria no cambia."""
+        anio = self.__hoy().year
+        self._revisar_anio(anio)
+        # Se reemplaza SOLO si internet respondió (si no, el error sube antes)
+        self.__por_anio[anio] = tuple(self.__cliente.obtener_feriados(anio))
+        return self.proximo_feriado()
+
+    @staticmethod
+    def _revisar_anio(anio: int) -> None:
+        """Año fuera del rango del cliente: se responde sin ir a internet."""
+        if not FeriadosCliente.ANIO_MINIMO <= anio <= FeriadosCliente.ANIO_MAXIMO:
+            raise ServicioExternoError(
+                f"No hay información de feriados para el año {anio}."
+            )
 
     def buscar_feriado(self, fecha: date) -> Optional[Feriado]:
         """El feriado de esa fecha, o None si es un día normal. Si no se puede

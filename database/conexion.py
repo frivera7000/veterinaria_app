@@ -8,6 +8,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator, Union
 
+from exceptions import PersistenciaError
+
 # Ruta ABSOLUTA: una relativa crearía otra BD vacía si se ejecuta desde otra
 # carpeta
 RUTA_DB_POR_DEFECTO = Path(__file__).resolve().parent / "clinica_vetcare.db"
@@ -45,3 +47,18 @@ class ConexionDB:
             raise  # relanza el MISMO error, con su traza original
         finally:
             conn.close()
+
+    def revisar_integridad(self) -> bool:
+        """True si el archivo .db está sano (para la auditoría). quick_check
+        revisa la estructura del archivo sin leer cada fila (rápido).
+        Si ni siquiera se puede abrir, PersistenciaError."""
+        try:
+            with self.obtener_conexion() as conn:
+                fila = conn.execute("PRAGMA quick_check;").fetchone()
+        except sqlite3.Error as error:
+            # Sin detalles técnicos para el usuario (CWE-209)
+            raise PersistenciaError(
+                "No se pudo abrir la base de datos (archivo dañado o bloqueado)."
+            ) from error
+        # Responde una fila 'ok' si está sana; si no, la lista de problemas
+        return fila is not None and fila[0] == "ok"
