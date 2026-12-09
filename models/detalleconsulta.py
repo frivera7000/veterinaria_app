@@ -1,12 +1,10 @@
 """DetalleConsulta: datos clínicos de una consulta."""
 
-from typing import List, Optional
 from models.recetamedica import RecetaMedica
-from models.entidad import Entidad
-from models.validaciones import LARGO_TEXTO_LARGO, validar_id_nuevo, validar_texto
+from utils.validaciones import LARGO_TEXTO_LARGO, validar_id_nuevo, validar_texto
 
 
-class DetalleConsulta(Entidad):
+class DetalleConsulta:
     """Diagnóstico, tratamiento y las líneas de la receta. Sin reglas propias:
     las aplica la Consulta."""
 
@@ -14,29 +12,25 @@ class DetalleConsulta(Entidad):
         self,
         diagnostico: str,
         tratamiento: str,
-        recetas: Optional[List[RecetaMedica]] = None,
-        id_detalle: Optional[int] = None,
+        recetas: list[RecetaMedica] | None = None,
+        id_detalle: int | None = None,
     ) -> None:
         """Crea el detalle. 'recetas' lo pasa SOLO el DAO (las nuevas entran
         por Consulta.agregar_receta, que revisa el estado)."""
         self.diagnostico = diagnostico
         self.tratamiento = tratamiento
-        self.__recetas: List[RecetaMedica] = []
+        self.__recetas: list[RecetaMedica] = []
         # Default None y no []: una lista como default se comparte entre llamadas
         if recetas is not None:
             for receta in recetas:
                 self._agregar_receta_interna(receta)
-        self.__id_detalle: Optional[int] = None
+        self.__id_detalle: int | None = None
         if id_detalle is not None:
             self.asignar_id(id_detalle)
 
     @property
-    def id_detalle(self) -> Optional[int]:
+    def id_detalle(self) -> int | None:
         """ID de la BD (None si aún no se guarda)."""
-        return self.__id_detalle
-
-    def _id_entidad(self) -> Optional[int]:
-        """ID para la igualdad (models/entidad.py)."""
         return self.__id_detalle
 
     def asignar_id(self, valor: int) -> None:
@@ -66,9 +60,17 @@ class DetalleConsulta(Entidad):
         self.__tratamiento = validar_texto(valor, "tratamiento", LARGO_TEXTO_LARGO)
 
     @property
-    def recetas(self) -> List[RecetaMedica]:
+    def recetas(self) -> list[RecetaMedica]:
         """Copia de las líneas de la receta."""
         return list(self.__recetas)
+
+    def _receta_propia(self, receta: RecetaMedica) -> RecetaMedica:
+        """SU línea con el mismo ID (no el objeto que llega, que puede ser otra
+        lectura). ValueError si no es de esta receta. La usa Consulta."""
+        for propia in self.__recetas:
+            if propia.id_receta_medica == receta.id_receta_medica:
+                return propia
+        raise ValueError("La receta especificada no pertenece a esta consulta.")
 
     def _agregar_receta_interna(self, receta: RecetaMedica) -> None:
         """Agrega una línea (la usa Consulta, que revisa las reglas)."""
@@ -77,5 +79,7 @@ class DetalleConsulta(Entidad):
         self.__recetas.append(receta)
 
     def _quitar_receta_interna(self, receta: RecetaMedica) -> None:
-        """Quita una línea (la usa Consulta)."""
-        self.__recetas.remove(receta)
+        """Quita una línea por su ID (la usa Consulta)."""
+        self.__recetas = [
+            r for r in self.__recetas if r.id_receta_medica != receta.id_receta_medica
+        ]

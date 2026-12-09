@@ -297,6 +297,98 @@ class TestInsertarYLeer(BaseConsultaDAO):
 # ======================================================================
 # U: DIAGNÓSTICO (AGENDADA -> EN_ATENCION)
 # ======================================================================
+class TestFiltrosEnLaBD(BaseConsultaDAO):
+    """Lo que antes se filtraba en Python ahora lo responde la BD (WHERE,
+    JOIN, ORDER BY): estos tests revisan que el filtro esté en el SQL."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        # Un segundo dueño con su perro, para ver que no se mezclan
+        pedro = Propietario("11111111-1", "Pedro", "Rojas", "987654321", "Talca")
+        PropietarioDAO(self.conexion).insertar(pedro)
+        self.rocky = Mascota("Rocky", date(2021, 5, 5), self.firulais.especie)
+        assert pedro.id_propietario is not None
+        MascotaDAO(self.conexion).insertar(self.rocky, pedro.id_propietario)
+        self.id_pedro = pedro.id_propietario
+
+    def agendar_el(self, fecha: date, mascota: Mascota | None = None) -> Consulta:
+        consulta = Consulta(fecha, "Control", 20000, self.carlos)
+        mascota = mascota or self.firulais
+        assert mascota.id_mascota is not None
+        self.dao.insertar(consulta, mascota.id_mascota)
+        return consulta
+
+    def test_agrupar_del_propietario_trae_solo_sus_mascotas(self) -> None:
+        self.agendar_el(FECHA)
+        de_rocky = self.agendar_el(FECHA, self.rocky)
+        grupos = self.dao.agrupar_por_mascota_del_propietario(self.id_pedro)
+        self.assertEqual(list(grupos), [self.rocky.id_mascota])  # Firulais no
+        self.assertEqual(
+            [c.id_consulta for c in grupos[self.rocky.id_mascota or 0]],
+            [de_rocky.id_consulta],
+        )
+        self.assertEqual(self.dao.agrupar_por_mascota_del_propietario(99), {})
+
+    def test_agendadas_desde_filtra_estado_y_fecha_y_ordena(self) -> None:
+        tarde = self.agendar_el(date(2026, 12, 20))
+        temprano = self.agendar_el(date(2026, 12, 10), self.rocky)
+        mismo_dia = self.agendar_el(date(2026, 12, 10))
+        self.agendar_el(date(2026, 12, 1))  # antes de la fecha: no sale
+        atendida = self.agendar_el(date(2026, 12, 15))
+        self.diagnosticar(atendida)  # EN_ATENCION: ya no está agendada
+        self.dao.registrar_detalle(atendida)
+        cancelada = self.agendar_el(date(2026, 12, 16))
+        assert cancelada.id_consulta is not None
+        self.dao.cancelar(cancelada.id_consulta)
+
+        leidas = self.dao.listar_agendadas_desde(date(2026, 12, 10))
+        # Por fecha; el mismo día, por N° (el día límite se incluye)
+        self.assertEqual(
+            [c.id_consulta for c in leidas],
+            [temprano.id_consulta, mismo_dia.id_consulta, tarde.id_consulta],
+        )
+        self.assertEqual(self.dao.listar_agendadas_desde(date(2027, 1, 1)), [])
+
+    def test_contar_por_veterinario_y_por_medicamento(self) -> None:
+        # IDs distintos a propósito (vet 2 / mascota 1): si el COUNT mirara la
+        # columna equivocada, el número cambiaría
+        luisa = Veterinario(
+            "7654321-6", "Luisa", "Mora", "912345678", self.carlos.especialidades
+        )
+        self.veterinarios.insertar(luisa)
+        assert luisa.id_veterinario is not None and self.carlos.id_veterinario
+        self.agendar_el(FECHA, self.rocky)  # Carlos (1) atiende a Rocky (2)
+        consulta = self.agendar_el(FECHA, self.rocky)
+        de_luisa = Consulta(FECHA, "Control", 20000, luisa)
+        assert self.firulais.id_mascota is not None
+        self.dao.insertar(de_luisa, self.firulais.id_mascota)
+        self.assertEqual(self.dao.contar_por_veterinario(self.carlos.id_veterinario), 2)
+        self.assertEqual(self.dao.contar_por_veterinario(luisa.id_veterinario), 1)
+        self.assertEqual(self.dao.contar_por_veterinario(99), 0)
+
+        self.diagnosticar(consulta)
+        self.dao.registrar_detalle(consulta)
+        self.recetar(consulta)
+        self.recetar(consulta)
+        self.recetar(consulta, self.meloxicam)
+        assert self.amoxicilina.id_medicamento and self.meloxicam.id_medicamento
+        contar = self.dao.contar_recetas_con_medicamento
+        self.assertEqual(contar(self.amoxicilina.id_medicamento), 2)
+        self.assertEqual(contar(self.meloxicam.id_medicamento), 1)
+        self.assertEqual(contar(99), 0)
+
+    def test_los_filtros_no_cambian_la_cantidad_de_select(self) -> None:
+        self.agendar_el(date(2026, 12, 10))
+        for leer in (
+            lambda: self.dao.agrupar_por_mascota_del_propietario(self.id_pedro),
+            lambda: self.dao.listar_agendadas_desde(date(2026, 12, 1)),
+        ):
+            self.conexion.selects.clear()
+            leer()
+            # 3 propias + 3 del VeterinarioDAO + 1 del MedicamentoDAO
+            self.assertLessEqual(len(self.conexion.selects), 7)
+
+
 class TestRegistrarDetalle(BaseConsultaDAO):
     def test_guarda_el_detalle_y_cambia_el_estado_juntos(self) -> None:
         consulta = self.en_atencion()

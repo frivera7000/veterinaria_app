@@ -7,12 +7,12 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Union
 
 from dotenv import load_dotenv
 
 from exceptions import ConfiguracionError
-from models.validaciones import validar_comuna
+from utils.validaciones import validar_comuna
+from utils.mensajes import AYUDA_CONFIGURACION
 
 # Ruta absoluta: funciona aunque el programa se abra desde otra carpeta
 RUTA_ENV_POR_DEFECTO = Path(__file__).resolve().parent.parent / ".env"
@@ -23,8 +23,6 @@ VARIABLE_COMUNA = "VETCARE_COMUNA_SUCURSAL"
 
 # Lista blanca: la clave viaja en la URL, solo letras y números
 _FORMATO_CLAVE = re.compile(r"[A-Za-z0-9]{16,64}")
-
-_AYUDA = "Copie .env.example como .env y complete sus datos."
 
 
 @dataclass(frozen=True)
@@ -44,9 +42,7 @@ class Configuracion:
         )
 
     @classmethod
-    def cargar(
-        cls, ruta_env: Union[str, Path] = RUTA_ENV_POR_DEFECTO
-    ) -> "Configuracion":
+    def cargar(cls, ruta_env: str | Path = RUTA_ENV_POR_DEFECTO) -> "Configuracion":
         """Lee el .env y valida cada dato; si algo falla, ConfiguracionError."""
         # Una variable del sistema le gana al archivo (override=False)
         load_dotenv(ruta_env, encoding="utf-8")
@@ -60,7 +56,9 @@ def _leer_variable(nombre: str) -> str:
     """Valor de la variable, o ConfiguracionError si falta o está vacía."""
     valor = os.getenv(nombre)
     if valor is None or not valor.strip():
-        raise ConfiguracionError(f"Falta {nombre} en el archivo .env. {_AYUDA}")
+        raise ConfiguracionError(
+            f"Falta {nombre} en el archivo .env. {AYUDA_CONFIGURACION}"
+        )
     return valor.strip()
 
 

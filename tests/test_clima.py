@@ -10,7 +10,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from models import Clima
-from models.validaciones import TEMPERATURA_MAXIMA, TEMPERATURA_MINIMA
+from utils.validaciones import TEMPERATURA_MAXIMA, TEMPERATURA_MINIMA
 
 ACTUALIZADO = datetime(2026, 12, 3, 18, 15)
 

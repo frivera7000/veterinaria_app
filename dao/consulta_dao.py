@@ -8,9 +8,10 @@ cada escritura repite la condición en el WHERE y rowcount = 0 avisa.
 """
 
 import sqlite3
-from typing import Dict, List, Optional, Tuple, TypeVar
+from datetime import date
+from typing import TypeVar
 
-from dao.base_dao import BaseDAO
+from dao.base_dao import ERRORES_BD, BaseDAO
 from dao.medicamento_dao import MedicamentoDAO
 from dao.veterinario_dao import VeterinarioDAO
 from database import ConexionDB
@@ -28,10 +29,11 @@ from models import (
     RecetaMedica,
     Veterinario,
 )
-
-
-_MENSAJE_CAMBIO = (
-    "La consulta cambió en otra ventana. Vuelva a abrirla e intente de nuevo."
+from utils.mensajes import (
+    CONSULTA_CAMBIO_EN_OTRA_VENTANA,
+    DATO_DANADO,
+    ID_NO_ENTREGADO,
+    NO_EXISTE_CON_ID,
 )
 
 # "Cualquier tipo": _buscar(veterinarios, 1) devuelve un Veterinario
@@ -117,10 +119,15 @@ class ConsultaDAO(BaseDAO):
                 FOREIGN KEY (id_medicamento) REFERENCES MEDICAMENTO (id_medicamento)
             ) STRICT;
         """
-        with self._abrir_sesion("preparar las tablas de consultas") as conn:
-            conn.execute(ddl_consulta)
-            conn.execute(ddl_detalle)
-            conn.execute(ddl_receta)
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                conn.execute(ddl_consulta)
+                conn.execute(ddl_detalle)
+                conn.execute(ddl_receta)
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error, "preparar las tablas de consultas"
+            ) from error
 
     # ------------------------------------------------------------------
     # C: CONSULTA NUEVA
@@ -138,54 +145,89 @@ class ConsultaDAO(BaseDAO):
                                   motivo, valor_base, estado)
             VALUES (?, ?, ?, ?, ?, ?);
         """
-        with self._abrir_sesion(
-            "guardar la consulta", referencia="La mascota o el veterinario no existen."
-        ) as conn:
-            cursor = conn.execute(
-                sql,
-                (
-                    id_mascota,
-                    consulta.veterinario.id_veterinario,
-                    consulta.fecha_consulta.isoformat(),
-                    consulta.motivo,
-                    consulta.valor_base,
-                    consulta.estado.value,  # Enum -> 'AGENDADA'
-                ),
-            )
-            id_nuevo = cursor.lastrowid
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(
+                    sql,
+                    (
+                        id_mascota,
+                        consulta.veterinario.id_veterinario,
+                        consulta.fecha_consulta.isoformat(),
+                        consulta.motivo,
+                        consulta.valor_base,
+                        consulta.estado.value,  # Enum -> 'AGENDADA'
+                    ),
+                )
+                id_nuevo = cursor.lastrowid
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error,
+                "guardar la consulta",
+                referencia="La mascota o el veterinario no existen.",
+            ) from error
         if id_nuevo is None:
-            raise PersistenciaError("La base de datos no entregó el ID.")
+            raise PersistenciaError(ID_NO_ENTREGADO)
         consulta.asignar_id(id_nuevo)
 
     # ------------------------------------------------------------------
     # R: LEER
     # ------------------------------------------------------------------
-    def listar_todas(self) -> List[Consulta]:
+    def listar_todas(self) -> list[Consulta]:
         """Todas, en orden de registro."""
-        return self._leer_consultas(id_mascota=None, id_consulta=None)
+        return self._solo_consultas(self._leer_con_mascota())
 
-    def listar_por_mascota(self, id_mascota: int) -> List[Consulta]:
+    def listar_por_mascota(self, id_mascota: int) -> list[Consulta]:
         """Las consultas de una mascota ([] si no tiene o no existe)."""
-        return self._leer_consultas(id_mascota=id_mascota, id_consulta=None)
+        return self._solo_consultas(self._leer_con_mascota(id_mascota=id_mascota))
 
-    def agrupar_por_mascota(self) -> Dict[int, List[Consulta]]:
+    def listar_agendadas_desde(self, fecha: date) -> list[Consulta]:
+        """Las AGENDADAS con fecha >= esa, ordenadas por fecha y N°. Filtra y
+        ordena la BD (no se traen todas para filtrarlas en Python)."""
+        return self._solo_consultas(self._leer_con_mascota(agendadas_desde=fecha))
+
+    def agrupar_por_mascota(self) -> dict[int, list[Consulta]]:
         """{id_mascota: [consultas]} en una lectura (sin N+1). Una mascota sin
         consultas no aparece: usar .get(id, [])."""
-        grupos: Dict[int, List[Consulta]] = {}
-        for id_mascota, consulta in self._leer_con_mascota(None, None):
-            grupos.setdefault(id_mascota, []).append(consulta)
-        return grupos
+        return self._agrupar(self._leer_con_mascota())
+
+    def agrupar_por_mascota_del_propietario(
+        self, id_propietario: int
+    ) -> dict[int, list[Consulta]]:
+        """Igual, pero solo las mascotas de ese dueño (JOIN con MASCOTA): para
+        armar UNA ficha no se leen las consultas de toda la clínica."""
+        return self._agrupar(self._leer_con_mascota(id_propietario=id_propietario))
 
     def obtener_por_id_estricto(self, id_consulta: int) -> Consulta:
         """La consulta con ese ID, o ElementoNoEncontradoError."""
-        consultas: List[Consulta] = []
+        consultas: list[Consulta] = []
         if self._es_id_posible(id_consulta):
-            consultas = self._leer_consultas(id_mascota=None, id_consulta=id_consulta)
+            consultas = self._solo_consultas(
+                self._leer_con_mascota(id_consulta=id_consulta)
+            )
         if not consultas:
             raise ElementoNoEncontradoError(
-                f"La consulta con ID {id_consulta} no existe."
+                NO_EXISTE_CON_ID.format(elemento="La consulta", id=id_consulta)
             )
         return consultas[0]
+
+    def contar_por_veterinario(self, id_veterinario: int) -> int:
+        """Cuántas consultas tiene ese veterinario (todas, también canceladas).
+        Cuenta la BD: no se traen las consultas a Python para compararlas."""
+        sql = "SELECT COUNT(*) FROM CONSULTA WHERE id_veterinario = ?;"
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                return conn.execute(sql, (id_veterinario,)).fetchone()[0]
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "contar las consultas") from error
+
+    def contar_recetas_con_medicamento(self, id_medicamento: int) -> int:
+        """Cuántas líneas de receta usan ese medicamento (cobradas o no)."""
+        sql = "SELECT COUNT(*) FROM RECETA_MEDICA WHERE id_medicamento = ?;"
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                return conn.execute(sql, (id_medicamento,)).fetchone()[0]
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "contar las recetas") from error
 
     # ------------------------------------------------------------------
     # U: AVANZAR LA CONSULTA
@@ -208,19 +250,23 @@ class ConsultaDAO(BaseDAO):
             INSERT INTO DETALLE_CONSULTA (id_consulta, diagnostico, tratamiento)
             VALUES (?, ?, ?);
         """
-        with self._abrir_sesion(
-            "guardar el diagnóstico",
-            duplicado="La consulta ya tiene un diagnóstico.",
-        ) as conn:
-            cursor = conn.execute(sql_estado, (consulta.id_consulta,))
-            self._revisar_cambio(conn, cursor, consulta.id_consulta)
-            cursor = conn.execute(
-                sql_detalle,
-                (consulta.id_consulta, detalle.diagnostico, detalle.tratamiento),
-            )
-            id_nuevo = cursor.lastrowid
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(sql_estado, (consulta.id_consulta,))
+                self._revisar_cambio(conn, cursor, consulta.id_consulta)
+                cursor = conn.execute(
+                    sql_detalle,
+                    (consulta.id_consulta, detalle.diagnostico, detalle.tratamiento),
+                )
+                id_nuevo = cursor.lastrowid
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error,
+                "guardar el diagnóstico",
+                duplicado="La consulta ya tiene un diagnóstico.",
+            ) from error
         if id_nuevo is None:
-            raise PersistenciaError("La base de datos no entregó el ID.")
+            raise PersistenciaError(ID_NO_ENTREGADO)
         detalle.asignar_id(id_nuevo)
 
     def cancelar(self, id_consulta: int) -> None:
@@ -229,9 +275,12 @@ class ConsultaDAO(BaseDAO):
             UPDATE CONSULTA SET estado = 'CANCELADA'
             WHERE id_consulta = ? AND estado IN ('AGENDADA', 'EN_ATENCION');
         """
-        with self._abrir_sesion("cancelar la consulta") as conn:
-            cursor = conn.execute(sql, (id_consulta,))
-            self._revisar_cambio(conn, cursor, id_consulta)
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(sql, (id_consulta,))
+                self._revisar_cambio(conn, cursor, id_consulta)
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "cancelar la consulta") from error
 
     def completar(self, consulta: Consulta) -> None:
         """Guarda estado, stock y precios congelados en UNA transacción (todo
@@ -258,36 +307,43 @@ class ConsultaDAO(BaseDAO):
             SELECT COUNT(*) FROM RECETA_MEDICA
             WHERE id_detalle = ? AND precio_cobrado IS NULL;
         """
-        # Suma por medicamento: dos líneas de 3 Meloxicam descuentan 6 juntas
-        pedidos: Dict[Medicamento, int] = {}
+        # Suma por ID de medicamento: dos líneas de 3 Meloxicam descuentan 6
+        medicamentos: dict[int | None, Medicamento] = {}
+        pedidos: dict[int | None, int] = {}
         for receta in detalle.recetas:
-            pedidos[receta.medicamento] = (
-                pedidos.get(receta.medicamento, 0) + receta.cantidad
-            )
+            id_med = receta.medicamento.id_medicamento
+            medicamentos[id_med] = receta.medicamento
+            pedidos[id_med] = pedidos.get(id_med, 0) + receta.cantidad
 
-        with self._abrir_sesion("completar la consulta") as conn:
-            # 1. Estado (si otra ventana la completó o canceló, se detiene)
-            cursor = conn.execute(sql_estado, (consulta.id_consulta,))
-            self._revisar_cambio(conn, cursor, consulta.id_consulta)
-            # 2. Stock
-            for medicamento, cantidad in pedidos.items():
-                datos = (cantidad, medicamento.id_medicamento, cantidad)
-                if conn.execute(sql_stock, datos).rowcount == 0:
-                    raise StockInsuficienteError(
-                        self._mensaje_sin_stock(conn, medicamento, cantidad)
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                # 1. Estado (si otra ventana la completó o canceló, se detiene)
+                cursor = conn.execute(sql_estado, (consulta.id_consulta,))
+                self._revisar_cambio(conn, cursor, consulta.id_consulta)
+                # 2. Stock
+                for id_med, cantidad in pedidos.items():
+                    datos = (cantidad, id_med, cantidad)
+                    if conn.execute(sql_stock, datos).rowcount == 0:
+                        raise StockInsuficienteError(
+                            self._mensaje_sin_stock(
+                                conn, medicamentos[id_med], cantidad
+                            )
+                        )
+                # 3. Precios congelados
+                for receta in detalle.recetas:
+                    datos_precio = (
+                        receta.precio_cobrado,
+                        receta.id_receta_medica,
+                        detalle.id_detalle,
                     )
-            # 3. Precios congelados
-            for receta in detalle.recetas:
-                datos_precio = (
-                    receta.precio_cobrado,
-                    receta.id_receta_medica,
-                    detalle.id_detalle,
-                )
-                if conn.execute(sql_precio, datos_precio).rowcount == 0:
-                    raise OperacionInvalidaError(_MENSAJE_CAMBIO)  # la borraron
-            # 4. Ninguna línea sin cobrar (otra ventana pudo agregar una)
-            if conn.execute(sql_sin_cobrar, (detalle.id_detalle,)).fetchone()[0]:
-                raise OperacionInvalidaError(_MENSAJE_CAMBIO)
+                    if conn.execute(sql_precio, datos_precio).rowcount == 0:
+                        # otra ventana borró esa línea de la receta
+                        raise OperacionInvalidaError(CONSULTA_CAMBIO_EN_OTRA_VENTANA)
+                # 4. Ninguna línea sin cobrar (otra ventana pudo agregar una)
+                if conn.execute(sql_sin_cobrar, (detalle.id_detalle,)).fetchone()[0]:
+                    raise OperacionInvalidaError(CONSULTA_CAMBIO_EN_OTRA_VENTANA)
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "completar la consulta") from error
 
     # ------------------------------------------------------------------
     # RECETAS (solo mientras la consulta está EN_ATENCION)
@@ -305,25 +361,28 @@ class ConsultaDAO(BaseDAO):
             JOIN CONSULTA AS c ON c.id_consulta = d.id_consulta
             WHERE d.id_detalle = ? AND c.estado = 'EN_ATENCION';
         """
-        with self._abrir_sesion(
-            "guardar la receta", referencia="El medicamento no existe."
-        ) as conn:
-            cursor = conn.execute(
-                sql,
-                (
-                    receta.medicamento.id_medicamento,
-                    receta.cantidad,
-                    receta.instrucciones,
-                    detalle.id_detalle,
-                ),
-            )
-            if cursor.rowcount == 0:
-                raise OperacionInvalidaError(
-                    "Solo se agregan recetas a una consulta EN_ATENCION."
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(
+                    sql,
+                    (
+                        receta.medicamento.id_medicamento,
+                        receta.cantidad,
+                        receta.instrucciones,
+                        detalle.id_detalle,
+                    ),
                 )
-            id_nuevo = cursor.lastrowid
+                if cursor.rowcount == 0:
+                    raise OperacionInvalidaError(
+                        "Solo se agregan recetas a una consulta EN_ATENCION."
+                    )
+                id_nuevo = cursor.lastrowid
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error, "guardar la receta", referencia="El medicamento no existe."
+            ) from error
         if id_nuevo is None:
-            raise PersistenciaError("La base de datos no entregó el ID.")
+            raise PersistenciaError(ID_NO_ENTREGADO)
         receta.asignar_id(id_nuevo)
 
     def actualizar_receta(self, receta: RecetaMedica) -> None:
@@ -338,11 +397,15 @@ class ConsultaDAO(BaseDAO):
                 WHERE c.estado = 'EN_ATENCION'
             );
         """
-        with self._abrir_sesion("actualizar la receta") as conn:
-            cursor = conn.execute(
-                sql, (receta.cantidad, receta.instrucciones, receta.id_receta_medica)
-            )
-            self._revisar_receta(conn, cursor, receta.id_receta_medica)
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(
+                    sql,
+                    (receta.cantidad, receta.instrucciones, receta.id_receta_medica),
+                )
+                self._revisar_receta(conn, cursor, receta.id_receta_medica)
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "actualizar la receta") from error
 
     def eliminar_receta(self, id_receta_medica: int) -> None:
         """Anula una línea borrando la fila (aún no se cobró nada)."""
@@ -355,16 +418,19 @@ class ConsultaDAO(BaseDAO):
                 WHERE c.estado = 'EN_ATENCION'
             );
         """
-        with self._abrir_sesion("anular la receta") as conn:
-            cursor = conn.execute(sql, (id_receta_medica,))
-            self._revisar_receta(conn, cursor, id_receta_medica)
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(sql, (id_receta_medica,))
+                self._revisar_receta(conn, cursor, id_receta_medica)
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "anular la receta") from error
 
     # ------------------------------------------------------------------
     # AYUDANTES INTERNOS
     # ------------------------------------------------------------------
     @staticmethod
     def _revisar_cambio(
-        conn: sqlite3.Connection, cursor: sqlite3.Cursor, id_consulta: Optional[int]
+        conn: sqlite3.Connection, cursor: sqlite3.Cursor, id_consulta: int | None
     ) -> None:
         """Si el UPDATE no cambió nada, lanza el error que corresponde (no
         existe / cambió en otra ventana); dentro del with = rollback."""
@@ -373,20 +439,22 @@ class ConsultaDAO(BaseDAO):
         sql = "SELECT EXISTS (SELECT 1 FROM CONSULTA WHERE id_consulta = ?);"
         if conn.execute(sql, (id_consulta,)).fetchone()[0] == 0:
             raise ElementoNoEncontradoError(
-                f"La consulta con ID {id_consulta} no existe."
+                NO_EXISTE_CON_ID.format(elemento="La consulta", id=id_consulta)
             )
-        raise OperacionInvalidaError(_MENSAJE_CAMBIO)
+        raise OperacionInvalidaError(CONSULTA_CAMBIO_EN_OTRA_VENTANA)
 
     @staticmethod
     def _revisar_receta(
-        conn: sqlite3.Connection, cursor: sqlite3.Cursor, id_receta: Optional[int]
+        conn: sqlite3.Connection, cursor: sqlite3.Cursor, id_receta: int | None
     ) -> None:
         """Como _revisar_cambio, para una receta."""
         if cursor.rowcount > 0:
             return
         sql = "SELECT EXISTS (SELECT 1 FROM RECETA_MEDICA WHERE id_receta_medica = ?);"
         if conn.execute(sql, (id_receta,)).fetchone()[0] == 0:
-            raise ElementoNoEncontradoError(f"La receta con ID {id_receta} no existe.")
+            raise ElementoNoEncontradoError(
+                NO_EXISTE_CON_ID.format(elemento="La receta", id=id_receta)
+            )
         raise OperacionInvalidaError(
             "Solo se cambian recetas de una consulta EN_ATENCION."
         )
@@ -404,32 +472,52 @@ class ConsultaDAO(BaseDAO):
             f"(se piden {cantidad}, hay {hay})"
         )
 
-    def _leer_consultas(
-        self, id_mascota: Optional[int], id_consulta: Optional[int]
-    ) -> List[Consulta]:
-        """Las consultas sin el ID de la mascota (None = sin filtro)."""
-        pares = self._leer_con_mascota(id_mascota, id_consulta)
+    @staticmethod
+    def _agrupar(pares: list[tuple[int, Consulta]]) -> dict[int, list[Consulta]]:
+        """Pares (id_mascota, consulta) -> {id_mascota: [consultas]}."""
+        grupos: dict[int, list[Consulta]] = {}
+        for id_mascota, consulta in pares:
+            grupos.setdefault(id_mascota, []).append(consulta)
+        return grupos
+
+    @staticmethod
+    def _solo_consultas(pares: list[tuple[int, Consulta]]) -> list[Consulta]:
+        """Pares (id_mascota, consulta) -> solo las consultas."""
         return [consulta for _, consulta in pares]
 
     def _leer_con_mascota(
-        self, id_mascota: Optional[int], id_consulta: Optional[int]
-    ) -> List[Tuple[int, Consulta]]:
+        self,
+        id_mascota: int | None = None,
+        id_consulta: int | None = None,
+        id_propietario: int | None = None,
+        agendadas_desde: date | None = None,
+    ) -> list[tuple[int, Consulta]]:
         """Pares (id de la mascota, consulta) con detalle y recetas. Siempre 3
-        SELECT con el mismo filtro (sin N+1); None = no filtrar."""
+        SELECT con el mismo filtro (sin N+1); cada filtro en None = no filtrar.
+        El JOIN con MASCOTA da el dueño de cada consulta."""
+        # Con agendadas_desde se ordena por fecha (y N°); si no, por N°
         sql_consultas = """
             SELECT c.id_consulta, c.id_mascota, c.id_veterinario, c.fecha_consulta,
                    c.motivo, c.valor_base, c.estado
             FROM CONSULTA AS c
+            JOIN MASCOTA AS m ON m.id_mascota = c.id_mascota
             WHERE (? IS NULL OR c.id_mascota = ?)
               AND (? IS NULL OR c.id_consulta = ?)
-            ORDER BY c.id_consulta;
+              AND (? IS NULL OR m.id_propietario = ?)
+              AND (? IS NULL OR (c.estado = 'AGENDADA' AND c.fecha_consulta >= ?))
+            ORDER BY
+                CASE WHEN ? IS NULL THEN NULL ELSE c.fecha_consulta END,
+                c.id_consulta;
         """
         sql_detalles = """
             SELECT d.id_detalle, d.id_consulta, d.diagnostico, d.tratamiento
             FROM DETALLE_CONSULTA AS d
             JOIN CONSULTA AS c ON c.id_consulta = d.id_consulta
+            JOIN MASCOTA AS m ON m.id_mascota = c.id_mascota
             WHERE (? IS NULL OR c.id_mascota = ?)
-              AND (? IS NULL OR c.id_consulta = ?);
+              AND (? IS NULL OR c.id_consulta = ?)
+              AND (? IS NULL OR m.id_propietario = ?)
+              AND (? IS NULL OR (c.estado = 'AGENDADA' AND c.fecha_consulta >= ?));
         """
         sql_recetas = """
             SELECT r.id_receta_medica, r.id_detalle, r.id_medicamento,
@@ -437,33 +525,50 @@ class ConsultaDAO(BaseDAO):
             FROM RECETA_MEDICA AS r
             JOIN DETALLE_CONSULTA AS d ON d.id_detalle = r.id_detalle
             JOIN CONSULTA AS c ON c.id_consulta = d.id_consulta
+            JOIN MASCOTA AS m ON m.id_mascota = c.id_mascota
             WHERE (? IS NULL OR c.id_mascota = ?)
               AND (? IS NULL OR c.id_consulta = ?)
+              AND (? IS NULL OR m.id_propietario = ?)
+              AND (? IS NULL OR (c.estado = 'AGENDADA' AND c.fecha_consulta >= ?))
             ORDER BY r.id_receta_medica;
         """
-        datos = (id_mascota, id_mascota, id_consulta, id_consulta)
-        with self._abrir_sesion("leer las consultas") as conn:
-            filas_c = conn.execute(sql_consultas, datos).fetchall()
-            filas_d = conn.execute(sql_detalles, datos).fetchall()
-            filas_r = conn.execute(sql_recetas, datos).fetchall()
+        # La fecha viaja como texto ISO, igual que se guarda
+        desde = agendadas_desde.isoformat() if agendadas_desde else None
+        datos = (
+            id_mascota,
+            id_mascota,
+            id_consulta,
+            id_consulta,
+            id_propietario,
+            id_propietario,
+            desde,
+            desde,
+        )
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                filas_c = conn.execute(sql_consultas, datos + (desde,)).fetchall()
+                filas_d = conn.execute(sql_detalles, datos).fetchall()
+                filas_r = conn.execute(sql_recetas, datos).fetchall()
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "leer las consultas") from error
         if not filas_c:
             return []
 
         # Veterinarios y medicamentos: una vez por lectura, a SUS DAO. Mapa de
         # identidad: dos líneas de AMOXICILINA comparten el objeto
-        veterinarios: Dict[int, Veterinario] = {
+        veterinarios: dict[int, Veterinario] = {
             v.id_veterinario: v
             for v in self.__veterinarios.listar_todos()
             if v.id_veterinario is not None
         }
-        medicamentos: Dict[int, Medicamento] = {
+        medicamentos: dict[int, Medicamento] = {
             m.id_medicamento: m
             for m in self.__medicamentos.listar_todos()
             if m.id_medicamento is not None
         }
 
         # De adentro hacia afuera: recetas -> detalle -> consulta
-        recetas_de: Dict[int, List[RecetaMedica]] = {}
+        recetas_de: dict[int, list[RecetaMedica]] = {}
         for fila in filas_r:
             receta = self._construir(
                 RecetaMedica,
@@ -475,7 +580,7 @@ class ConsultaDAO(BaseDAO):
             )
             recetas_de.setdefault(fila["id_detalle"], []).append(receta)
 
-        detalle_de: Dict[int, DetalleConsulta] = {}
+        detalle_de: dict[int, DetalleConsulta] = {}
         for fila in filas_d:
             detalle_de[fila["id_consulta"]] = self._construir(
                 DetalleConsulta,
@@ -505,11 +610,11 @@ class ConsultaDAO(BaseDAO):
         ]
 
     @staticmethod
-    def _buscar(mapa: Dict[int, T], clave: int) -> T:
+    def _buscar(mapa: dict[int, T], clave: int) -> T:
         """mapa[clave], o PersistenciaError si falta (BD modificada a mano)."""
         if clave not in mapa:
             raise PersistenciaError(
-                "Hay un registro con datos dañados en la base de datos."
+                DATO_DANADO
             )
         return mapa[clave]
 

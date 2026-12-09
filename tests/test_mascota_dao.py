@@ -221,6 +221,28 @@ class TestLeer(BaseMascotaDAO):
         id_pedro = self.id_de(self.pedro)
         self.assertIs(self.dao.existe_igual(id_pedro, "Ñoño", GATO), False)
 
+    def test_obtener_id_propietario(self) -> None:
+        # La mascota no conoce a su dueño: la BD lo responde con un WHERE
+        luna = self.guardar("Luna", dueno=self.pedro)
+        firulais = self.guardar("Firulais")
+        self.assertEqual(
+            self.dao.obtener_id_propietario(self.id_de_mascota(luna)),
+            self.id_de(self.pedro),
+        )
+        self.assertEqual(
+            self.dao.obtener_id_propietario(self.id_de_mascota(firulais)),
+            self.id_de(self.ana),
+        )
+        for raro in (99, 0, "1 OR 1=1", True, None):
+            with self.subTest(id=raro):
+                with self.assertRaises(ElementoNoEncontradoError):
+                    self.dao.obtener_id_propietario(raro)  # type: ignore[arg-type]
+
+    @staticmethod
+    def id_de_mascota(mascota: Mascota) -> int:
+        assert mascota.id_mascota is not None
+        return mascota.id_mascota
+
     def test_fecha_danada_en_la_bd(self) -> None:
         with self.conexion.obtener_conexion() as conn:
             conn.execute("PRAGMA ignore_check_constraints = ON;")

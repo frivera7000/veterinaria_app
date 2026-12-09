@@ -10,11 +10,10 @@ disponible".
 """
 
 from dataclasses import dataclass
-from typing import Tuple
 
 from clientes import WeatherApiCliente
 from models import Clima, Mascota, Propietario
-from models.validaciones import validar_comuna
+from utils.validaciones import validar_comuna
 
 
 @dataclass(frozen=True)
@@ -26,9 +25,9 @@ class AlertasClima:
 
     clima: Clima
     # Perros y gatos con calor: se nombran como "posibles" (aún no hay raza)
-    posibles_braquicefalos: Tuple[Mascota, ...] = ()
+    posibles_braquicefalos: tuple[Mascota, ...] = ()
     # Geriátricos (de cualquier especie) con frío o lluvia
-    geriatricos: Tuple[Mascota, ...] = ()
+    geriatricos: tuple[Mascota, ...] = ()
 
     def hay_alertas(self) -> bool:
         """True si hay al menos una mascota a la que avisarle."""
@@ -64,12 +63,12 @@ class ClimaService:
         mascotas = propietario.mascotas
 
         # Cada regla de temperatura la decide Clima; aquí solo a QUIÉN aplica
-        braquicefalos: Tuple[Mascota, ...] = ()
+        braquicefalos: tuple[Mascota, ...] = ()
         if clima.es_riesgoso_para_braquicefalos():
             braquicefalos = tuple(
                 m for m in mascotas if self._puede_ser_braquicefalo(m)
             )
-        geriatricos: Tuple[Mascota, ...] = ()
+        geriatricos: tuple[Mascota, ...] = ()
         if clima.es_riesgoso_para_geriatricos():
             geriatricos = tuple(m for m in mascotas if m.es_paciente_geriatrico())
 

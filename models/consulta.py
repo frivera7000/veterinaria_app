@@ -1,14 +1,12 @@
 """Consulta: la atención de una mascota (estados, receta y cobro)."""
 
 from datetime import date
-from typing import Optional, Dict, FrozenSet
 from models.estadoconsulta import EstadoConsulta
 from models.veterinario import Veterinario
 from models.detalleconsulta import DetalleConsulta
 from models.recetamedica import RecetaMedica
 from models.medicamento import Medicamento
-from models.entidad import Entidad
-from models.validaciones import (
+from utils.validaciones import (
     VALOR_BASE_MAXIMO,
     validar_entero_no_negativo,
     validar_fecha,
@@ -17,13 +15,13 @@ from models.validaciones import (
 )
 
 
-class Consulta(Entidad):
+class Consulta:
     """Raíz del agregado Consulta -> DetalleConsulta -> RecetaMedica: desde
     afuera solo se habla con la consulta."""
 
     # Máquina de estados: a qué estados se puede pasar desde cada uno.
     # Único lugar de esta regla (frozenset = no se puede modificar)
-    _TRANSICIONES: Dict[EstadoConsulta, FrozenSet[EstadoConsulta]] = {
+    _TRANSICIONES: dict[EstadoConsulta, frozenset[EstadoConsulta]] = {
         EstadoConsulta.AGENDADA: frozenset(
             {EstadoConsulta.EN_ATENCION, EstadoConsulta.CANCELADA}
         ),
@@ -40,9 +38,9 @@ class Consulta(Entidad):
         motivo: str,
         valor_base: int,
         veterinario: Veterinario,
-        detalle: Optional[DetalleConsulta] = None,
+        detalle: DetalleConsulta | None = None,
         estado: EstadoConsulta = EstadoConsulta.AGENDADA,
-        id_consulta: Optional[int] = None,
+        id_consulta: int | None = None,
     ) -> None:
         """Crea la consulta (nace AGENDADA y sin detalle). 'detalle' y
         'estado' los pasa SOLO el DAO al leer de la BD."""
@@ -53,14 +51,14 @@ class Consulta(Entidad):
         # Se COPIAN sin cambiar_estado(), que volvería a descontar stock
         self._validar_estado_guardado(estado, detalle)
         self.__estado: EstadoConsulta = estado
-        self.__detalle: Optional[DetalleConsulta] = detalle
-        self.__id_consulta: Optional[int] = None
+        self.__detalle: DetalleConsulta | None = detalle
+        self.__id_consulta: int | None = None
         if id_consulta is not None:
             self.asignar_id(id_consulta)
 
     @staticmethod
     def _validar_estado_guardado(
-        estado: EstadoConsulta, detalle: Optional[DetalleConsulta]
+        estado: EstadoConsulta, detalle: DetalleConsulta | None
     ) -> None:
         """Revisa que estado + detalle sean una combinación posible (ej: no
         existe una COMPLETADA sin detalle)."""
@@ -91,12 +89,8 @@ class Consulta(Entidad):
                     )
 
     @property
-    def id_consulta(self) -> Optional[int]:
+    def id_consulta(self) -> int | None:
         """ID de la BD (None si aún no se guarda)."""
-        return self.__id_consulta
-
-    def _id_entidad(self) -> Optional[int]:
-        """ID para la igualdad (models/entidad.py)."""
         return self.__id_consulta
 
     def asignar_id(self, valor: int) -> None:
@@ -158,7 +152,7 @@ class Consulta(Entidad):
         return self.__estado
 
     @property
-    def detalle(self) -> Optional[DetalleConsulta]:
+    def detalle(self) -> DetalleConsulta | None:
         """Datos clínicos (None hasta iniciar la atención)."""
         return self.__detalle
 
@@ -182,19 +176,23 @@ class Consulta(Entidad):
             self.__estado == EstadoConsulta.EN_ATENCION and self.__detalle is not None
         )
 
-    def medicamentos_sin_stock(self) -> Dict[Medicamento, int]:
-        """{medicamento: total pedido} de los que NO alcanzan ({} = hay de todo).
-        Suma por medicamento: dos recetas de Amoxicilina (2 + 3) piden 5."""
+    def medicamentos_sin_stock(self) -> list[tuple[Medicamento, int]]:
+        """[(medicamento, total pedido)] de los que NO alcanzan ([] = hay de
+        todo). Suma por ID de medicamento: dos recetas de Amoxicilina (2 + 3)
+        piden 5."""
         if self.__detalle is None:
-            return {}
-        acumulado: Dict[Medicamento, int] = {}
+            return []
+        medicamentos: dict[int | None, Medicamento] = {}
+        pedidos: dict[int | None, int] = {}
         for r in self.__detalle.recetas:
-            acumulado[r.medicamento] = acumulado.get(r.medicamento, 0) + r.cantidad
-        return {
-            med: total
-            for med, total in acumulado.items()
-            if not med.hay_stock_suficiente(total)
-        }
+            id_med = r.medicamento.id_medicamento
+            medicamentos[id_med] = r.medicamento
+            pedidos[id_med] = pedidos.get(id_med, 0) + r.cantidad
+        return [
+            (medicamentos[id_med], total)
+            for id_med, total in pedidos.items()
+            if not medicamentos[id_med].hay_stock_suficiente(total)
+        ]
 
     def hay_stock_para_todas_las_recetas(self) -> bool:
         """¿Alcanza el stock para toda la receta?"""
@@ -252,16 +250,14 @@ class Consulta(Entidad):
     ) -> None:
         """Cambia cantidad e indicación de una línea de ESTA consulta."""
         detalle = self._obtener_detalle_editable()
-        if receta not in detalle.recetas:
-            raise ValueError("La receta especificada no pertenece a esta consulta.")
-        receta._actualizar_dosis(nueva_cantidad, nuevas_instrucciones)
+        # Se cambia SU línea (la que se guarda), buscada por ID
+        propia = detalle._receta_propia(receta)
+        propia._actualizar_dosis(nueva_cantidad, nuevas_instrucciones)
 
     def anular_receta(self, receta: RecetaMedica) -> None:
         """Quita una línea (cambiar de medicamento = anular + agregar)."""
         detalle = self._obtener_detalle_editable()
-        if receta not in detalle.recetas:
-            raise ValueError("La receta especificada no pertenece a esta consulta.")
-        detalle._quitar_receta_interna(receta)
+        detalle._quitar_receta_interna(detalle._receta_propia(receta))
 
     def _despachar_recetas(self) -> None:
         """Despacha todas las líneas. Interno: si fuera público, se podría

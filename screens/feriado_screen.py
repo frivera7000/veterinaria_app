@@ -12,7 +12,6 @@ avisa y el programa sigue.
 
 import textwrap
 from datetime import date
-from typing import Dict, Optional, Tuple
 
 from exceptions import VetCareError
 from models import Consulta, Feriado, Mascota, Propietario
@@ -42,7 +41,7 @@ ETIQUETA = " [PRÓXIMO FERIADO]  :"  # 2 espacios: alinea con las otras líneas
 
 def consultar_feriado_para_encabezado(
     servicio_feriados: FeriadoService,
-) -> Optional[Feriado]:
+) -> Feriado | None:
     """Pide el próximo feriado UNA vez para el encabezado (None si falla),
     como el clima y el dólar."""
     print("Consultando los feriados...")
@@ -65,7 +64,7 @@ def texto_cuando(feriado: Feriado, hoy: date) -> str:
     return f"{dia_semana} {feriado.fecha:%d-%m} ({falta})"
 
 
-def mostrar_feriado_encabezado(feriado: Optional[Feriado], hoy: date) -> None:
+def mostrar_feriado_encabezado(feriado: Feriado | None, hoy: date) -> None:
     """Línea [PRÓXIMO FERIADO] del menú principal."""
     if feriado is None:
         print(f"{ETIQUETA} no disponible (sin conexión)")
@@ -104,7 +103,7 @@ def subflujo_consultas_en_feriados(servicio: ClinicaService) -> None:
         print(" [OK] No hay consultas agendadas en días feriados.")
     elif revision.en_feriado:
         print(" [CONSULTAS AGENDADAS EN DÍAS FERIADOS]:")
-        dia_anterior: Optional[date] = None
+        dia_anterior: date | None = None
         for numero, (consulta, feriado) in enumerate(revision.en_feriado, start=1):
             # Encabezado del día una sola vez (varias consultas el mismo día)
             if feriado.fecha != dia_anterior:
@@ -139,7 +138,7 @@ def texto_dia_feriado(feriado: Feriado) -> str:
 def mostrar_consulta_en_feriado(
     numero: int,
     consulta: Consulta,
-    fichas: Dict[int, Tuple[Propietario, Mascota]],
+    fichas: dict[int, tuple[Propietario, Mascota]],
 ) -> None:
     """Una consulta de la lista: mascota, veterinario, tutor y teléfono."""
     ficha = fichas.get(consulta.id_consulta or 0)  # leída de la BD: tiene ID

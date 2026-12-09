@@ -1,10 +1,9 @@
 """Mascota: el paciente de la clínica."""
 
 from datetime import date
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING
 from models.especie import Especie
-from models.entidad import Entidad
-from models.validaciones import (
+from utils.validaciones import (
     validar_fecha_no_futura,
     validar_id_nuevo,
     validar_nombre_mascota,
@@ -15,7 +14,7 @@ if TYPE_CHECKING:
     from models.consulta import Consulta
 
 
-class Mascota(Entidad):
+class Mascota:
     """Paciente: nombre, nacimiento, especie y sus consultas."""
 
     def __init__(
@@ -23,24 +22,20 @@ class Mascota(Entidad):
         nombre: str,
         fecha_nacimiento: date,
         especie: Especie,
-        id_mascota: Optional[int] = None,
+        id_mascota: int | None = None,
     ) -> None:
         """Crea la mascota (el ID llega solo al leerla de la BD)."""
         self.nombre = nombre  # sin '__': pasa por el setter y se valida
         self.fecha_nacimiento = fecha_nacimiento
         self.especie = especie
-        self.__consultas: List["Consulta"] = []
-        self.__id_mascota: Optional[int] = None
+        self.__consultas: list["Consulta"] = []
+        self.__id_mascota: int | None = None
         if id_mascota is not None:
             self.asignar_id(id_mascota)
 
     @property
-    def id_mascota(self) -> Optional[int]:
+    def id_mascota(self) -> int | None:
         """ID de la BD (None si aún no se guarda)."""
-        return self.__id_mascota
-
-    def _id_entidad(self) -> Optional[int]:
-        """ID para la igualdad (models/entidad.py)."""
         return self.__id_mascota
 
     def asignar_id(self, valor: int) -> None:
@@ -82,13 +77,13 @@ class Mascota(Entidad):
         self.__especie = valor
 
     @property
-    def consultas(self) -> List["Consulta"]:
+    def consultas(self) -> list["Consulta"]:
         """Copia de sus consultas."""
         return list(self.__consultas)
 
     def agregar_consulta(self, consulta: "Consulta") -> None:
         """Agrega una consulta a su historial (sin repetir)."""
-        if consulta not in self.__consultas:
+        if all(c.id_consulta != consulta.id_consulta for c in self.__consultas):
             self.__consultas.append(consulta)
 
     def calcular_edad(self) -> int:

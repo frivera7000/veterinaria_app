@@ -1,9 +1,9 @@
 """Propietario: dueño de mascotas."""
 
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING
 from models.persona import Persona
 from models.estadoconsulta import EstadoConsulta
-from models.validaciones import validar_comuna, validar_email, validar_id_nuevo
+from utils.validaciones import validar_comuna, validar_email, validar_id_nuevo
 
 if TYPE_CHECKING:
     # Solo para las anotaciones (evita un import circular)
@@ -20,25 +20,21 @@ class Propietario(Persona):
         apellido: str,
         telefono: str,
         comuna: str,
-        email: Optional[str] = None,
-        id_propietario: Optional[int] = None,
+        email: str | None = None,
+        id_propietario: int | None = None,
     ) -> None:
         """Crea el propietario; el ID llega solo al leerlo de la BD."""
         super().__init__(rut, nombre, apellido, telefono)
         self.comuna = comuna
         self.email = email
-        self.__mascotas: List["Mascota"] = []
-        self.__id_propietario: Optional[int] = None
+        self.__mascotas: list["Mascota"] = []
+        self.__id_propietario: int | None = None
         if id_propietario is not None:
             self.asignar_id(id_propietario)
 
     @property
-    def id_propietario(self) -> Optional[int]:
+    def id_propietario(self) -> int | None:
         """ID de la BD (None si aún no se guarda)."""
-        return self.__id_propietario
-
-    def _id_entidad(self) -> Optional[int]:
-        """ID para la igualdad (models/entidad.py)."""
         return self.__id_propietario
 
     def asignar_id(self, valor: int) -> None:
@@ -58,17 +54,17 @@ class Propietario(Persona):
         self.__comuna = validar_comuna(valor)
 
     @property
-    def email(self) -> Optional[str]:
+    def email(self) -> str | None:
         """Correo, o None si no dejó uno."""
         return self.__email
 
     @email.setter
-    def email(self, valor: Optional[str]) -> None:
+    def email(self, valor: str | None) -> None:
         """Opcional: None = sin email. Si viene, se valida y queda en minúsculas."""
         self.__email = None if valor is None else validar_email(valor)
 
     @property
-    def mascotas(self) -> List["Mascota"]:
+    def mascotas(self) -> list["Mascota"]:
         """Copia de sus mascotas (la lista interna no se toca desde afuera)."""
         return list(self.__mascotas)
 
@@ -76,7 +72,7 @@ class Propietario(Persona):
         """Agrega una mascota a su lista (sin repetir)."""
         if mascota is None:
             raise ValueError("La mascota no puede ser nula.")
-        if mascota not in self.__mascotas:
+        if all(m.id_mascota != mascota.id_mascota for m in self.__mascotas):
             self.__mascotas.append(mascota)
 
     def obtener_historial_facturacion(self) -> int:

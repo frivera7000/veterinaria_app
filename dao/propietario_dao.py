@@ -4,13 +4,11 @@ mascotas las junta el servicio con MascotaDAO.
 """
 
 import sqlite3
-from typing import List
 
-from dao.base_dao import BaseDAO
+from dao.base_dao import ERRORES_BD, BaseDAO
 from exceptions import ElementoNoEncontradoError, PersistenciaError
 from models import Propietario
-
-_MENSAJE_RUT_DUPLICADO = "Ya existe un propietario con ese RUT."
+from utils.mensajes import ID_NO_ENTREGADO, NO_EXISTE_CON_ID, PROPIETARIO_RUT_DUPLICADO
 
 
 class PropietarioDAO(BaseDAO):
@@ -56,8 +54,13 @@ class PropietarioDAO(BaseDAO):
                 )
             ) STRICT;
         """
-        with self._abrir_sesion("preparar la tabla de propietarios") as conn:
-            conn.execute(ddl)
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                conn.execute(ddl)
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error, "preparar la tabla de propietarios"
+            ) from error
 
     # ------------------------------------------------------------------
     # C
@@ -70,37 +73,43 @@ class PropietarioDAO(BaseDAO):
             INSERT INTO PROPIETARIO (rut, nombre, apellido, telefono, comuna, email)
             VALUES (?, ?, ?, ?, ?, ?);
         """
-        with self._abrir_sesion(
-            "guardar el propietario", duplicado=_MENSAJE_RUT_DUPLICADO
-        ) as conn:
-            cursor = conn.execute(
-                sql,
-                (
-                    propietario.rut,
-                    propietario.nombre,
-                    propietario.apellido,
-                    propietario.telefono,
-                    propietario.comuna,
-                    propietario.email,  # None se guarda como NULL
-                ),
-            )
-            id_nuevo = cursor.lastrowid
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(
+                    sql,
+                    (
+                        propietario.rut,
+                        propietario.nombre,
+                        propietario.apellido,
+                        propietario.telefono,
+                        propietario.comuna,
+                        propietario.email,  # None se guarda como NULL
+                    ),
+                )
+                id_nuevo = cursor.lastrowid
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error, "guardar el propietario", duplicado=PROPIETARIO_RUT_DUPLICADO
+            ) from error
         if id_nuevo is None:
-            raise PersistenciaError("La base de datos no entregó el ID.")
+            raise PersistenciaError(ID_NO_ENTREGADO)
         propietario.asignar_id(id_nuevo)
 
     # ------------------------------------------------------------------
     # R
     # ------------------------------------------------------------------
-    def listar_todos(self) -> List[Propietario]:
+    def listar_todos(self) -> list[Propietario]:
         """Todos, por ID (por apellido, SQLite pondría "Ávila" tras "Zúñiga")."""
         sql = """
             SELECT id_propietario, rut, nombre, apellido, telefono, comuna, email
             FROM PROPIETARIO
             ORDER BY id_propietario;
         """
-        with self._abrir_sesion("leer los propietarios") as conn:
-            filas = conn.execute(sql).fetchall()
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                filas = conn.execute(sql).fetchall()
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "leer los propietarios") from error
         return [self._fila_a_propietario(fila) for fila in filas]
 
     def obtener_por_id_estricto(self, id_propietario: int) -> Propietario:
@@ -112,11 +121,14 @@ class PropietarioDAO(BaseDAO):
                 FROM PROPIETARIO
                 WHERE id_propietario = ?;
             """
-            with self._abrir_sesion("leer el propietario") as conn:
-                fila = conn.execute(sql, (id_propietario,)).fetchone()
+            try:
+                with self._conexion_db.obtener_conexion() as conn:
+                    fila = conn.execute(sql, (id_propietario,)).fetchone()
+            except ERRORES_BD as error:
+                raise self._traducir_error(error, "leer el propietario") from error
         if fila is None:
             raise ElementoNoEncontradoError(
-                f"El propietario con ID {id_propietario} no existe."
+                NO_EXISTE_CON_ID.format(elemento="El propietario", id=id_propietario)
             )
         return self._fila_a_propietario(fila)
 
@@ -127,8 +139,11 @@ class PropietarioDAO(BaseDAO):
             FROM PROPIETARIO
             WHERE rut = ?;
         """
-        with self._abrir_sesion("buscar el propietario") as conn:
-            fila = conn.execute(sql, (rut,)).fetchone()
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                fila = conn.execute(sql, (rut,)).fetchone()
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "buscar el propietario") from error
         if fila is None:
             raise ElementoNoEncontradoError(
                 f"No se encontró un propietario con el RUT '{rut}'."
@@ -138,8 +153,11 @@ class PropietarioDAO(BaseDAO):
     def existe_rut(self, rut: str) -> bool:
         """¿Hay un propietario con ese RUT (normalizado)?"""
         sql = "SELECT EXISTS (SELECT 1 FROM PROPIETARIO WHERE rut = ?);"
-        with self._abrir_sesion("buscar el propietario") as conn:
-            respuesta = conn.execute(sql, (rut,)).fetchone()[0]
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                respuesta = conn.execute(sql, (rut,)).fetchone()[0]
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "buscar el propietario") from error
         return respuesta == 1
 
     # ------------------------------------------------------------------
@@ -154,24 +172,29 @@ class PropietarioDAO(BaseDAO):
                 email = ?
             WHERE id_propietario = ?;
         """
-        with self._abrir_sesion(
-            "actualizar el propietario", duplicado=_MENSAJE_RUT_DUPLICADO
-        ) as conn:
-            cursor = conn.execute(
-                sql,
-                (
-                    propietario.rut,
-                    propietario.nombre,
-                    propietario.apellido,
-                    propietario.telefono,
-                    propietario.comuna,
-                    propietario.email,
-                    propietario.id_propietario,
-                ),
-            )
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(
+                    sql,
+                    (
+                        propietario.rut,
+                        propietario.nombre,
+                        propietario.apellido,
+                        propietario.telefono,
+                        propietario.comuna,
+                        propietario.email,
+                        propietario.id_propietario,
+                    ),
+                )
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error, "actualizar el propietario", duplicado=PROPIETARIO_RUT_DUPLICADO
+            ) from error
         if cursor.rowcount == 0:
             raise ElementoNoEncontradoError(
-                f"El propietario con ID {propietario.id_propietario} no existe."
+                NO_EXISTE_CON_ID.format(
+                    elemento="El propietario", id=propietario.id_propietario
+                )
             )
 
     # ------------------------------------------------------------------
@@ -180,16 +203,20 @@ class PropietarioDAO(BaseDAO):
     def eliminar(self, id_propietario: int) -> None:
         """Borra un propietario sin mascotas (con mascotas, la FK lo impide)."""
         sql = "DELETE FROM PROPIETARIO WHERE id_propietario = ?;"
-        with self._abrir_sesion(
-            "eliminar el propietario",
-            referencia=(
-                "No se puede eliminar el propietario: tiene mascotas registradas."
-            ),
-        ) as conn:
-            cursor = conn.execute(sql, (id_propietario,))
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(sql, (id_propietario,))
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error,
+                "eliminar el propietario",
+                referencia=(
+                    "No se puede eliminar el propietario: tiene mascotas registradas."
+                ),
+            ) from error
         if cursor.rowcount == 0:
             raise ElementoNoEncontradoError(
-                f"El propietario con ID {id_propietario} no existe."
+                NO_EXISTE_CON_ID.format(elemento="El propietario", id=id_propietario)
             )
 
     # ------------------------------------------------------------------

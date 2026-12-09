@@ -1,15 +1,13 @@
 """Especialidad: área médica del catálogo (cirugía, exóticos...)."""
 
-from typing import Optional
-from models.entidad import Entidad
-from models.validaciones import (
+from utils.validaciones import (
     validar_booleano,
     validar_id_nuevo,
     validar_nombre_en_mayusculas,
 )
 
 
-class Especialidad(Entidad):
+class Especialidad:
     """Área médica: si es quirúrgica y si habilita para atender exóticos."""
 
     def __init__(
@@ -17,23 +15,19 @@ class Especialidad(Entidad):
         nombre_especialidad: str,
         es_quirurgica: bool,
         atiende_exoticos: bool = False,
-        id_especialidad: Optional[int] = None,
+        id_especialidad: int | None = None,
     ) -> None:
         """Crea la especialidad (el ID lo pasan el catálogo o el DAO)."""
         self.nombre_especialidad = nombre_especialidad
         self.es_quirurgica = es_quirurgica
         self.atiende_exoticos = atiende_exoticos
-        self.__id_especialidad: Optional[int] = None
+        self.__id_especialidad: int | None = None
         if id_especialidad is not None:
             self.asignar_id(id_especialidad)
 
     @property
-    def id_especialidad(self) -> Optional[int]:
+    def id_especialidad(self) -> int | None:
         """ID del catálogo."""
-        return self.__id_especialidad
-
-    def _id_entidad(self) -> Optional[int]:
-        """ID para la igualdad (models/entidad.py)."""
         return self.__id_especialidad
 
     def asignar_id(self, valor: int) -> None:

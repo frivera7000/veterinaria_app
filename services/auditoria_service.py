@@ -14,9 +14,10 @@ Reglas:
 """
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Callable, Optional, Tuple, TypeVar
+from typing import TypeVar
 
 from database import ConexionDB
 from exceptions import PersistenciaError, VetCareError
@@ -35,7 +36,7 @@ class EstadoServicio:
     disponible: bool
     milisegundos: int
     # Por qué falló (None si respondió bien)
-    motivo: Optional[str] = None
+    motivo: str | None = None
 
 
 @dataclass(frozen=True)
@@ -48,11 +49,11 @@ class ResultadoAuditoria:
     clima: EstadoServicio
     feriados: EstadoServicio
     # Lo obtenido (None si falló), para el encabezado del menú
-    valor_dolar: Optional[DolarObtenido] = None
-    valor_clima: Optional[Clima] = None
-    proximo_feriado: Optional[Feriado] = None
+    valor_dolar: DolarObtenido | None = None
+    valor_clima: Clima | None = None
+    proximo_feriado: Feriado | None = None
 
-    def estados(self) -> Tuple[EstadoServicio, ...]:
+    def estados(self) -> tuple[EstadoServicio, ...]:
         """Los 4 estados, en el orden en que se muestran."""
         return (self.base_datos, self.dolar, self.clima, self.feriados)
 
@@ -115,7 +116,7 @@ class AuditoriaService:
                 "La revisión de integridad encontró problemas en el archivo."
             )
 
-    def _medir(self, revision: Callable[[], T]) -> Tuple[EstadoServicio, Optional[T]]:
+    def _medir(self, revision: Callable[[], T]) -> tuple[EstadoServicio, T | None]:
         """Ejecuta una revisión y mide cuánto tardó. Solo atrapa errores de
         VetCare (red, BD): un bug sube, no se disfraza de "sin conexión"."""
         inicio = self.__reloj()

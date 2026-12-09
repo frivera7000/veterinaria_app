@@ -9,8 +9,6 @@ Solo muestra: las reglas (internet, respaldo, "ya es de hoy") las aplica
 DolarService. Si el dólar no se puede obtener, se avisa y el programa sigue.
 """
 
-from typing import Optional
-
 from exceptions import VetCareError
 from services import DolarObtenido, DolarService
 from utils import formatear_decimal, formatear_fecha, mostrar_titulo, pausar
@@ -32,7 +30,7 @@ def mostrar_aviso_respaldo(dolar: DolarObtenido) -> None:
 
 def consultar_dolar_para_encabezado(
     servicio_dolar: DolarService,
-) -> Optional[DolarObtenido]:
+) -> DolarObtenido | None:
     """Pide el dólar UNA vez para el encabezado del menú (None si no hay).
     El menú lo reutiliza en cada vuelta: sin esto, cada vez que se dibuja
     el menú podría ir a internet (fin de semana o API caída = esperar)."""
@@ -43,7 +41,7 @@ def consultar_dolar_para_encabezado(
         return None  # el encabezado dirá "no disponible"
 
 
-def mostrar_dolar_encabezado(dolar: Optional[DolarObtenido]) -> None:
+def mostrar_dolar_encabezado(dolar: DolarObtenido | None) -> None:
     """Línea [MERCADO CAMBIARIO] del menú principal."""
     etiqueta = " [MERCADO CAMBIARIO]: Dólar Observado:"
     if dolar is None:
@@ -57,7 +55,7 @@ def mostrar_dolar_encabezado(dolar: Optional[DolarObtenido]) -> None:
         print(f" [!] Valor guardado del {fecha}: no se pudo actualizar.")
 
 
-def subflujo_ver_dolar(servicio_dolar: DolarService) -> Optional[DolarObtenido]:
+def subflujo_ver_dolar(servicio_dolar: DolarService) -> DolarObtenido | None:
     """Opción 8 del menú principal: muestra el dólar del día. Lo devuelve
     para que el menú actualice su encabezado (None si no se pudo)."""
     mostrar_titulo("DÓLAR DEL DÍA", "Dólar observado (fuente: mindicador.cl)")

@@ -1,5 +1,5 @@
 """
-Pruebas del catálogo de comunas (models/comunas.py), de validar_comuna y
+Pruebas del catálogo de comunas (utils/comunas.py), de validar_comuna y
 de las ayudas del servicio para escribirla bien.
 
 Cómo ejecutarlas (desde la carpeta del proyecto):
@@ -9,13 +9,13 @@ Cómo ejecutarlas (desde la carpeta del proyecto):
 import unittest
 
 from exceptions import DatosInvalidosError
-from models.comunas import (
+from utils.comunas import (
     COMUNAS_DE_CHILE,
     buscar_nombre_oficial,
     clave_comuna,
     comunas_parecidas,
 )
-from models.validaciones import LARGO_COMUNA, validar_comuna
+from utils.validaciones import LARGO_COMUNA, validar_comuna
 from services import ClinicaService
 
 

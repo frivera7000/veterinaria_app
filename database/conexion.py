@@ -4,9 +4,9 @@ modelos (eso es de los DAO).
 """
 
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator, Union
 
 from exceptions import PersistenciaError
 
@@ -18,7 +18,7 @@ RUTA_DB_POR_DEFECTO = Path(__file__).resolve().parent / "clinica_vetcare.db"
 class ConexionDB:
     """Entrega conexiones con transacción automática."""
 
-    def __init__(self, ruta_db: Union[str, Path] = RUTA_DB_POR_DEFECTO) -> None:
+    def __init__(self, ruta_db: str | Path = RUTA_DB_POR_DEFECTO) -> None:
         """Guarda la ruta (el programa usa la de por defecto; los tests, una
         temporal)."""
         self.__ruta_db = Path(ruta_db)

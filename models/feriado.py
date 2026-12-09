@@ -7,7 +7,7 @@ en memoria (se pide a la API al iniciar el programa; no se guarda en la BD).
 
 from datetime import date
 
-from models.validaciones import validar_booleano, validar_fecha, validar_nombre
+from utils.validaciones import validar_booleano, validar_fecha, validar_nombre
 
 
 class Feriado:

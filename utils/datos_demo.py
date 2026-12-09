@@ -6,7 +6,6 @@ todas las validaciones (no es una puerta trasera).
 """
 
 from datetime import date, timedelta
-from typing import Dict
 
 from services import ClinicaService
 
@@ -24,7 +23,7 @@ def hay_datos_cargados(servicio: ClinicaService) -> bool:
     )
 
 
-def cargar_datos_demo(servicio: ClinicaService) -> Dict[str, int]:
+def cargar_datos_demo(servicio: ClinicaService) -> dict[str, int]:
     """Carga los datos y devuelve cuántos hay de cada tipo."""
     hoy = date.today()
 

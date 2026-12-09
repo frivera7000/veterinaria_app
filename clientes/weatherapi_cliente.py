@@ -19,7 +19,8 @@ from datetime import datetime
 from clientes.cliente_http import ClienteHTTP
 from exceptions import ServicioExternoError
 from models import Clima
-from models.validaciones import validar_comuna, validar_texto
+from utils.validaciones import validar_comuna, validar_texto
+from utils.mensajes import DATOS_MALOS_DE_SERVICIO
 
 
 class WeatherApiCliente:
@@ -36,9 +37,7 @@ class WeatherApiCliente:
         1192, 1195, 1198, 1201, 1240, 1243, 1246, 1273, 1276,
     })
     # fmt: on
-    _MENSAJE_DATOS_MALOS = (
-        "El servicio del clima respondió con datos incompletos o no válidos."
-    )
+    _MENSAJE_DATOS_MALOS = DATOS_MALOS_DE_SERVICIO.format(servicio="del clima")
 
     def __init__(self, cliente_http: ClienteHTTP, clave_api: str) -> None:
         """Recibe el ClienteHTTP (inyectado) y la clave que viene del .env."""

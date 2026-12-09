@@ -1,10 +1,9 @@
 """Veterinario: médico con especialidades y especies que atiende."""
 
-from typing import List, Optional
 from models.especie import Especie
 from models.persona import Persona
 from models.especialidad import Especialidad
-from models.validaciones import validar_id_nuevo
+from utils.validaciones import validar_id_nuevo
 
 
 class Veterinario(Persona):
@@ -16,27 +15,23 @@ class Veterinario(Persona):
         nombre: str,
         apellido: str,
         telefono: str,
-        especialidades: List[Especialidad],
-        id_veterinario: Optional[int] = None,
+        especialidades: list[Especialidad],
+        id_veterinario: int | None = None,
     ) -> None:
         """Crea el veterinario (al menos una especialidad, sin especies aún)."""
         super().__init__(rut, nombre, apellido, telefono)
 
-        self.__especialidades: List[Especialidad] = self._validar_especialidades(
+        self.__especialidades: list[Especialidad] = self._validar_especialidades(
             especialidades
         )
-        self.__especies: List[Especie] = []
-        self.__id_veterinario: Optional[int] = None
+        self.__especies: list[Especie] = []
+        self.__id_veterinario: int | None = None
         if id_veterinario is not None:
             self.asignar_id(id_veterinario)
 
     @property
-    def id_veterinario(self) -> Optional[int]:
+    def id_veterinario(self) -> int | None:
         """ID de la BD (None si aún no se guarda)."""
-        return self.__id_veterinario
-
-    def _id_entidad(self) -> Optional[int]:
-        """ID para la igualdad (models/entidad.py)."""
         return self.__id_veterinario
 
     def asignar_id(self, valor: int) -> None:
@@ -49,13 +44,17 @@ class Veterinario(Persona):
     # ESPECIALIDADES (una o más)
     # ------------------------------------------------------------------
     @property
-    def especialidades(self) -> List[Especialidad]:
+    def especialidades(self) -> list[Especialidad]:
         """Copia de sus especialidades."""
         return list(self.__especialidades)
 
     def tiene_especialidad(self, especialidad: Especialidad) -> bool:
-        """¿Tiene esa especialidad?"""
-        return especialidad in self.__especialidades
+        """¿Tiene esa especialidad? (por ID: cada lectura de la BD es un
+        objeto nuevo)"""
+        return any(
+            e.id_especialidad == especialidad.id_especialidad
+            for e in self.__especialidades
+        )
 
     def atiende_exoticos(self) -> bool:
         """¿Alguna de sus especialidades lo habilita para exóticos? (basta UNA)"""
@@ -65,28 +64,32 @@ class Veterinario(Persona):
         """Agrega una especialidad (sin repetir)."""
         if not isinstance(especialidad, Especialidad):
             raise ValueError("Debe proporcionarse un objeto Especialidad válido.")
-        if especialidad not in self.__especialidades:
+        if not self.tiene_especialidad(especialidad):
             self.__especialidades.append(especialidad)
 
     def quitar_especialidad(self, especialidad: Especialidad) -> None:
         """Quita una especialidad; nunca la última (lo de exóticos lo revisa el
         servicio)."""
-        if especialidad not in self.__especialidades:
+        if not self.tiene_especialidad(especialidad):
             raise ValueError("El veterinario no tiene esa especialidad.")
         if len(self.__especialidades) == 1:
             raise ValueError("El veterinario debe tener al menos una especialidad.")
-        self.__especialidades.remove(especialidad)
+        self.__especialidades = [
+            e
+            for e in self.__especialidades
+            if e.id_especialidad != especialidad.id_especialidad
+        ]
 
     @staticmethod
-    def _validar_especialidades(valor: object) -> List[Especialidad]:
+    def _validar_especialidades(valor: object) -> list[Especialidad]:
         """Lista o tupla con al menos una Especialidad y sin repetidas."""
         if not isinstance(valor, (list, tuple)) or not valor:
             raise ValueError("El veterinario debe tener al menos una especialidad.")
-        lista: List[Especialidad] = []
+        lista: list[Especialidad] = []
         for especialidad in valor:
             if not isinstance(especialidad, Especialidad):
                 raise ValueError("Debe asignarse un objeto Especialidad válido.")
-            if especialidad in lista:
+            if any(e.id_especialidad == especialidad.id_especialidad for e in lista):
                 raise ValueError(
                     f"La especialidad '{especialidad.nombre_especialidad}' "
                     "está repetida."
@@ -98,7 +101,7 @@ class Veterinario(Persona):
     # ESPECIES QUE ATIENDE
     # ------------------------------------------------------------------
     @property
-    def especies(self) -> List[Especie]:
+    def especies(self) -> list[Especie]:
         """Copia de las especies que atiende."""
         return list(self.__especies)
 
@@ -107,12 +110,12 @@ class Veterinario(Persona):
         servicio)."""
         if not isinstance(especie, Especie):
             raise ValueError("Debe proporcionarse un objeto Especie válido.")
-        if especie not in self.__especies:
+        if not self.puede_atender_especie(especie):
             self.__especies.append(especie)
 
     def puede_atender_especie(self, especie: Especie) -> bool:
-        """¿Atiende esa especie?"""
-        return especie in self.__especies
+        """¿Atiende esa especie? (por ID)"""
+        return any(e.id_especie == especie.id_especie for e in self.__especies)
 
     def tiene_especies_exoticas(self) -> bool:
         """¿Atiende alguna especie exótica?"""

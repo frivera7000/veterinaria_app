@@ -5,15 +5,13 @@ DAO de los veterinarios: tabla VETERINARIO + 2 intermedias N:M
 """
 
 import sqlite3
-from typing import Dict, List, Optional
 
-from dao.base_dao import BaseDAO
+from dao.base_dao import ERRORES_BD, BaseDAO
 from dao.especialidad_dao import EspecialidadDAO
 from dao.especie_dao import EspecieDAO
 from exceptions import ElementoNoEncontradoError, PersistenciaError
 from models import Especialidad, Especie, Veterinario
-
-_MENSAJE_RUT_DUPLICADO = "Ya existe un veterinario con ese RUT."
+from utils.mensajes import ID_NO_ENTREGADO, NO_EXISTE_CON_ID, VETERINARIO_RUT_DUPLICADO
 
 
 class VeterinarioDAO(BaseDAO):
@@ -67,10 +65,15 @@ class VeterinarioDAO(BaseDAO):
                 FOREIGN KEY (id_especie) REFERENCES ESPECIE (id_especie)
             ) STRICT;
         """
-        with self._abrir_sesion("preparar las tablas de veterinarios") as conn:
-            conn.execute(ddl_veterinario)
-            conn.execute(ddl_especialidades)
-            conn.execute(ddl_especies)
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                conn.execute(ddl_veterinario)
+                conn.execute(ddl_especialidades)
+                conn.execute(ddl_especies)
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error, "preparar las tablas de veterinarios"
+            ) from error
 
     # ------------------------------------------------------------------
     # C
@@ -92,25 +95,30 @@ class VeterinarioDAO(BaseDAO):
             INSERT INTO VETERINARIO_ESPECIE (id_veterinario, id_especie)
             VALUES (?, ?);
         """
-        with self._abrir_sesion(
-            "guardar el veterinario", duplicado=_MENSAJE_RUT_DUPLICADO
-        ) as conn:
-            cursor = conn.execute(
-                sql_veterinario,
-                (
-                    veterinario.rut,
-                    veterinario.nombre,
-                    veterinario.apellido,
-                    veterinario.telefono,
-                ),
-            )
-            id_nuevo = cursor.lastrowid
-            for especialidad in veterinario.especialidades:
-                conn.execute(sql_especialidad, (id_nuevo, especialidad.id_especialidad))
-            for especie in veterinario.especies:
-                conn.execute(sql_especie, (id_nuevo, especie.id_especie))
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(
+                    sql_veterinario,
+                    (
+                        veterinario.rut,
+                        veterinario.nombre,
+                        veterinario.apellido,
+                        veterinario.telefono,
+                    ),
+                )
+                id_nuevo = cursor.lastrowid
+                for especialidad in veterinario.especialidades:
+                    conn.execute(
+                        sql_especialidad, (id_nuevo, especialidad.id_especialidad)
+                    )
+                for especie in veterinario.especies:
+                    conn.execute(sql_especie, (id_nuevo, especie.id_especie))
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error, "guardar el veterinario", duplicado=VETERINARIO_RUT_DUPLICADO
+            ) from error
         if id_nuevo is None:
-            raise PersistenciaError("La base de datos no entregó el ID.")
+            raise PersistenciaError(ID_NO_ENTREGADO)
         veterinario.asignar_id(id_nuevo)
 
     def agregar_especialidad(self, id_veterinario: int, id_especialidad: int) -> None:
@@ -119,12 +127,16 @@ class VeterinarioDAO(BaseDAO):
             INSERT INTO VETERINARIO_ESPECIALIDAD (id_veterinario, id_especialidad)
             VALUES (?, ?);
         """
-        with self._abrir_sesion(
-            "agregar la especialidad",
-            duplicado="El veterinario ya tiene esa especialidad.",
-            referencia="El veterinario o la especialidad no existen.",
-        ) as conn:
-            conn.execute(sql, (id_veterinario, id_especialidad))
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                conn.execute(sql, (id_veterinario, id_especialidad))
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error,
+                "agregar la especialidad",
+                duplicado="El veterinario ya tiene esa especialidad.",
+                referencia="El veterinario o la especialidad no existen.",
+            ) from error
 
     def asignar_especie(self, id_veterinario: int, id_especie: int) -> None:
         """Le asigna una especie (fila en VETERINARIO_ESPECIE)."""
@@ -132,50 +144,63 @@ class VeterinarioDAO(BaseDAO):
             INSERT INTO VETERINARIO_ESPECIE (id_veterinario, id_especie)
             VALUES (?, ?);
         """
-        with self._abrir_sesion(
-            "asignar la especie",
-            duplicado="El veterinario ya atiende esa especie.",
-            referencia="El veterinario o la especie no existen.",
-        ) as conn:
-            conn.execute(sql, (id_veterinario, id_especie))
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                conn.execute(sql, (id_veterinario, id_especie))
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error,
+                "asignar la especie",
+                duplicado="El veterinario ya atiende esa especie.",
+                referencia="El veterinario o la especie no existen.",
+            ) from error
 
     # ------------------------------------------------------------------
     # R
     # ------------------------------------------------------------------
-    def listar_todos(self) -> List[Veterinario]:
+    def listar_todos(self) -> list[Veterinario]:
         """Todos, por ID. Siempre 3 consultas, haya los que haya."""
         sql = """
             SELECT id_veterinario, rut, nombre, apellido, telefono
             FROM VETERINARIO
             ORDER BY id_veterinario;
         """
-        with self._abrir_sesion("leer los veterinarios") as conn:
-            filas = conn.execute(sql).fetchall()
-            return self._armar_veterinarios(conn, filas, id_veterinario=None)
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                filas = conn.execute(sql).fetchall()
+                return self._armar_veterinarios(conn, filas, id_veterinario=None)
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "leer los veterinarios") from error
 
     def obtener_por_id_estricto(self, id_veterinario: int) -> Veterinario:
         """El veterinario con ese ID, o ElementoNoEncontradoError."""
-        veterinarios: List[Veterinario] = []
+        veterinarios: list[Veterinario] = []
         if self._es_id_posible(id_veterinario):
             sql = """
                 SELECT id_veterinario, rut, nombre, apellido, telefono
                 FROM VETERINARIO
                 WHERE id_veterinario = ?;
             """
-            with self._abrir_sesion("leer el veterinario") as conn:
-                filas = conn.execute(sql, (id_veterinario,)).fetchall()
-                veterinarios = self._armar_veterinarios(conn, filas, id_veterinario)
+            try:
+                with self._conexion_db.obtener_conexion() as conn:
+                    filas = conn.execute(sql, (id_veterinario,)).fetchall()
+                    veterinarios = self._armar_veterinarios(conn, filas, id_veterinario)
+            except ERRORES_BD as error:
+                raise self._traducir_error(error, "leer el veterinario") from error
         if not veterinarios:
             raise ElementoNoEncontradoError(
-                f"El veterinario con ID {id_veterinario} no existe."
+                NO_EXISTE_CON_ID.format(elemento="El veterinario", id=id_veterinario)
             )
         return veterinarios[0]
 
     def obtener_por_rut_estricto(self, rut: str) -> Veterinario:
         """El veterinario con ese RUT (normalizado), o ElementoNoEncontradoError."""
         sql = "SELECT id_veterinario FROM VETERINARIO WHERE rut = ?;"
-        with self._abrir_sesion("buscar el veterinario") as conn:
-            fila = conn.execute(sql, (rut,)).fetchone()
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                fila = conn.execute(sql, (rut,)).fetchone()
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "buscar el veterinario") from error
         if fila is None:
             raise ElementoNoEncontradoError(
                 f"No se encontró un veterinario con el RUT '{rut}'."
@@ -185,8 +210,11 @@ class VeterinarioDAO(BaseDAO):
     def existe_rut(self, rut: str) -> bool:
         """¿Hay un veterinario con ese RUT (normalizado)?"""
         sql = "SELECT EXISTS (SELECT 1 FROM VETERINARIO WHERE rut = ?);"
-        with self._abrir_sesion("buscar el veterinario") as conn:
-            respuesta = conn.execute(sql, (rut,)).fetchone()[0]
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                respuesta = conn.execute(sql, (rut,)).fetchone()[0]
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "buscar el veterinario") from error
         return respuesta == 1
 
     # ------------------------------------------------------------------
@@ -200,22 +228,27 @@ class VeterinarioDAO(BaseDAO):
             SET rut = ?, nombre = ?, apellido = ?, telefono = ?
             WHERE id_veterinario = ?;
         """
-        with self._abrir_sesion(
-            "actualizar el veterinario", duplicado=_MENSAJE_RUT_DUPLICADO
-        ) as conn:
-            cursor = conn.execute(
-                sql,
-                (
-                    veterinario.rut,
-                    veterinario.nombre,
-                    veterinario.apellido,
-                    veterinario.telefono,
-                    veterinario.id_veterinario,
-                ),
-            )
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(
+                    sql,
+                    (
+                        veterinario.rut,
+                        veterinario.nombre,
+                        veterinario.apellido,
+                        veterinario.telefono,
+                        veterinario.id_veterinario,
+                    ),
+                )
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error, "actualizar el veterinario", duplicado=VETERINARIO_RUT_DUPLICADO
+            ) from error
         if cursor.rowcount == 0:
             raise ElementoNoEncontradoError(
-                f"El veterinario con ID {veterinario.id_veterinario} no existe."
+                NO_EXISTE_CON_ID.format(
+                    elemento="El veterinario", id=veterinario.id_veterinario
+                )
             )
 
     # ------------------------------------------------------------------
@@ -231,32 +264,39 @@ class VeterinarioDAO(BaseDAO):
         sql_contar = """
             SELECT COUNT(*) FROM VETERINARIO_ESPECIALIDAD WHERE id_veterinario = ?;
         """
-        with self._abrir_sesion("quitar la especialidad") as conn:
-            cursor = conn.execute(sql_borrar, (id_veterinario, id_especialidad))
-            if cursor.rowcount == 0:
-                raise ElementoNoEncontradoError(
-                    "El veterinario no tiene esa especialidad."
-                )
-            if conn.execute(sql_contar, (id_veterinario,)).fetchone()[0] == 0:
-                # Lanzar DENTRO del with: rollback y la fila borrada vuelve
-                raise PersistenciaError(
-                    "No se puede quitar la única especialidad del veterinario."
-                )
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(sql_borrar, (id_veterinario, id_especialidad))
+                if cursor.rowcount == 0:
+                    raise ElementoNoEncontradoError(
+                        "El veterinario no tiene esa especialidad."
+                    )
+                if conn.execute(sql_contar, (id_veterinario,)).fetchone()[0] == 0:
+                    # Lanzar DENTRO del with: rollback y la fila borrada vuelve
+                    raise PersistenciaError(
+                        "No se puede quitar la única especialidad del veterinario."
+                    )
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "quitar la especialidad") from error
 
     def eliminar(self, id_veterinario: int) -> None:
         """Borra un veterinario sin consultas; sus filas intermedias se borran
         solas (ON DELETE CASCADE)."""
         sql = "DELETE FROM VETERINARIO WHERE id_veterinario = ?;"
-        with self._abrir_sesion(
-            "eliminar el veterinario",
-            referencia=(
-                "No se puede eliminar el veterinario: tiene consultas registradas."
-            ),
-        ) as conn:
-            cursor = conn.execute(sql, (id_veterinario,))
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(sql, (id_veterinario,))
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error,
+                "eliminar el veterinario",
+                referencia=(
+                    "No se puede eliminar el veterinario: tiene consultas registradas."
+                ),
+            ) from error
         if cursor.rowcount == 0:
             raise ElementoNoEncontradoError(
-                f"El veterinario con ID {id_veterinario} no existe."
+                NO_EXISTE_CON_ID.format(elemento="El veterinario", id=id_veterinario)
             )
 
     # ------------------------------------------------------------------
@@ -265,9 +305,9 @@ class VeterinarioDAO(BaseDAO):
     def _armar_veterinarios(
         self,
         conn: sqlite3.Connection,
-        filas: List[sqlite3.Row],
-        id_veterinario: Optional[int],
-    ) -> List[Veterinario]:
+        filas: list[sqlite3.Row],
+        id_veterinario: int | None,
+    ) -> list[Veterinario]:
         """Filas -> veterinarios con sus especialidades y especies.
 
         Siempre 2 consultas más (uno por uno sería el problema N+1: 50 vets =
@@ -295,10 +335,10 @@ class VeterinarioDAO(BaseDAO):
         datos = (id_veterinario, id_veterinario)
 
         # Mapa de identidad: dos vets con MEDICINA GENERAL comparten el objeto
-        especialidades_leidas: Dict[int, Especialidad] = {}
-        especies_leidas: Dict[int, Especie] = {}
-        especialidades_de: Dict[int, List[Especialidad]] = {}
-        especies_de: Dict[int, List[Especie]] = {}
+        especialidades_leidas: dict[int, Especialidad] = {}
+        especies_leidas: dict[int, Especie] = {}
+        especialidades_de: dict[int, list[Especialidad]] = {}
+        especies_de: dict[int, list[Especie]] = {}
 
         for fila in conn.execute(sql_especialidades, datos).fetchall():
             clave = fila["id_especialidad"]

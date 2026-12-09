@@ -1,7 +1,7 @@
 """
 Divisa: cuántos pesos vale 1 unidad de una moneda extranjera en un día.
 
-OBJETO DE VALOR (no hereda de Entidad): sin ID, importan sus datos, como dos
+OBJETO DE VALOR: sin ID, importan sus datos, como dos
 billetes de $1.000. INMUTABLE (sin setters): nadie altera el valor después
 de validarlo; si cambia, llega una Divisa nueva.
 """
@@ -10,7 +10,7 @@ import re
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-from models.validaciones import (
+from utils.validaciones import (
     LARGO_NOMBRE_CATALOGO,
     VALOR_DIVISA_MAXIMO,
     validar_decimal_positivo,

@@ -9,7 +9,6 @@ Seguridad: de cada API se muestra solo el dominio, nunca la URL completa
 """
 
 import textwrap
-from typing import Optional
 
 from services import AuditoriaService, EstadoServicio, ResultadoAuditoria
 from screens.clima_screen import texto_temperatura
@@ -107,7 +106,7 @@ def mostrar_estado(estado: EstadoServicio, etiqueta: str, detalle: str) -> None:
 
 
 def mostrar_fila(
-    marca: str, etiqueta: str, detalle: str, milisegundos: Optional[int] = None
+    marca: str, etiqueta: str, detalle: str, milisegundos: int | None = None
 ) -> None:
     """' [OK] Nombre ... : detalle            480 ms' en 80 columnas."""
     izquierda = f" {marca} {etiqueta:<{ANCHO_ETIQUETA}}: "

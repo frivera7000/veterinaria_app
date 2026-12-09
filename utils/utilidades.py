@@ -13,7 +13,7 @@ import os
 import subprocess
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Optional
+from utils.mensajes import NO_SE_GUARDO
 
 # Formato de fecha chileno: día-mes-año
 FORMATO_FECHA = "%d-%m-%Y"
@@ -25,7 +25,7 @@ ANCHO_PANTALLA = 80
 # ----------------------------------------------------------------------
 # PEDIR DATOS
 # ----------------------------------------------------------------------
-def pedir_texto(mensaje: str, valor_actual: Optional[str] = None) -> str:
+def pedir_texto(mensaje: str, valor_actual: str | None = None) -> str:
     """Texto sin espacios en los bordes. Con valor_actual (al editar), Enter
     lo mantiene. Un texto vacío lo rechaza después el modelo."""
     if valor_actual is not None:
@@ -36,7 +36,7 @@ def pedir_texto(mensaje: str, valor_actual: Optional[str] = None) -> str:
     return texto
 
 
-def pedir_entero(mensaje: str, valor_actual: Optional[int] = None) -> int:
+def pedir_entero(mensaje: str, valor_actual: int | None = None) -> int:
     """Número entero; repite con letras, decimales o nada. Con valor_actual,
     Enter lo mantiene."""
     if valor_actual is not None:
@@ -51,7 +51,7 @@ def pedir_entero(mensaje: str, valor_actual: Optional[int] = None) -> int:
             print("[!] Debe ingresar un número entero, sin puntos ni decimales.")
 
 
-def pedir_fecha(mensaje: str, valor_actual: Optional[date] = None) -> date:
+def pedir_fecha(mensaje: str, valor_actual: date | None = None) -> date:
     """Fecha DD-MM-AAAA (o DD/MM/AAAA); repite si no existe (31-02-2025).
     Si es futura o pasada lo decide el modelo/servicio. Con valor_actual,
     Enter la mantiene."""
@@ -174,4 +174,4 @@ def mostrar_error_negocio(error: Exception) -> None:
     """Muestra un VetCareError. El servicio revisa todo antes de guardar, así
     que un error nunca deja nada a medias."""
     print(f"\n[!] REGLA DE NEGOCIO: {error}")
-    print("    No se guardó ningún cambio. Intente nuevamente.")
+    print("    " + NO_SE_GUARDO)

@@ -10,7 +10,6 @@ Cómo ejecutarlas (desde la carpeta del proyecto):
 import itertools
 import unittest
 from decimal import Decimal
-from typing import List, Tuple
 from unittest import mock
 
 import requests
@@ -40,13 +39,13 @@ def respuesta(
 
 def crear_cliente(
     *resultados: object, **opciones: int
-) -> Tuple[ClienteHTTP, mock.Mock, List[float]]:
+) -> tuple[ClienteHTTP, mock.Mock, list[float]]:
     """Cliente con una conexión simulada: cada llamada a get() entrega el
     siguiente de 'resultados' (una respuesta, o un error que se lanza).
     Devuelve también la conexión (para contar llamadas) y las pausas."""
     sesion = mock.Mock(spec=requests.Session)
     sesion.get.side_effect = list(resultados)
-    pausas: List[float] = []
+    pausas: list[float] = []
     cliente = ClienteHTTP(sesion=sesion, esperar=pausas.append, **opciones)
     return cliente, sesion, pausas
 

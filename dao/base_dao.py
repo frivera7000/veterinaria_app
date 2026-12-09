@@ -6,16 +6,20 @@ escribir su crear_tabla().
 
 import sqlite3
 from abc import ABC, abstractmethod
-from contextlib import contextmanager
 from datetime import date
-from typing import Any, Iterator, Optional, Type, TypeVar
+from typing import Any, TypeVar
 
 from database import ConexionDB
 from exceptions import (
     ElementoDuplicadoError,
     PersistenciaError,
     ReferenciaIntegridadError,
+    VetCareError,
 )
+from utils.mensajes import DATO_DANADO
+
+# Errores de la BD que todo DAO atrapa y traduce con _traducir_error
+ERRORES_BD = (sqlite3.Error, OverflowError)
 
 # El número más grande que cabe en un INTEGER de SQLite (64 bits)
 ID_MAXIMO = 2**63 - 1
@@ -39,56 +43,55 @@ class BaseDAO(ABC):
     # ------------------------------------------------------------------
     # AYUDANTES PARA LOS DAO HIJOS
     # ------------------------------------------------------------------
-    @contextmanager
-    def _abrir_sesion(
-        self,
+    @property
+    def _conexion_db(self) -> ConexionDB:
+        """La conexión, para que cada DAO hijo abra su 'with'."""
+        return self.__conexion_db
+
+    @staticmethod
+    def _traducir_error(
+        error: Exception,
         accion: str,
-        duplicado: Optional[str] = None,
-        referencia: Optional[str] = None,
-    ) -> Iterator[sqlite3.Connection]:
-        """Conexión que traduce los errores de SQLite a los nuestros.
+        duplicado: str | None = None,
+        referencia: str | None = None,
+    ) -> VetCareError:
+        """Convierte un error de SQLite en uno nuestro (el DAO hace el raise).
 
         accion: qué se intentaba (para el mensaje); duplicado / referencia:
         mensajes para UNIQUE / FOREIGN KEY. El mensaje no muestra detalles de
         la BD (pistas para un atacante); el original queda en __cause__.
         """
-        try:
-            with self.__conexion_db.obtener_conexion() as conn:
-                yield conn
-        except sqlite3.IntegrityError as error:
+        if isinstance(error, sqlite3.IntegrityError):
             # UNIQUE, o PK compuesta de una tabla intermedia (mismo par dos veces)
             if error.sqlite_errorname in (
                 "SQLITE_CONSTRAINT_UNIQUE",
                 "SQLITE_CONSTRAINT_PRIMARYKEY",
             ):
-                raise ElementoDuplicadoError(
+                return ElementoDuplicadoError(
                     duplicado or f"No se pudo {accion}: ese dato ya existe."
-                ) from error
+                )
             if error.sqlite_errorname == "SQLITE_CONSTRAINT_FOREIGNKEY":
-                raise ReferenciaIntegridadError(
+                return ReferenciaIntegridadError(
                     referencia
                     or f"No se pudo {accion}: hay datos relacionados que lo impiden."
-                ) from error
+                )
             # CHECK, NOT NULL o tipo equivocado (STRICT)
-            raise PersistenciaError(
+            return PersistenciaError(
                 f"No se pudo {accion}: la base de datos rechazó los datos."
-            ) from error
-        except (sqlite3.Error, OverflowError) as error:
-            # Archivo bloqueado o dañado, o un número que no cabe en 64 bits
-            raise PersistenciaError(
-                f"No se pudo {accion} por un problema con la base de datos."
-            ) from error
+            )
+        # Archivo bloqueado o dañado, o un número que no cabe en 64 bits
+        return PersistenciaError(
+            f"No se pudo {accion} por un problema con la base de datos."
+        )
 
     @staticmethod
-    def _construir(clase: Type[T], **datos: Any) -> T:
+    def _construir(clase: type[T], **datos: Any) -> T:
         """Crea el objeto por su CONSTRUCTOR (vuelve a validar). Una fila dañada
         da PersistenciaError en vez de cerrar el programa."""
         try:
             return clase(**datos)
         except ValueError as error:
-            raise PersistenciaError(
-                "Hay un registro con datos dañados en la base de datos."
-            ) from error
+            raise PersistenciaError(DATO_DANADO) from error
 
     @staticmethod
     def _texto_a_fecha(texto: object) -> date:

@@ -9,7 +9,7 @@ import copy
 import unittest
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Dict
+from typing import Any
 from unittest import mock
 
 import requests
@@ -22,7 +22,7 @@ CLAVE = "clavedeprueba1234567890abcdef"
 
 # Misma forma que la respuesta real de WeatherAPI para "Los Angeles, Chile"
 # (03-12-2026, recortada), ya convertida por ClienteHTTP (decimales Decimal)
-RESPUESTA_REAL: Dict[str, Any] = {
+RESPUESTA_REAL: dict[str, Any] = {
     "location": {
         "name": "Los Angeles",
         "region": "Bio-Bio",
@@ -60,7 +60,7 @@ def crear_cliente(respuesta: object) -> "tuple[WeatherApiCliente, mock.Mock]":
     return WeatherApiCliente(http, CLAVE), http
 
 
-def respuesta_con(seccion: str, **cambios: object) -> Dict[str, Any]:
+def respuesta_con(seccion: str, **cambios: object) -> dict[str, Any]:
     """Copia de la respuesta real con llaves cambiadas dentro de 'seccion'
     ("location", "current" o "condition"). QUITAR borra la llave."""
     datos = copy.deepcopy(RESPUESTA_REAL)

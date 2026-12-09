@@ -17,11 +17,11 @@ Mañas de la API (probadas el 06-12-2026):
 
 import re
 from datetime import date
-from typing import List
 
 from clientes.cliente_http import ClienteHTTP
 from exceptions import ServicioExternoError
 from models import Feriado
+from utils.mensajes import DATOS_MALOS_DE_SERVICIO
 
 
 class FeriadosCliente:
@@ -35,15 +35,13 @@ class FeriadosCliente:
     # Formato exacto de la API; fromisoformat solo también acepta
     # "20261225" o "2026-W52-5" (probado)
     _FORMATO_FECHA = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
-    _MENSAJE_DATOS_MALOS = (
-        "El servicio de feriados respondió con datos incompletos o no válidos."
-    )
+    _MENSAJE_DATOS_MALOS = DATOS_MALOS_DE_SERVICIO.format(servicio="de feriados")
 
     def __init__(self, cliente_http: ClienteHTTP) -> None:
         """Recibe el ClienteHTTP (inyectado: los tests pasan uno simulado)."""
         self.__http = cliente_http
 
-    def obtener_feriados(self, anio: int) -> List[Feriado]:
+    def obtener_feriados(self, anio: int) -> list[Feriado]:
         """Feriados del año, ordenados por fecha; si la API falla o miente,
         ServicioExternoError."""
         url = self.URL_FERIADOS.format(anio=self._validar_anio(anio))
@@ -64,7 +62,7 @@ class FeriadosCliente:
         return anio
 
     @classmethod
-    def _convertir_a_feriados(cls, datos: object, anio: int) -> List[Feriado]:
+    def _convertir_a_feriados(cls, datos: object, anio: int) -> list[Feriado]:
         """JSON ya leído -> feriados del año, o ServicioExternoError."""
         # --- 1. ESTRUCTURA ---
         if not isinstance(datos, dict) or datos.get("status") != "success":

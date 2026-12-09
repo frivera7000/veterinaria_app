@@ -10,7 +10,6 @@ Cómo ejecutarlos (desde la carpeta del proyecto):
 
 import unittest
 from datetime import date, datetime
-from typing import Dict, List
 from unittest import mock
 
 from clientes import FeriadosCliente
@@ -23,7 +22,7 @@ FALLA_INTERNET = ServicioExternoError(
 )
 
 # Unos pocos feriados reales de cada año (ya ordenados, como el cliente)
-FERIADOS: Dict[int, List[Feriado]] = {
+FERIADOS: dict[int, list[Feriado]] = {
     2026: [
         Feriado(date(2026, 1, 1), "Año Nuevo", True),
         Feriado(date(2026, 5, 21), "Día de las Glorias Navales", False),
@@ -37,7 +36,7 @@ FERIADOS: Dict[int, List[Feriado]] = {
 }
 
 
-def responder_por_anio(anio: int) -> List[Feriado]:
+def responder_por_anio(anio: int) -> list[Feriado]:
     """Lo que haría la API: los feriados del año, o un error si no lo conoce."""
     if anio not in FERIADOS:
         raise ServicioExternoError(f"Aún no tiene los feriados del año {anio}.")
@@ -62,7 +61,7 @@ class BaseFeriadoService(unittest.TestCase):
         self.hoy = date(2026, 12, 6)
         self.servicio = FeriadoService(self.cliente, hoy=lambda: self.hoy)
 
-    def anios_pedidos(self) -> List[int]:
+    def anios_pedidos(self) -> list[int]:
         llamadas = self.cliente.obtener_feriados.call_args_list
         return [llamada.args[0] for llamada in llamadas]
 

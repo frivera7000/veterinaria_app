@@ -7,13 +7,14 @@ No imprime: avisa con ServicioExternoError.
 
 import json
 import time
+from collections.abc import Callable, Mapping
 from decimal import Decimal
-from typing import Any, Callable, Mapping, Optional
+from typing import Any
 
 import requests
 
 from exceptions import ServicioExternoError
-from models.validaciones import validar_entero_positivo
+from utils.validaciones import validar_entero_positivo
 
 
 class ClienteHTTP:
@@ -34,7 +35,7 @@ class ClienteHTTP:
         timeout_segundos: int = 5,
         max_intentos: int = 3,
         pausa_segundos: int = 1,
-        sesion: Optional[requests.Session] = None,
+        sesion: requests.Session | None = None,
         esperar: Callable[[float], None] = time.sleep,
         reloj: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -54,7 +55,7 @@ class ClienteHTTP:
         self.__reloj = reloj
 
     def obtener_json(
-        self, url: str, parametros: Optional[Mapping[str, str]] = None
+        self, url: str, parametros: Mapping[str, str] | None = None
     ) -> Any:
         """GET a 'url' y devuelve el JSON como dict/list.
 
@@ -67,7 +68,7 @@ class ClienteHTTP:
             raise ValueError("ClienteHTTP solo acepta direcciones https://")
 
         mensaje = ""
-        causa: Optional[Exception] = None
+        causa: Exception | None = None
         for intento in range(1, self.__max_intentos + 1):
             if intento > 1:
                 # Pausa creciente: 1 s, 2 s, 4 s...

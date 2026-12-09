@@ -35,6 +35,7 @@ from services import (
     DolarService,
     FeriadoService,
 )
+from utils.mensajes import ERROR_INESPERADO, SALIDA
 
 
 def armar_servicio(
@@ -93,13 +94,6 @@ def armar_servicio_feriados() -> FeriadoService:
     return FeriadoService(cliente=FeriadosCliente(cliente_http))
 
 
-MENSAJE_SALIDA = "\n\nSaliendo de VetCare... Lo ya guardado se mantiene."
-MENSAJE_ERROR_INESPERADO = (
-    "\n[!] Ocurrió un error inesperado y VetCare se cerró.\n"
-    "    Lo ya guardado se mantiene; lo que estaba a medias no se guardó."
-)
-
-
 def main() -> None:
     """Arranca VetCare; si algo falla, avisa sin mostrar el traceback."""
     try:
@@ -127,10 +121,10 @@ def main() -> None:
         print(f"[!] No se pudo iniciar VetCare: {error}")
     except (KeyboardInterrupt, EOFError):
         # Ctrl+C o fin de la entrada
-        print(MENSAJE_SALIDA)
+        print(SALIDA)
     except Exception:  # última barrera: solo en el punto de entrada
         # Un bug: sin traceback (rutas y líneas son información interna, CWE-209)
-        print(MENSAJE_ERROR_INESPERADO)
+        print(ERROR_INESPERADO)
 
 
 if __name__ == "__main__":

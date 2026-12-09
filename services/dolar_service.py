@@ -14,9 +14,9 @@ Reglas:
    elegante). Si tampoco hay uno guardado, ServicioExternoError.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
-from typing import Callable, Optional
 
 from clientes import MindicadorCliente
 from dao import DivisaDAO
@@ -36,7 +36,7 @@ class DolarObtenido:
     # True = internet falló y es el último valor guardado
     es_respaldo: bool = False
     # Por qué falló internet (solo cuando es_respaldo es True)
-    motivo: Optional[str] = None
+    motivo: str | None = None
 
 
 class DolarService:
@@ -74,7 +74,7 @@ class DolarService:
         sea de hoy (auditoría: comprueba que la API responde de verdad)."""
         return self._pedir_a_internet(self._leer_guardado())
 
-    def _pedir_a_internet(self, guardado: Optional[Divisa]) -> DolarObtenido:
+    def _pedir_a_internet(self, guardado: Divisa | None) -> DolarObtenido:
         """Reglas 2 y 3: pide a internet y guarda; si falla, el respaldo."""
         # 2. Pedirlo a internet (ClienteHTTP ya reintenta con timeout)
         try:
@@ -94,7 +94,7 @@ class DolarService:
             return DolarObtenido(guardado)
         return DolarObtenido(nuevo)
 
-    def _leer_guardado(self) -> Optional[Divisa]:
+    def _leer_guardado(self) -> Divisa | None:
         """El dólar guardado, o None si todavía no hay ninguno. Aquí SÍ se
         usa None (como los buscar_* de ClinicaService): "no hay" es un caso
         normal la primera vez, no un error."""

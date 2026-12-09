@@ -3,8 +3,6 @@ Pantalla de PROPIETARIOS. Como todas: pide datos, llama al servicio y
 muestra el resultado o el error (las reglas están en servicio y modelo).
 """
 
-from typing import Optional
-
 from exceptions import VetCareError
 from models import Propietario
 from services import ClimaService, ClinicaService
@@ -22,6 +20,17 @@ from utils import (
     pedir_opcion,
     pedir_texto,
 )
+from utils.mensajes import (
+    CONFIRMAR_ELIMINAR,
+    DATOS_GUARDADOS,
+    INDICACION_EDITAR,
+    NO_SE_ELIMINO,
+    PEDIR_RUT,
+    PEDIR_TELEFONO,
+    PROPIETARIO_NO_EXISTE_RUT,
+    SELECCIONE_OPCION,
+    VOLVER_MENU_PRINCIPAL,
+)
 
 SECCION = "PROPIETARIOS"
 
@@ -34,7 +43,7 @@ def mostrar_menu_propietarios() -> None:
     print("3. Ver ficha de un propietario (por RUT)")
     print("4. Editar datos (RUT, nombre, teléfono, comuna, email)")
     print("5. Eliminar propietario (solo sin mascotas)")
-    print("0. Volver al menú principal")
+    print(VOLVER_MENU_PRINCIPAL)
     mostrar_separador()
 
 
@@ -62,7 +71,7 @@ def subflujo_listar(servicio: ClinicaService) -> None:
     pausar()
 
 
-def pedir_comuna(servicio: ClinicaService, comuna_actual: Optional[str] = None) -> str:
+def pedir_comuna(servicio: ClinicaService, comuna_actual: str | None = None) -> str:
     """Pide la comuna hasta que sea una de Chile (con sugerencias si se
     escribió mal) y la devuelve con su nombre oficial. Al editar, Enter =
     mantener."""
@@ -88,7 +97,7 @@ def pedir_comuna(servicio: ClinicaService, comuna_actual: Optional[str] = None) 
             return parecidas[opcion - 1]
 
 
-def pedir_email(email_actual: Optional[str] = None) -> Optional[str]:
+def pedir_email(email_actual: str | None = None) -> str | None:
     """Email opcional. Al registrar: Enter = sin email. Al editar: Enter =
     mantener y '-' = quitarlo. Devuelve None si queda sin email (el formato
     lo revisa el modelo)."""
@@ -105,10 +114,10 @@ def pedir_email(email_actual: Optional[str] = None) -> Optional[str]:
 def subflujo_registrar(servicio: ClinicaService) -> None:
     """Opción 2: pide los datos y registra (el ID lo pone el sistema)."""
     mostrar_titulo(SECCION, "Registrar propietario")
-    rut = pedir_texto("\nRUT (ej: 12.345.678-5): ")
+    rut = pedir_texto("\n" + PEDIR_RUT)
     nombre = pedir_texto("Nombre: ")
     apellido = pedir_texto("Apellido: ")
-    telefono = pedir_texto("Teléfono (9 dígitos, ej: 912345678): ")
+    telefono = pedir_texto(PEDIR_TELEFONO)
     comuna = pedir_comuna(servicio)
     email = pedir_email()
 
@@ -135,7 +144,7 @@ def subflujo_ver_ficha(servicio: ClinicaService, servicio_clima: ClimaService) -
     propietario = servicio.buscar_propietario_por_rut(rut)
 
     if propietario is None:
-        print(f"\n[!] No existe un propietario con el RUT '{rut}'.")
+        print("\n" + PROPIETARIO_NO_EXISTE_RUT.format(rut=rut))
         pausar()
         return
 
@@ -165,12 +174,12 @@ def subflujo_ver_ficha(servicio: ClinicaService, servicio_clima: ClimaService) -
     pausar()
 
 
-def elegir_propietario(servicio: ClinicaService) -> Optional[Propietario]:
+def elegir_propietario(servicio: ClinicaService) -> Propietario | None:
     """Pide el RUT y devuelve el propietario, o None (ya avisó)."""
     rut = pedir_texto("\nRUT del propietario: ")
     propietario = servicio.buscar_propietario_por_rut(rut)
     if propietario is None:
-        print(f"\n[!] No existe un propietario con el RUT '{rut}'.")
+        print("\n" + PROPIETARIO_NO_EXISTE_RUT.format(rut=rut))
     return propietario
 
 
@@ -184,7 +193,7 @@ def subflujo_editar(servicio: ClinicaService) -> None:
     id_propietario = propietario.id_propietario
     assert id_propietario is not None  # (para Pylance: ya está registrado)
 
-    print("\nEscriba el dato nuevo o presione Enter para mantenerlo.")
+    print("\n" + INDICACION_EDITAR)
     rut = pedir_texto("RUT", propietario.rut)
     nombre = pedir_texto("Nombre", propietario.nombre)
     apellido = pedir_texto("Apellido", propietario.apellido)
@@ -201,7 +210,7 @@ def subflujo_editar(servicio: ClinicaService) -> None:
         mostrar_error_negocio(error)
     else:
         print(
-            f"\n[OK] Datos guardados: {actualizado.nombre_completo}, "
+            f"\n{DATOS_GUARDADOS} {actualizado.nombre_completo}, "
             f"RUT {actualizado.rut}, teléfono {actualizado.telefono}, "
             f"comuna {actualizado.comuna}, "
             f"email {actualizado.email or '(sin email)'}."
@@ -221,8 +230,8 @@ def subflujo_eliminar(servicio: ClinicaService) -> None:
 
     print(f"\nPropietario: {propietario.nombre_completo} (RUT {propietario.rut})")
     print("Solo se puede eliminar si no tiene mascotas registradas.")
-    if not pedir_confirmacion("¿Eliminarlo? No se puede deshacer"):
-        print("\nNo se eliminó nada.")
+    if not pedir_confirmacion(CONFIRMAR_ELIMINAR):
+        print("\n" + NO_SE_ELIMINO)
         pausar()
         return
 
@@ -244,7 +253,7 @@ def ejecutar_submenu_propietarios(
     """Bucle del menú de propietarios hasta elegir 0."""
     while True:
         mostrar_menu_propietarios()
-        opcion = pedir_opcion("Seleccione una opción: ", 0, 5)
+        opcion = pedir_opcion(SELECCIONE_OPCION, 0, 5)
 
         if opcion == 1:
             subflujo_listar(servicio)

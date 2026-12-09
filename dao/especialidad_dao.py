@@ -6,11 +6,11 @@ exóticos de los veterinarios ya asignados.
 """
 
 import sqlite3
-from typing import List
 
-from dao.base_dao import BaseDAO
+from dao.base_dao import ERRORES_BD, BaseDAO
 from exceptions import ElementoNoEncontradoError, PersistenciaError
 from models import Especialidad
+from utils.mensajes import NO_EXISTE_CON_ID
 
 
 class EspecialidadDAO(BaseDAO):
@@ -33,10 +33,15 @@ class EspecialidadDAO(BaseDAO):
                 CONSTRAINT chk_exoticos CHECK (atiende_exoticos IN (0, 1))
             ) STRICT;
         """
-        with self._abrir_sesion("preparar la tabla de especialidades") as conn:
-            conn.execute(ddl)
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                conn.execute(ddl)
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error, "preparar la tabla de especialidades"
+            ) from error
 
-    def cargar_catalogo(self, especialidades: List[Especialidad]) -> None:
+    def cargar_catalogo(self, especialidades: list[Especialidad]) -> None:
         """Inserta solo las que FALTAN (como EspecieDAO.cargar_catalogo)."""
         for especialidad in especialidades:
             if especialidad.id_especialidad is None:
@@ -51,19 +56,24 @@ class EspecialidadDAO(BaseDAO):
             VALUES (?, ?, ?, ?)
             ON CONFLICT (id_especialidad) DO NOTHING;
         """
-        with self._abrir_sesion("cargar el catálogo de especialidades") as conn:
-            for especialidad in especialidades:
-                conn.execute(
-                    sql,
-                    (
-                        especialidad.id_especialidad,
-                        especialidad.nombre_especialidad,
-                        int(especialidad.es_quirurgica),
-                        int(especialidad.atiende_exoticos),
-                    ),
-                )
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                for especialidad in especialidades:
+                    conn.execute(
+                        sql,
+                        (
+                            especialidad.id_especialidad,
+                            especialidad.nombre_especialidad,
+                            int(especialidad.es_quirurgica),
+                            int(especialidad.atiende_exoticos),
+                        ),
+                    )
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error, "cargar el catálogo de especialidades"
+            ) from error
 
-    def listar_todas(self) -> List[Especialidad]:
+    def listar_todas(self) -> list[Especialidad]:
         """Todas, ordenadas por ID."""
         sql = """
             SELECT id_especialidad, nombre_especialidad, es_quirurgica,
@@ -71,8 +81,11 @@ class EspecialidadDAO(BaseDAO):
             FROM ESPECIALIDAD
             ORDER BY id_especialidad;
         """
-        with self._abrir_sesion("leer las especialidades") as conn:
-            filas = conn.execute(sql).fetchall()
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                filas = conn.execute(sql).fetchall()
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "leer las especialidades") from error
         return [self._fila_a_especialidad(fila) for fila in filas]
 
     def obtener_por_id_estricto(self, id_especialidad: int) -> Especialidad:
@@ -85,11 +98,14 @@ class EspecialidadDAO(BaseDAO):
                 FROM ESPECIALIDAD
                 WHERE id_especialidad = ?;
             """
-            with self._abrir_sesion("leer la especialidad") as conn:
-                fila = conn.execute(sql, (id_especialidad,)).fetchone()
+            try:
+                with self._conexion_db.obtener_conexion() as conn:
+                    fila = conn.execute(sql, (id_especialidad,)).fetchone()
+            except ERRORES_BD as error:
+                raise self._traducir_error(error, "leer la especialidad") from error
         if fila is None:
             raise ElementoNoEncontradoError(
-                f"La especialidad con ID {id_especialidad} no existe."
+                NO_EXISTE_CON_ID.format(elemento="La especialidad", id=id_especialidad)
             )
         return self._fila_a_especialidad(fila)
 

@@ -1,4 +1,3 @@
-from models.entidad import Entidad
 from models.persona import Persona
 from models.propietario import Propietario
 from models.veterinario import Veterinario
@@ -15,7 +14,6 @@ from models.clima import Clima
 from models.feriado import Feriado
 
 __all__ = [
-    "Entidad",
     "Persona",
     "Propietario",
     "Veterinario",

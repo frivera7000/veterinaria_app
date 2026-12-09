@@ -7,9 +7,8 @@ cruzan objetos (duplicados, exóticos...) van en el servicio.
 import re
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Optional
 
-from models.comunas import buscar_nombre_oficial
+from utils.comunas import buscar_nombre_oficial
 
 # Símbolos permitidos en nombres de persona, además de letras
 # (María Paz, Pérez-Cotapos, O'Higgins)
@@ -60,7 +59,7 @@ def _con_puntos(numero: int) -> str:
 # NÚMEROS
 # ----------------------------------------------------------------------
 def validar_entero_positivo(
-    valor: object, campo: str, maximo: Optional[int] = None
+    valor: object, campo: str, maximo: int | None = None
 ) -> int:
     """Entero mayor a 0 (y hasta 'maximo', si se indica)."""
     # Sin bool: en Python True es un int (vale 1)
@@ -72,7 +71,7 @@ def validar_entero_positivo(
     return valor
 
 
-def _revisar_maximo(valor: int, campo: str, maximo: Optional[int]) -> None:
+def _revisar_maximo(valor: int, campo: str, maximo: int | None) -> None:
     """Lanza ValueError si el valor pasa el tope (sin tope, no revisa)."""
     if maximo is not None and valor > maximo:
         raise ValueError(
@@ -80,7 +79,7 @@ def _revisar_maximo(valor: int, campo: str, maximo: Optional[int]) -> None:
         )
 
 
-def validar_id_nuevo(id_actual: Optional[int], valor: object, campo: str) -> int:
+def validar_id_nuevo(id_actual: int | None, valor: object, campo: str) -> int:
     """Para asignar_id: un ID se asigna una sola vez (id_actual None = sin ID)."""
     if id_actual is not None:
         raise ValueError(
@@ -90,7 +89,7 @@ def validar_id_nuevo(id_actual: Optional[int], valor: object, campo: str) -> int
 
 
 def validar_entero_no_negativo(
-    valor: object, campo: str, maximo: Optional[int] = None
+    valor: object, campo: str, maximo: int | None = None
 ) -> int:
     """Entero mayor o igual a 0 (y hasta 'maximo')."""
     if not isinstance(valor, int) or isinstance(valor, bool):
@@ -102,7 +101,7 @@ def validar_entero_no_negativo(
 
 
 def validar_decimal_positivo(
-    valor: object, campo: str, maximo: Optional[int] = None
+    valor: object, campo: str, maximo: int | None = None
 ) -> Decimal:
     """Decimal (o int) mayor a 0, ej: el dólar."""
     numero = _validar_decimal(valor, campo)

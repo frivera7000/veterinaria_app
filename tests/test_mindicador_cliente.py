@@ -9,19 +9,19 @@ import copy
 import unittest
 from datetime import date
 from decimal import Decimal
-from typing import Any, Dict
+from typing import Any
 from unittest import mock
 
 import requests
 
 from clientes import ClienteHTTP, MindicadorCliente
 from exceptions import ServicioExternoError
-from models.validaciones import VALOR_DIVISA_MAXIMO
+from utils.validaciones import VALOR_DIVISA_MAXIMO
 from tests.test_cliente_http import respuesta as respuesta_http
 
 # Misma forma que la respuesta real de https://mindicador.cl/api/dolar
 # (01-12-2026), ya convertida por ClienteHTTP (decimales como Decimal)
-RESPUESTA_REAL: Dict[str, Any] = {
+RESPUESTA_REAL: dict[str, Any] = {
     "version": "1.7.0",
     "autor": "mindicador.cl",
     "codigo": "dolar",
@@ -47,7 +47,7 @@ def crear_cliente(respuesta: object) -> "tuple[MindicadorCliente, mock.Mock]":
     return MindicadorCliente(http), http
 
 
-def respuesta_con(**cambios: object) -> Dict[str, Any]:
+def respuesta_con(**cambios: object) -> dict[str, Any]:
     """Copia de la respuesta real con algunas llaves cambiadas. Un cambio
     con valor QUITAR borra la llave."""
     datos = copy.deepcopy(RESPUESTA_REAL)
@@ -59,7 +59,7 @@ def respuesta_con(**cambios: object) -> Dict[str, Any]:
     return datos
 
 
-def ultima_con(**cambios: object) -> Dict[str, Any]:
+def ultima_con(**cambios: object) -> dict[str, Any]:
     """Igual que respuesta_con, pero cambia el primer dato de la serie."""
     datos = copy.deepcopy(RESPUESTA_REAL)
     for llave, valor in cambios.items():

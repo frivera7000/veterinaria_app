@@ -8,9 +8,9 @@ porque las tablas intermedias apuntan a ellos con sus FK.
 import sqlite3
 import tempfile
 import unittest
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator, List
 
 from dao import EspecialidadDAO, EspecieDAO, VeterinarioDAO
 from database import ConexionDB
@@ -33,7 +33,7 @@ class ConexionQueCuenta(ConexionDB):
 
     def __init__(self, ruta_db: Path) -> None:
         super().__init__(ruta_db)
-        self.selects: List[str] = []
+        self.selects: list[str] = []
 
     @contextmanager
     def obtener_conexion(self) -> Iterator[sqlite3.Connection]:

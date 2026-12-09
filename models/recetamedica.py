@@ -1,9 +1,7 @@
 """RecetaMedica: una línea de la receta (medicamento, cantidad, indicación)."""
 
-from typing import Optional
 from models.medicamento import Medicamento
-from models.entidad import Entidad
-from models.validaciones import (
+from utils.validaciones import (
     CANTIDAD_RECETA_MAXIMA,
     validar_entero_positivo,
     validar_id_nuevo,
@@ -11,7 +9,7 @@ from models.validaciones import (
 )
 
 
-class RecetaMedica(Entidad):
+class RecetaMedica:
     """Una línea de la receta; al cobrar congela el precio."""
 
     def __init__(
@@ -19,8 +17,8 @@ class RecetaMedica(Entidad):
         cantidad: int,
         instrucciones: str,
         medicamento: Medicamento,
-        precio_cobrado: Optional[int] = None,
-        id_receta_medica: Optional[int] = None,
+        precio_cobrado: int | None = None,
+        id_receta_medica: int | None = None,
     ) -> None:
         """Crea la línea. precio_cobrado lo pasa SOLO el DAO (receta ya
         cobrada leída de la BD): se copia sin descontar stock."""
@@ -28,22 +26,18 @@ class RecetaMedica(Entidad):
         self.instrucciones = instrucciones
         self.medicamento = medicamento
         # None = aún no se cobra. Sin setter: solo lo llena _despachar()
-        self.__precio_cobrado: Optional[int] = None
+        self.__precio_cobrado: int | None = None
         if precio_cobrado is not None:
             self.__precio_cobrado = validar_entero_positivo(
                 precio_cobrado, "precio cobrado"
             )
-        self.__id_receta_medica: Optional[int] = None
+        self.__id_receta_medica: int | None = None
         if id_receta_medica is not None:
             self.asignar_id(id_receta_medica)
 
     @property
-    def id_receta_medica(self) -> Optional[int]:
+    def id_receta_medica(self) -> int | None:
         """ID de la BD (None si aún no se guarda)."""
-        return self.__id_receta_medica
-
-    def _id_entidad(self) -> Optional[int]:
-        """ID para la igualdad (models/entidad.py)."""
         return self.__id_receta_medica
 
     def asignar_id(self, valor: int) -> None:
@@ -87,7 +81,7 @@ class RecetaMedica(Entidad):
         self.__medicamento = valor
 
     @property
-    def precio_cobrado(self) -> Optional[int]:
+    def precio_cobrado(self) -> int | None:
         """Precio congelado al cobrar (None = aún no se cobra)."""
         return self.__precio_cobrado
 

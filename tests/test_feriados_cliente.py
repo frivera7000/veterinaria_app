@@ -9,7 +9,7 @@ import copy
 import json
 import unittest
 from datetime import date
-from typing import Any, Dict, List
+from typing import Any
 from unittest import mock
 
 import requests
@@ -20,7 +20,7 @@ from tests.test_cliente_http import respuesta as respuesta_http
 
 # Misma forma que https://api.boostr.cl/holidays/2026.json (06-12-2026),
 # recortada a 4 feriados y A PROPÓSITO desordenada
-RESPUESTA_REAL: Dict[str, Any] = {
+RESPUESTA_REAL: dict[str, Any] = {
     "status": "success",
     "data": [
         {
@@ -68,7 +68,7 @@ def crear_cliente(respuesta: object) -> "tuple[FeriadosCliente, mock.Mock]":
     return FeriadosCliente(http), http
 
 
-def feriado_con(**cambios: object) -> Dict[str, Any]:
+def feriado_con(**cambios: object) -> dict[str, Any]:
     """Copia de la respuesta real con el PRIMER feriado cambiado. Un cambio
     con valor QUITAR borra la llave."""
     datos = copy.deepcopy(RESPUESTA_REAL)
@@ -80,12 +80,12 @@ def feriado_con(**cambios: object) -> Dict[str, Any]:
     return datos
 
 
-def con_data(data: object) -> Dict[str, Any]:
+def con_data(data: object) -> dict[str, Any]:
     """Respuesta "success" con la lista 'data' que se quiera probar."""
     return {"status": "success", "data": data}
 
 
-def solo_anio_nuevo(anio: int) -> Dict[str, Any]:
+def solo_anio_nuevo(anio: int) -> dict[str, Any]:
     """Respuesta con un único feriado: el 1 de enero de 'anio'."""
     return con_data(
         [{"date": f"{anio}-01-01", "title": "Año Nuevo", "inalienable": True}]
@@ -197,7 +197,7 @@ class TestEstructuraMala(unittest.TestCase):
     def test_elemento_que_no_es_diccionario(self) -> None:
         for elemento in (None, "Navidad", ["2026-12-25", "Navidad"], 25):
             with self.subTest(elemento=elemento):
-                datos: List[Any] = copy.deepcopy(RESPUESTA_REAL["data"])
+                datos: list[Any] = copy.deepcopy(RESPUESTA_REAL["data"])
                 datos.append(elemento)
                 self.assertDatosMalos(con_data(datos))
 

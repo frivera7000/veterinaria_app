@@ -4,11 +4,11 @@ mascotas y veterinarios apuntan a ellos. Sin eliminar.
 """
 
 import sqlite3
-from typing import List
 
-from dao.base_dao import BaseDAO
+from dao.base_dao import ERRORES_BD, BaseDAO
 from exceptions import ElementoNoEncontradoError, PersistenciaError
 from models import Especie
+from utils.mensajes import NO_EXISTE_CON_ID
 
 
 class EspecieDAO(BaseDAO):
@@ -32,13 +32,18 @@ class EspecieDAO(BaseDAO):
                 CONSTRAINT chk_edad CHECK (edad_geriatrica > 0)
             ) STRICT;
         """
-        with self._abrir_sesion("preparar la tabla de especies") as conn:
-            conn.execute(ddl)
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                conn.execute(ddl)
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error, "preparar la tabla de especies"
+            ) from error
 
     # ------------------------------------------------------------------
     # C: cargar el catálogo
     # ------------------------------------------------------------------
-    def cargar_catalogo(self, especies: List[Especie]) -> None:
+    def cargar_catalogo(self, especies: list[Especie]) -> None:
         """Inserta solo las especies que FALTAN (no pisa cambios: si la edad
         de PERRO se cambió a 8, sigue en 8).
 
@@ -58,30 +63,38 @@ class EspecieDAO(BaseDAO):
             ON CONFLICT (id_especie) DO NOTHING;
         """
         # Una sesión = una transacción: entran todas o ninguna
-        with self._abrir_sesion("cargar el catálogo de especies") as conn:
-            for especie in especies:
-                conn.execute(
-                    sql,
-                    (
-                        especie.id_especie,
-                        especie.nombre_especie,
-                        int(especie.es_exotica),  # True -> 1, False -> 0
-                        especie.edad_geriatrica,
-                    ),
-                )
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                for especie in especies:
+                    conn.execute(
+                        sql,
+                        (
+                            especie.id_especie,
+                            especie.nombre_especie,
+                            int(especie.es_exotica),  # True -> 1, False -> 0
+                            especie.edad_geriatrica,
+                        ),
+                    )
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error, "cargar el catálogo de especies"
+            ) from error
 
     # ------------------------------------------------------------------
     # R
     # ------------------------------------------------------------------
-    def listar_todas(self) -> List[Especie]:
+    def listar_todas(self) -> list[Especie]:
         """Todas, ordenadas por ID."""
         sql = """
             SELECT id_especie, nombre_especie, es_exotica, edad_geriatrica
             FROM ESPECIE
             ORDER BY id_especie;
         """
-        with self._abrir_sesion("leer las especies") as conn:
-            filas = conn.execute(sql).fetchall()
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                filas = conn.execute(sql).fetchall()
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "leer las especies") from error
         return [self._fila_a_especie(fila) for fila in filas]
 
     def obtener_por_id_estricto(self, id_especie: int) -> Especie:
@@ -93,11 +106,14 @@ class EspecieDAO(BaseDAO):
                 FROM ESPECIE
                 WHERE id_especie = ?;
             """
-            with self._abrir_sesion("leer la especie") as conn:
-                fila = conn.execute(sql, (id_especie,)).fetchone()
+            try:
+                with self._conexion_db.obtener_conexion() as conn:
+                    fila = conn.execute(sql, (id_especie,)).fetchone()
+            except ERRORES_BD as error:
+                raise self._traducir_error(error, "leer la especie") from error
         if fila is None:
             raise ElementoNoEncontradoError(
-                f"La especie con ID {id_especie} no existe."
+                NO_EXISTE_CON_ID.format(elemento="La especie", id=id_especie)
             )
         return self._fila_a_especie(fila)
 
@@ -112,19 +128,22 @@ class EspecieDAO(BaseDAO):
             SET nombre_especie = ?, es_exotica = ?, edad_geriatrica = ?
             WHERE id_especie = ?;
         """
-        with self._abrir_sesion("actualizar la especie") as conn:
-            cursor = conn.execute(
-                sql,
-                (
-                    especie.nombre_especie,
-                    int(especie.es_exotica),
-                    especie.edad_geriatrica,
-                    especie.id_especie,
-                ),
-            )
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(
+                    sql,
+                    (
+                        especie.nombre_especie,
+                        int(especie.es_exotica),
+                        especie.edad_geriatrica,
+                        especie.id_especie,
+                    ),
+                )
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "actualizar la especie") from error
         if cursor.rowcount == 0:
             raise ElementoNoEncontradoError(
-                f"La especie con ID {especie.id_especie} no existe."
+                NO_EXISTE_CON_ID.format(elemento="La especie", id=especie.id_especie)
             )
 
     # ------------------------------------------------------------------

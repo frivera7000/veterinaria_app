@@ -13,13 +13,13 @@ Reglas:
    pasa al año siguiente.
 """
 
+from collections.abc import Callable
 from datetime import date
-from typing import Callable, Dict, List, Optional, Tuple
 
 from clientes import FeriadosCliente
 from exceptions import DatosInvalidosError, ServicioExternoError
 from models import Feriado
-from models.validaciones import validar_fecha
+from utils.validaciones import validar_fecha
 
 
 class FeriadoService:
@@ -35,9 +35,9 @@ class FeriadoService:
         self.__cliente = cliente
         self.__hoy = hoy
         # Memoria: año -> feriados de ese año (tupla: nadie la modifica)
-        self.__por_anio: Dict[int, Tuple[Feriado, ...]] = {}
+        self.__por_anio: dict[int, tuple[Feriado, ...]] = {}
 
-    def feriados_del_anio(self, anio: int) -> List[Feriado]:
+    def feriados_del_anio(self, anio: int) -> list[Feriado]:
         """Feriados del año ordenados por fecha (de memoria o de internet).
         Si no se pueden obtener, ServicioExternoError."""
         self._revisar_anio(anio)
@@ -75,7 +75,7 @@ class FeriadoService:
                 f"No hay información de feriados para el año {anio}."
             )
 
-    def buscar_feriado(self, fecha: date) -> Optional[Feriado]:
+    def buscar_feriado(self, fecha: date) -> Feriado | None:
         """El feriado de esa fecha, o None si es un día normal. Si no se puede
         saber (sin internet), ServicioExternoError: NO es lo mismo que None."""
         try:

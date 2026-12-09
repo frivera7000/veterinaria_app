@@ -1,10 +1,8 @@
 """Medicamento: producto de la farmacia."""
 
 from decimal import Decimal
-from typing import Optional
 from models.divisa import Divisa
-from models.entidad import Entidad
-from models.validaciones import (
+from utils.validaciones import (
     PRECIO_MAXIMO,
     STOCK_MAXIMO,
     validar_entero_no_negativo,
@@ -14,7 +12,7 @@ from models.validaciones import (
 )
 
 
-class Medicamento(Entidad):
+class Medicamento:
     """Producto con nombre comercial, precio y stock."""
 
     def __init__(
@@ -22,23 +20,19 @@ class Medicamento(Entidad):
         nombre_comercial: str,
         precio: int,
         stock: int,
-        id_medicamento: Optional[int] = None,
+        id_medicamento: int | None = None,
     ) -> None:
         """Crea el medicamento (el ID llega solo al leerlo de la BD)."""
         self.nombre_comercial = nombre_comercial
         self.precio = precio
         self.stock = stock
-        self.__id_medicamento: Optional[int] = None
+        self.__id_medicamento: int | None = None
         if id_medicamento is not None:
             self.asignar_id(id_medicamento)
 
     @property
-    def id_medicamento(self) -> Optional[int]:
+    def id_medicamento(self) -> int | None:
         """ID de la BD (None si aún no se guarda)."""
-        return self.__id_medicamento
-
-    def _id_entidad(self) -> Optional[int]:
-        """ID para la igualdad (models/entidad.py)."""
         return self.__id_medicamento
 
     def asignar_id(self, valor: int) -> None:

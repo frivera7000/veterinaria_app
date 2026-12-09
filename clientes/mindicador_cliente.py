@@ -15,6 +15,7 @@ from datetime import date, datetime
 from clientes.cliente_http import ClienteHTTP
 from exceptions import ServicioExternoError
 from models import Divisa
+from utils.mensajes import DATOS_MALOS_DE_SERVICIO
 
 
 class MindicadorCliente:
@@ -23,9 +24,7 @@ class MindicadorCliente:
     # Dirección FIJA (sin datos del usuario): nada que sanitizar en la ruta
     URL_DOLAR = "https://mindicador.cl/api/dolar"
     _CODIGO_DOLAR = "dolar"
-    _MENSAJE_DATOS_MALOS = (
-        "El servicio del dólar respondió con datos incompletos o no válidos."
-    )
+    _MENSAJE_DATOS_MALOS = DATOS_MALOS_DE_SERVICIO.format(servicio="del dólar")
 
     def __init__(self, cliente_http: ClienteHTTP) -> None:
         """Recibe el ClienteHTTP (inyectado: los tests pasan uno simulado)."""

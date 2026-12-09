@@ -1,8 +1,6 @@
 """Especie: tipo de animal del catálogo (perro, conejo...)."""
 
-from typing import Optional
-from models.entidad import Entidad
-from models.validaciones import (
+from utils.validaciones import (
     EDAD_GERIATRICA_MAXIMA,
     validar_booleano,
     validar_entero_positivo,
@@ -11,7 +9,7 @@ from models.validaciones import (
 )
 
 
-class Especie(Entidad):
+class Especie:
     """Tipo de animal: si es exótico y desde qué edad es geriátrico."""
 
     def __init__(
@@ -19,23 +17,19 @@ class Especie(Entidad):
         nombre_especie: str,
         es_exotica: bool,
         edad_geriatrica: int,
-        id_especie: Optional[int] = None,
+        id_especie: int | None = None,
     ) -> None:
         """Crea la especie (el ID lo pasan el catálogo o el DAO)."""
         self.nombre_especie = nombre_especie
         self.es_exotica = es_exotica
         self.edad_geriatrica = edad_geriatrica
-        self.__id_especie: Optional[int] = None
+        self.__id_especie: int | None = None
         if id_especie is not None:
             self.asignar_id(id_especie)
 
     @property
-    def id_especie(self) -> Optional[int]:
+    def id_especie(self) -> int | None:
         """ID del catálogo."""
-        return self.__id_especie
-
-    def _id_entidad(self) -> Optional[int]:
-        """ID para la igualdad (models/entidad.py)."""
         return self.__id_especie
 
     def asignar_id(self, valor: int) -> None:

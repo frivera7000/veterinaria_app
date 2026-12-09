@@ -11,28 +11,15 @@ ClimaService. Si el clima no se puede obtener, se avisa y el programa sigue.
 """
 
 import textwrap
+from collections.abc import Sequence
 from decimal import Decimal
-from typing import Optional, Sequence
 
 from exceptions import VetCareError
 from models import Clima, Mascota, Propietario
 from services import AlertasClima, ClimaService
 from utils import formatear_decimal
 from utils.utilidades import ANCHO_PANTALLA, FORMATO_FECHA
-
-# Recomendaciones numeradas de cada alerta (las de calor, del enunciado)
-RECOMENDACIONES_CALOR = (
-    "Prohibir paseos en asfalto caliente y ejercicio intenso entre 11:00 y "
-    "19:00 hrs.",
-    "Disponer de agua fresca permanente y lugares ventilados con sombra.",
-    "Ante respiración ruidosa o jadeo excesivo, aplicar paños tibios y acudir "
-    "a urgencia.",
-)
-RECOMENDACIONES_FRIO = (
-    "Mantener abrigo y una cama seca, lejos del suelo frío.",
-    "Evitar paseos largos y bajo la lluvia.",
-    "Ante cojera, rigidez o tos persistente, acudir a control veterinario.",
-)
+from utils.mensajes import RECOMENDACIONES_CALOR, RECOMENDACIONES_FRIO
 
 
 def texto_temperatura(grados: Decimal) -> str:
@@ -40,7 +27,7 @@ def texto_temperatura(grados: Decimal) -> str:
     return f"{formatear_decimal(grados, 1)}°C"
 
 
-def consultar_clima_para_encabezado(servicio_clima: ClimaService) -> Optional[Clima]:
+def consultar_clima_para_encabezado(servicio_clima: ClimaService) -> Clima | None:
     """Pide el clima de la sucursal UNA vez para el encabezado (None si
     falla). Como el dólar: si no, cada vuelta al menú iría a internet."""
     print("Consultando el clima de la sucursal...")
@@ -50,7 +37,7 @@ def consultar_clima_para_encabezado(servicio_clima: ClimaService) -> Optional[Cl
         return None  # el encabezado dirá "no disponible"
 
 
-def mostrar_clima_encabezado(comuna_sucursal: str, clima: Optional[Clima]) -> None:
+def mostrar_clima_encabezado(comuna_sucursal: str, clima: Clima | None) -> None:
     """Líneas [SUCURSAL VETCARE] | [CLIMA EN VIVO] y, si corresponde, la
     alerta general (sin nombres: el menú no mira a ningún dueño)."""
     if clima is None:

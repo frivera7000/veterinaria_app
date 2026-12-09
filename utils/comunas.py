@@ -10,11 +10,10 @@ sur, con la Región Metropolitana al final (como en la fuente).
 
 import unicodedata
 from difflib import get_close_matches
-from typing import Dict, List, Optional, Tuple
 
 # Black pondría una comuna por línea (346 líneas): se le pide no tocar la tupla
 # fmt: off
-COMUNAS_DE_CHILE: Tuple[str, ...] = (
+COMUNAS_DE_CHILE: tuple[str, ...] = (
     # Región de Arica y Parinacota (4)
     "Arica", "Camarones", "Putre", "General Lagos",
     # Región de Tarapacá (7)
@@ -108,15 +107,15 @@ def clave_comuna(texto: str) -> str:
 
 
 # Se arma UNA vez al importar: buscar en un dict es inmediato
-_POR_CLAVE: Dict[str, str] = {clave_comuna(c): c for c in COMUNAS_DE_CHILE}
+_POR_CLAVE: dict[str, str] = {clave_comuna(c): c for c in COMUNAS_DE_CHILE}
 
 
-def buscar_nombre_oficial(texto: str) -> Optional[str]:
+def buscar_nombre_oficial(texto: str) -> str | None:
     """Nombre oficial de la comuna escrita ("nunoa" -> "Ñuñoa"), o None."""
     return _POR_CLAVE.get(clave_comuna(texto))
 
 
-def comunas_parecidas(texto: str, cantidad: int = 3) -> List[str]:
+def comunas_parecidas(texto: str, cantidad: int = 3) -> list[str]:
     """Hasta 'cantidad' comunas parecidas, la más parecida primero
     ("Concepsion" -> ["Concepción"]). Solo para sugerir."""
     buscada = clave_comuna(texto)

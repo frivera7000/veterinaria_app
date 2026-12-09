@@ -9,7 +9,7 @@ Las reglas de alerta del enunciado viven AQUÍ, no en la pantalla.
 from datetime import datetime
 from decimal import Decimal
 
-from models.validaciones import (
+from utils.validaciones import (
     HUMEDAD_MAXIMA,
     TEMPERATURA_MAXIMA,
     TEMPERATURA_MINIMA,

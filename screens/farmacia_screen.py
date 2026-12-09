@@ -4,8 +4,6 @@ y ver el detalle con el precio en dólares (calculado, no guardado).
 No hay "descontar stock": eso ocurre SOLO al completar una consulta.
 """
 
-from typing import List, Optional
-
 from exceptions import VetCareError
 from models import Medicamento
 from services import ClinicaService, DolarService
@@ -22,6 +20,13 @@ from utils import (
     pedir_opcion,
     pedir_texto,
 )
+from utils.mensajes import (
+    CONFIRMAR_ELIMINAR,
+    NO_SE_ELIMINO,
+    PEDIR_ID_MEDICAMENTO,
+    SELECCIONE_OPCION,
+    VOLVER_MENU_PRINCIPAL,
+)
 
 SECCION = "FARMACIA"
 
@@ -36,14 +41,14 @@ def mostrar_menu_farmacia() -> None:
     print("5. Eliminar medicamento (solo si no está en recetas)")
     print("6. Corregir nombre (solo si no está en recetas)")
     print("7. Ver detalle de un medicamento (con precio en USD)")
-    print("0. Volver al menú principal")
+    print(VOLVER_MENU_PRINCIPAL)
     mostrar_separador()
 
 
 # ----------------------------------------------------------------------
 # AYUDANTES DE ESTA PANTALLA (solo muestran datos)
 # ----------------------------------------------------------------------
-def mostrar_tabla_medicamentos(medicamentos: List[Medicamento]) -> None:
+def mostrar_tabla_medicamentos(medicamentos: list[Medicamento]) -> None:
     """Tabla del inventario (marca los SIN STOCK)."""
     print(f"\n{'ID':<4} | {'NOMBRE COMERCIAL':<28} | {'PRECIO':>10} | {'STOCK':>6}")
     print("-" * 58)
@@ -55,7 +60,7 @@ def mostrar_tabla_medicamentos(medicamentos: List[Medicamento]) -> None:
         )
 
 
-def elegir_medicamento(servicio: ClinicaService) -> Optional[Medicamento]:
+def elegir_medicamento(servicio: ClinicaService) -> Medicamento | None:
     """Muestra el inventario, pide un ID y devuelve el medicamento o None (ya
     avisó)."""
     medicamentos = servicio.listar_medicamentos()
@@ -63,7 +68,7 @@ def elegir_medicamento(servicio: ClinicaService) -> Optional[Medicamento]:
         print("\nNo hay medicamentos registrados.")
         return None
     mostrar_tabla_medicamentos(medicamentos)
-    id_medicamento = pedir_entero("\nID del medicamento: ")
+    id_medicamento = pedir_entero("\n" + PEDIR_ID_MEDICAMENTO)
     medicamento = servicio.buscar_medicamento_por_id(id_medicamento)
     if medicamento is None:
         print(f"\n[!] No existe un medicamento con ID {id_medicamento}.")
@@ -84,7 +89,7 @@ def subflujo_listar(servicio: ClinicaService) -> None:
     pausar()
 
 
-def pedir_nombre_medicamento(servicio: ClinicaService) -> Optional[str]:
+def pedir_nombre_medicamento(servicio: ClinicaService) -> str | None:
     """Pide el nombre y lo revisa al tiro (con avisos de parecidos y
     unidades); devuelve el nombre limpio, o None si se cancela."""
     while True:
@@ -227,8 +232,8 @@ def subflujo_eliminar(servicio: ClinicaService) -> None:
 
     print(f"\n{medicamento.nombre_comercial} (stock {medicamento.stock})")
     print("Solo se puede eliminar si no está en ninguna receta.")
-    if not pedir_confirmacion("¿Eliminarlo? No se puede deshacer"):
-        print("\nNo se eliminó nada.")
+    if not pedir_confirmacion(CONFIRMAR_ELIMINAR):
+        print("\n" + NO_SE_ELIMINO)
         pausar()
         return
 
@@ -290,7 +295,7 @@ def ejecutar_submenu_farmacia(
     """Bucle del menú de farmacia hasta elegir 0."""
     while True:
         mostrar_menu_farmacia()
-        opcion = pedir_opcion("Seleccione una opción: ", 0, 7)
+        opcion = pedir_opcion(SELECCIONE_OPCION, 0, 7)
 
         if opcion == 1:
             subflujo_listar(servicio)

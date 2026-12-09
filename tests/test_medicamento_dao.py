@@ -5,10 +5,11 @@ Tests de dao/medicamento_dao.py con una BD temporal (nunca la real).
 import sqlite3
 import tempfile
 import unittest
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Iterator, get_args, get_type_hints
+from typing import get_args, get_type_hints
 from unittest.mock import patch
 
 import dao
@@ -23,7 +24,7 @@ from exceptions import (
     VetCareError,
 )
 from models import Medicamento
-from models.validaciones import STOCK_MAXIMO
+from utils.validaciones import STOCK_MAXIMO
 
 
 class ConexionQueFallaAlFinal(ConexionDB):
@@ -210,6 +211,23 @@ class TestLeer(BaseMedicamentoDAO):
         for distinto in ("Amoxicilina", "Amoxicilina 250mg"):
             with self.subTest(nombre=distinto):
                 self.assertIs(self.dao.existe_nombre(distinto), False)
+
+    def test_obtener_por_nombre_estricto(self) -> None:
+        guardado = self.guardar("Amoxicilina 500mg")
+        self.guardar("Amoxicilina 250mg")
+        for escrito in (
+            "amoxicilina 500mg",
+            " AMOXICILINA  500 MG ",
+            "Amoxicilina500mg",
+        ):
+            with self.subTest(nombre=escrito):
+                leido = self.dao.obtener_por_nombre_estricto(escrito)
+                self.assertEqual(leido.id_medicamento, guardado.id_medicamento)
+        # Exacto: una parte del nombre no basta, y un ataque es solo texto
+        for distinto in ("Amoxicilina", "Meloxicam", "' OR '1'='1"):
+            with self.subTest(nombre=distinto):
+                with self.assertRaises(ElementoNoEncontradoError):
+                    self.dao.obtener_por_nombre_estricto(distinto)
 
     def test_ningun_dao_devuelve_opcionales(self) -> None:
         # Regla del profe: los DAO no devuelven Optional (objeto o None).

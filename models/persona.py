@@ -1,15 +1,14 @@
 """Persona: datos comunes de propietarios y veterinarios."""
 
-from abc import abstractmethod
-from models.entidad import Entidad
-from models.validaciones import (
+from abc import ABC, abstractmethod
+from utils.validaciones import (
     validar_nombre_persona,
     validar_rut,
     validar_telefono,
 )
 
 
-class Persona(Entidad):
+class Persona(ABC):
     """Abstracta: siempre es un Propietario o un Veterinario (cada rol tiene
     su propio ID y su tabla)."""
 

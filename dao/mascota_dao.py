@@ -5,14 +5,12 @@ se lee con un JOIN.
 """
 
 import sqlite3
-from typing import Dict, List, Optional, Tuple
 
-from dao.base_dao import BaseDAO
+from dao.base_dao import ERRORES_BD, BaseDAO
 from dao.especie_dao import EspecieDAO
 from exceptions import ElementoNoEncontradoError, PersistenciaError
 from models import Especie, Mascota
-
-_MENSAJE_DUPLICADO = "El propietario ya tiene una mascota con ese nombre y especie."
+from utils.mensajes import ID_NO_ENTREGADO, MASCOTA_DUPLICADA, NO_EXISTE_CON_ID
 
 
 class MascotaDAO(BaseDAO):
@@ -47,9 +45,14 @@ class MascotaDAO(BaseDAO):
             CREATE UNIQUE INDEX IF NOT EXISTS UX_MASCOTA_DUENO_ESPECIE_NOMBRE
             ON MASCOTA (id_propietario, id_especie, nombre);
         """
-        with self._abrir_sesion("preparar la tabla de mascotas") as conn:
-            conn.execute(ddl_tabla)
-            conn.execute(ddl_indice)
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                conn.execute(ddl_tabla)
+                conn.execute(ddl_indice)
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error, "preparar la tabla de mascotas"
+            ) from error
 
     # ------------------------------------------------------------------
     # C
@@ -63,40 +66,44 @@ class MascotaDAO(BaseDAO):
                 (nombre, fecha_nacimiento, id_propietario, id_especie)
             VALUES (?, ?, ?, ?);
         """
-        with self._abrir_sesion(
-            "guardar la mascota",
-            duplicado=_MENSAJE_DUPLICADO,
-            referencia="El propietario o la especie no existen.",
-        ) as conn:
-            cursor = conn.execute(
-                sql,
-                (
-                    mascota.nombre,
-                    mascota.fecha_nacimiento.isoformat(),  # date -> '2015-03-15'
-                    id_propietario,
-                    mascota.especie.id_especie,
-                ),
-            )
-            id_nuevo = cursor.lastrowid
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(
+                    sql,
+                    (
+                        mascota.nombre,
+                        mascota.fecha_nacimiento.isoformat(),  # date -> '2015-03-15'
+                        id_propietario,
+                        mascota.especie.id_especie,
+                    ),
+                )
+                id_nuevo = cursor.lastrowid
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error,
+                "guardar la mascota",
+                duplicado=MASCOTA_DUPLICADA,
+                referencia="El propietario o la especie no existen.",
+            ) from error
         if id_nuevo is None:
-            raise PersistenciaError("La base de datos no entregó el ID.")
+            raise PersistenciaError(ID_NO_ENTREGADO)
         mascota.asignar_id(id_nuevo)
 
     # ------------------------------------------------------------------
     # R
     # ------------------------------------------------------------------
-    def listar_todas(self) -> List[Mascota]:
+    def listar_todas(self) -> list[Mascota]:
         """Todas, en orden de registro."""
         return self._leer_mascotas(id_propietario=None)
 
-    def listar_por_propietario(self, id_propietario: int) -> List[Mascota]:
+    def listar_por_propietario(self, id_propietario: int) -> list[Mascota]:
         """Las mascotas de un dueño ([] si no tiene o no existe)."""
         return self._leer_mascotas(id_propietario)
 
-    def agrupar_por_propietario(self) -> Dict[int, List[Mascota]]:
+    def agrupar_por_propietario(self) -> dict[int, list[Mascota]]:
         """{id_propietario: [mascotas]} en UNA consulta (dueño por dueño sería
         el problema N+1). Un dueño sin mascotas no aparece: usar .get(id, [])."""
-        grupos: Dict[int, List[Mascota]] = {}
+        grupos: dict[int, list[Mascota]] = {}
         for id_propietario, mascota in self._leer_con_dueno(id_propietario=None):
             grupos.setdefault(id_propietario, []).append(mascota)
         return grupos
@@ -113,13 +120,33 @@ class MascotaDAO(BaseDAO):
                 JOIN ESPECIE AS e ON e.id_especie = m.id_especie
                 WHERE m.id_mascota = ?;
             """
-            with self._abrir_sesion("leer la mascota") as conn:
-                fila = conn.execute(sql, (id_mascota,)).fetchone()
+            try:
+                with self._conexion_db.obtener_conexion() as conn:
+                    fila = conn.execute(sql, (id_mascota,)).fetchone()
+            except ERRORES_BD as error:
+                raise self._traducir_error(error, "leer la mascota") from error
         if fila is None:
             raise ElementoNoEncontradoError(
-                f"La mascota con ID {id_mascota} no existe."
+                NO_EXISTE_CON_ID.format(elemento="La mascota", id=id_mascota)
             )
         return self._fila_a_mascota(fila, EspecieDAO._fila_a_especie(fila))
+
+    def obtener_id_propietario(self, id_mascota: int) -> int:
+        """ID del dueño de la mascota (la mascota no lo conoce: la relación vive
+        en la columna id_propietario), o ElementoNoEncontradoError."""
+        fila = None
+        if self._es_id_posible(id_mascota):
+            sql = "SELECT id_propietario FROM MASCOTA WHERE id_mascota = ?;"
+            try:
+                with self._conexion_db.obtener_conexion() as conn:
+                    fila = conn.execute(sql, (id_mascota,)).fetchone()
+            except ERRORES_BD as error:
+                raise self._traducir_error(error, "buscar el dueño") from error
+        if fila is None:
+            raise ElementoNoEncontradoError(
+                NO_EXISTE_CON_ID.format(elemento="La mascota", id=id_mascota)
+            )
+        return fila["id_propietario"]
 
     def existe_igual(self, id_propietario: int, nombre: str, id_especie: int) -> bool:
         """¿Ese dueño ya tiene una mascota con ese nombre (normalizado) y
@@ -130,10 +157,13 @@ class MascotaDAO(BaseDAO):
                 WHERE id_propietario = ? AND id_especie = ? AND nombre = ?
             );
         """
-        with self._abrir_sesion("buscar la mascota") as conn:
-            respuesta = conn.execute(
-                sql, (id_propietario, id_especie, nombre)
-            ).fetchone()[0]
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                respuesta = conn.execute(
+                    sql, (id_propietario, id_especie, nombre)
+                ).fetchone()[0]
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "buscar la mascota") from error
         return respuesta == 1
 
     # ------------------------------------------------------------------
@@ -147,23 +177,27 @@ class MascotaDAO(BaseDAO):
             SET nombre = ?, fecha_nacimiento = ?, id_especie = ?
             WHERE id_mascota = ?;
         """
-        with self._abrir_sesion(
-            "actualizar la mascota",
-            duplicado=_MENSAJE_DUPLICADO,
-            referencia="La especie no existe.",
-        ) as conn:
-            cursor = conn.execute(
-                sql,
-                (
-                    mascota.nombre,
-                    mascota.fecha_nacimiento.isoformat(),
-                    mascota.especie.id_especie,
-                    mascota.id_mascota,
-                ),
-            )
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(
+                    sql,
+                    (
+                        mascota.nombre,
+                        mascota.fecha_nacimiento.isoformat(),
+                        mascota.especie.id_especie,
+                        mascota.id_mascota,
+                    ),
+                )
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error,
+                "actualizar la mascota",
+                duplicado=MASCOTA_DUPLICADA,
+                referencia="La especie no existe.",
+            ) from error
         if cursor.rowcount == 0:
             raise ElementoNoEncontradoError(
-                f"La mascota con ID {mascota.id_mascota} no existe."
+                NO_EXISTE_CON_ID.format(elemento="La mascota", id=mascota.id_mascota)
             )
 
     # ------------------------------------------------------------------
@@ -172,26 +206,30 @@ class MascotaDAO(BaseDAO):
     def eliminar(self, id_mascota: int) -> None:
         """Borra una mascota sin consultas (con consultas, la FK lo impide)."""
         sql = "DELETE FROM MASCOTA WHERE id_mascota = ?;"
-        with self._abrir_sesion(
-            "eliminar la mascota",
-            referencia="No se puede eliminar la mascota: tiene consultas registradas.",
-        ) as conn:
-            cursor = conn.execute(sql, (id_mascota,))
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(sql, (id_mascota,))
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error,
+                "eliminar la mascota",
+                referencia=(
+                    "No se puede eliminar la mascota: tiene consultas registradas."
+                ),
+            ) from error
         if cursor.rowcount == 0:
             raise ElementoNoEncontradoError(
-                f"La mascota con ID {id_mascota} no existe."
+                NO_EXISTE_CON_ID.format(elemento="La mascota", id=id_mascota)
             )
 
     # ------------------------------------------------------------------
     # AYUDANTES INTERNOS
     # ------------------------------------------------------------------
-    def _leer_mascotas(self, id_propietario: Optional[int]) -> List[Mascota]:
+    def _leer_mascotas(self, id_propietario: int | None) -> list[Mascota]:
         """Las mascotas sin el ID del dueño (None = todas)."""
         return [mascota for _, mascota in self._leer_con_dueno(id_propietario)]
 
-    def _leer_con_dueno(
-        self, id_propietario: Optional[int]
-    ) -> List[Tuple[int, Mascota]]:
+    def _leer_con_dueno(self, id_propietario: int | None) -> list[tuple[int, Mascota]]:
         """Pares (id del dueño, mascota) en una consulta con JOIN.
         id_propietario=None trae todas."""
         # "(? IS NULL OR ...)": con None no filtra; con un número, solo ese dueño
@@ -203,11 +241,14 @@ class MascotaDAO(BaseDAO):
             WHERE (? IS NULL OR m.id_propietario = ?)
             ORDER BY m.id_mascota;
         """
-        with self._abrir_sesion("leer las mascotas") as conn:
-            filas = conn.execute(sql, (id_propietario, id_propietario)).fetchall()
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                filas = conn.execute(sql, (id_propietario, id_propietario)).fetchall()
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "leer las mascotas") from error
 
         # Mapa de identidad: todas las mascotas PERRO comparten un solo objeto
-        especies_leidas: Dict[int, Especie] = {}
+        especies_leidas: dict[int, Especie] = {}
         pares = []
         for fila in filas:
             clave = fila["id_especie"]

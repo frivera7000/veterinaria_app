@@ -7,7 +7,7 @@ de la API, una fila por moneda. Si la API falla, se muestra este
 import sqlite3
 from decimal import Decimal, InvalidOperation
 
-from dao.base_dao import BaseDAO
+from dao.base_dao import ERRORES_BD, BaseDAO
 from exceptions import ElementoNoEncontradoError, PersistenciaError
 from models import Divisa
 
@@ -32,8 +32,11 @@ class DivisaDAO(BaseDAO):
                 CONSTRAINT chk_fecha CHECK (fecha IS date(fecha))
             ) STRICT;
         """
-        with self._abrir_sesion("preparar la tabla del dólar") as conn:
-            conn.execute(ddl)
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                conn.execute(ddl)
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "preparar la tabla del dólar") from error
 
     # ------------------------------------------------------------------
     # C / U: guardar (crea la fila o la reemplaza)
@@ -50,17 +53,20 @@ class DivisaDAO(BaseDAO):
                 fecha = excluded.fecha
             WHERE excluded.fecha >= DIVISA.fecha;
         """
-        with self._abrir_sesion("guardar el valor del dólar") as conn:
-            conn.execute(
-                sql,
-                (
-                    divisa.codigo,
-                    divisa.nombre,
-                    # sqlite3 no acepta Decimal: texto (conserva los decimales)
-                    str(divisa.valor),
-                    divisa.fecha.isoformat(),  # date -> "2026-12-01"
-                ),
-            )
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                conn.execute(
+                    sql,
+                    (
+                        divisa.codigo,
+                        divisa.nombre,
+                        # sqlite3 no acepta Decimal: texto (conserva los decimales)
+                        str(divisa.valor),
+                        divisa.fecha.isoformat(),  # date -> "2026-12-01"
+                    ),
+                )
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "guardar el valor del dólar") from error
 
     # ------------------------------------------------------------------
     # R
@@ -77,8 +83,13 @@ class DivisaDAO(BaseDAO):
                 FROM DIVISA
                 WHERE codigo = ?;
             """
-            with self._abrir_sesion("leer el valor guardado del dólar") as conn:
-                fila = conn.execute(sql, (codigo.strip().lower(),)).fetchone()
+            try:
+                with self._conexion_db.obtener_conexion() as conn:
+                    fila = conn.execute(sql, (codigo.strip().lower(),)).fetchone()
+            except ERRORES_BD as error:
+                raise self._traducir_error(
+                    error, "leer el valor guardado del dólar"
+                ) from error
         if fila is None:
             raise ElementoNoEncontradoError(
                 "No hay un valor guardado del dólar todavía."

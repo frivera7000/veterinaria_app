@@ -5,18 +5,16 @@ ElementoNoEncontradoError, las búsquedas dan lista y las preguntas bool.
 """
 
 import sqlite3
-from typing import List
 
-from dao.base_dao import BaseDAO
+from dao.base_dao import ERRORES_BD, BaseDAO
 from exceptions import (
     ElementoNoEncontradoError,
     OperacionInvalidaError,
     PersistenciaError,
 )
 from models import Medicamento
-from models.validaciones import STOCK_MAXIMO
-
-_MENSAJE_DUPLICADO = "Ya existe un medicamento con ese nombre."
+from utils.validaciones import STOCK_MAXIMO
+from utils.mensajes import ID_NO_ENTREGADO, MEDICAMENTO_DUPLICADO, NO_EXISTE_CON_ID
 
 
 class MedicamentoDAO(BaseDAO):
@@ -49,9 +47,14 @@ class MedicamentoDAO(BaseDAO):
             CREATE UNIQUE INDEX IF NOT EXISTS UX_MEDICAMENTO_NOMBRE
             ON MEDICAMENTO (replace(nombre_comercial, ' ', ''));
         """
-        with self._abrir_sesion("preparar la tabla de medicamentos") as conn:
-            conn.execute(ddl_tabla)
-            conn.execute(ddl_indice)
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                conn.execute(ddl_tabla)
+                conn.execute(ddl_indice)
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error, "preparar la tabla de medicamentos"
+            ) from error
 
     # ------------------------------------------------------------------
     # C: CREATE
@@ -64,31 +67,41 @@ class MedicamentoDAO(BaseDAO):
             INSERT INTO MEDICAMENTO (nombre_comercial, precio, stock)
             VALUES (?, ?, ?);
         """
-        with self._abrir_sesion(
-            "guardar el medicamento", duplicado=_MENSAJE_DUPLICADO
-        ) as conn:
-            cursor = conn.execute(
-                sql,
-                (medicamento.nombre_comercial, medicamento.precio, medicamento.stock),
-            )
-            id_nuevo = cursor.lastrowid
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(
+                    sql,
+                    (
+                        medicamento.nombre_comercial,
+                        medicamento.precio,
+                        medicamento.stock,
+                    ),
+                )
+                id_nuevo = cursor.lastrowid
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error, "guardar el medicamento", duplicado=MEDICAMENTO_DUPLICADO
+            ) from error
         if id_nuevo is None:
-            raise PersistenciaError("La base de datos no entregó el ID.")
+            raise PersistenciaError(ID_NO_ENTREGADO)
         # Después del with (ya hubo commit): nunca un ID que no está en la BD
         medicamento.asignar_id(id_nuevo)
 
     # ------------------------------------------------------------------
     # R: READ
     # ------------------------------------------------------------------
-    def listar_todos(self) -> List[Medicamento]:
+    def listar_todos(self) -> list[Medicamento]:
         """Todos, en orden alfabético."""
         sql = """
             SELECT id_medicamento, nombre_comercial, precio, stock
             FROM MEDICAMENTO
             ORDER BY nombre_comercial;
         """
-        with self._abrir_sesion("leer los medicamentos") as conn:
-            filas = conn.execute(sql).fetchall()
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                filas = conn.execute(sql).fetchall()
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "leer los medicamentos") from error
         return [self._fila_a_medicamento(fila) for fila in filas]
 
     def obtener_por_id_estricto(self, id_medicamento: int) -> Medicamento:
@@ -100,11 +113,35 @@ class MedicamentoDAO(BaseDAO):
                 FROM MEDICAMENTO
                 WHERE id_medicamento = ?;
             """
-            with self._abrir_sesion("leer el medicamento") as conn:
-                fila = conn.execute(sql, (id_medicamento,)).fetchone()
+            try:
+                with self._conexion_db.obtener_conexion() as conn:
+                    fila = conn.execute(sql, (id_medicamento,)).fetchone()
+            except ERRORES_BD as error:
+                raise self._traducir_error(error, "leer el medicamento") from error
         if fila is None:
             raise ElementoNoEncontradoError(
-                f"El medicamento con ID {id_medicamento} no existe."
+                NO_EXISTE_CON_ID.format(elemento="El medicamento", id=id_medicamento)
+            )
+        return self._fila_a_medicamento(fila)
+
+    def obtener_por_nombre_estricto(self, nombre: str) -> Medicamento:
+        """El medicamento con ese nombre, sin contar mayúsculas ni espacios
+        ("amoxicilina 500mg" = "AMOXICILINA 500 MG"), o ElementoNoEncontradoError.
+        Usa el mismo índice UNIQUE que impide los duplicados."""
+        sql = """
+            SELECT id_medicamento, nombre_comercial, precio, stock
+            FROM MEDICAMENTO
+            WHERE replace(nombre_comercial, ' ', '') = ?;
+        """
+        clave = "".join(nombre.split()).upper()
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                fila = conn.execute(sql, (clave,)).fetchone()
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "buscar el medicamento") from error
+        if fila is None:
+            raise ElementoNoEncontradoError(
+                f"No existe un medicamento llamado '{nombre.strip()}'."
             )
         return self._fila_a_medicamento(fila)
 
@@ -117,11 +154,14 @@ class MedicamentoDAO(BaseDAO):
             );
         """
         clave = "".join(nombre.split()).upper()
-        with self._abrir_sesion("buscar el medicamento") as conn:
-            respuesta = conn.execute(sql, (clave,)).fetchone()[0]
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                respuesta = conn.execute(sql, (clave,)).fetchone()[0]
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "buscar el medicamento") from error
         return respuesta == 1
 
-    def buscar_por_termino(self, termino: str) -> List[Medicamento]:
+    def buscar_por_termino(self, termino: str) -> list[Medicamento]:
         """Los que CONTIENEN el texto: "amoxi" encuentra "AMOXICILINA 500MG"."""
         sql = r"""
             SELECT id_medicamento, nombre_comercial, precio, stock
@@ -131,8 +171,11 @@ class MedicamentoDAO(BaseDAO):
         """
         # Los '%' van en el DATO, no en el SQL: todo viaja por el '?'
         patron = f"%{self._escapar_comodines(termino.strip())}%"
-        with self._abrir_sesion("buscar medicamentos") as conn:
-            filas = conn.execute(sql, (patron,)).fetchall()
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                filas = conn.execute(sql, (patron,)).fetchall()
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "buscar medicamentos") from error
         return [self._fila_a_medicamento(fila) for fila in filas]
 
     # ------------------------------------------------------------------
@@ -145,45 +188,56 @@ class MedicamentoDAO(BaseDAO):
             SET nombre_comercial = ?, precio = ?, stock = ?
             WHERE id_medicamento = ?;
         """
-        with self._abrir_sesion(
-            "actualizar el medicamento", duplicado=_MENSAJE_DUPLICADO
-        ) as conn:
-            cursor = conn.execute(
-                sql,
-                (
-                    medicamento.nombre_comercial,
-                    medicamento.precio,
-                    medicamento.stock,
-                    medicamento.id_medicamento,
-                ),
-            )
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(
+                    sql,
+                    (
+                        medicamento.nombre_comercial,
+                        medicamento.precio,
+                        medicamento.stock,
+                        medicamento.id_medicamento,
+                    ),
+                )
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error, "actualizar el medicamento", duplicado=MEDICAMENTO_DUPLICADO
+            ) from error
         # rowcount 0 = ese ID no existe (si no, parecería que se guardó)
         if cursor.rowcount == 0:
             raise ElementoNoEncontradoError(
-                f"El medicamento con ID {medicamento.id_medicamento} no existe."
+                NO_EXISTE_CON_ID.format(
+                    elemento="El medicamento", id=medicamento.id_medicamento
+                )
             )
 
     def actualizar_precio(self, id_medicamento: int, precio: int) -> None:
         """Cambia SOLO el precio (actualizar() pisaría el stock que otra ventana
         acaba de cambiar: "actualización perdida")."""
         sql = "UPDATE MEDICAMENTO SET precio = ? WHERE id_medicamento = ?;"
-        with self._abrir_sesion("actualizar el precio") as conn:
-            cursor = conn.execute(sql, (precio, id_medicamento))
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(sql, (precio, id_medicamento))
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "actualizar el precio") from error
         if cursor.rowcount == 0:
             raise ElementoNoEncontradoError(
-                f"El medicamento con ID {id_medicamento} no existe."
+                NO_EXISTE_CON_ID.format(elemento="El medicamento", id=id_medicamento)
             )
 
     def actualizar_nombre(self, id_medicamento: int, nombre: str) -> None:
         """Cambia SOLO el nombre (misma razón que actualizar_precio)."""
         sql = "UPDATE MEDICAMENTO SET nombre_comercial = ? WHERE id_medicamento = ?;"
-        with self._abrir_sesion(
-            "corregir el nombre", duplicado=_MENSAJE_DUPLICADO
-        ) as conn:
-            cursor = conn.execute(sql, (nombre, id_medicamento))
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(sql, (nombre, id_medicamento))
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error, "corregir el nombre", duplicado=MEDICAMENTO_DUPLICADO
+            ) from error
         if cursor.rowcount == 0:
             raise ElementoNoEncontradoError(
-                f"El medicamento con ID {id_medicamento} no existe."
+                NO_EXISTE_CON_ID.format(elemento="El medicamento", id=id_medicamento)
             )
 
     def reponer_stock(self, id_medicamento: int, cantidad: int) -> None:
@@ -193,10 +247,13 @@ class MedicamentoDAO(BaseDAO):
             UPDATE MEDICAMENTO SET stock = stock + ?
             WHERE id_medicamento = ? AND stock + ? <= ?;
         """
-        with self._abrir_sesion("reponer el stock") as conn:
-            cursor = conn.execute(
-                sql, (cantidad, id_medicamento, cantidad, STOCK_MAXIMO)
-            )
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(
+                    sql, (cantidad, id_medicamento, cantidad, STOCK_MAXIMO)
+                )
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "reponer el stock") from error
         if cursor.rowcount == 0:
             # 0 filas: no existe (obtener lanza el error) o pasaría el máximo
             self.obtener_por_id_estricto(id_medicamento)
@@ -211,16 +268,21 @@ class MedicamentoDAO(BaseDAO):
     def eliminar(self, id_medicamento: int) -> None:
         """Borra un medicamento. Si está en una receta, la FK lo impide."""
         sql = "DELETE FROM MEDICAMENTO WHERE id_medicamento = ?;"
-        with self._abrir_sesion(
-            "eliminar el medicamento",
-            referencia=(
-                "No se puede eliminar el medicamento: está en recetas de consultas."
-            ),
-        ) as conn:
-            cursor = conn.execute(sql, (id_medicamento,))
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(sql, (id_medicamento,))
+        except ERRORES_BD as error:
+            raise self._traducir_error(
+                error,
+                "eliminar el medicamento",
+                referencia=(
+                    "No se puede eliminar el medicamento: "
+                    "está en recetas de consultas."
+                ),
+            ) from error
         if cursor.rowcount == 0:
             raise ElementoNoEncontradoError(
-                f"El medicamento con ID {id_medicamento} no existe."
+                NO_EXISTE_CON_ID.format(elemento="El medicamento", id=id_medicamento)
             )
 
     # ------------------------------------------------------------------

@@ -14,7 +14,7 @@ from pathlib import Path
 from dao import MedicamentoDAO
 from database import ConexionDB
 from models import Divisa, Medicamento
-from models.validaciones import VALOR_DIVISA_MAXIMO
+from utils.validaciones import VALOR_DIVISA_MAXIMO
 
 FECHA = date(2026, 12, 1)
 

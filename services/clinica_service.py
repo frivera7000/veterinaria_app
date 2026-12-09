@@ -1,10 +1,11 @@
 """ClinicaService: todas las reglas de negocio de la clínica."""
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from difflib import get_close_matches
-from typing import Callable, List, Optional, Tuple, TypeVar
+from typing import TypeVar
 from dao import (
     ConsultaDAO,
     EspecialidadDAO,
@@ -28,8 +29,8 @@ from models import (
     Consulta,
     Feriado,
 )
-from models.comunas import comunas_parecidas
-from models.validaciones import (
+from utils.comunas import comunas_parecidas
+from utils.validaciones import (
     STOCK_MAXIMO,
     validar_comuna,
     validar_entero_positivo,
@@ -45,6 +46,7 @@ from exceptions import (
     ServicioExternoError,
 )
 from services.feriado_service import FeriadoService
+from utils.mensajes import NO_EXISTE_CON_ID
 
 # "Cualquier tipo": _buscar_o_none(dao.obtener_por_id_estricto, 1) -> Medicamento
 T = TypeVar("T")
@@ -63,9 +65,9 @@ class ConsultasEnFeriado:
     @dataclass escribe el __init__; frozen=True lo deja inmutable."""
 
     # (consulta, feriado) ordenadas por fecha: recepción debe confirmarlas
-    en_feriado: Tuple[Tuple[Consulta, Feriado], ...]
+    en_feriado: tuple[tuple[Consulta, Feriado], ...]
     # No se pudo saber si son feriado (sin internet o año que la API no conoce)
-    sin_verificar: Tuple[Consulta, ...]
+    sin_verificar: tuple[Consulta, ...]
 
 
 class ClinicaService:
@@ -104,7 +106,7 @@ class ClinicaService:
     # ==========================================
 
     @staticmethod
-    def _construir_entidad(clase, **datos):
+    def _construir_modelo(clase, **datos):
         """Crea un objeto del dominio; ValueError del modelo -> DatosInvalidosError."""
         try:
             return clase(**datos)
@@ -112,7 +114,7 @@ class ClinicaService:
             raise DatosInvalidosError(str(e)) from e
 
     @staticmethod
-    def _buscar_o_none(obtener: Callable[[int], T], id_buscado: object) -> Optional[T]:
+    def _buscar_o_none(obtener: Callable[[int], T], id_buscado: object) -> T | None:
         """Lo busca con el DAO; si no existe (o el ID no es int) devuelve None."""
         if not isinstance(id_buscado, int) or isinstance(id_buscado, bool):
             return None
@@ -125,13 +127,24 @@ class ClinicaService:
     # GESTIÓN DE PROPIETARIOS
     # ==========================================
 
-    def _armar_propietarios(self, propietarios: List[Propietario]) -> List[Propietario]:
+    def _armar_propietarios(self, propietarios: list[Propietario]) -> list[Propietario]:
         """Une propietarios -> mascotas -> consultas con 2 lecturas agrupadas
         (dueño por dueño sería el problema N+1)."""
         if not propietarios:
             return propietarios
-        mascotas_de = self.__mascotas.agrupar_por_propietario()
-        consultas_de = self.__consultas.agrupar_por_mascota()
+        return self._unir(
+            propietarios,
+            self.__mascotas.agrupar_por_propietario(),
+            self.__consultas.agrupar_por_mascota(),
+        )
+
+    @staticmethod
+    def _unir(
+        propietarios: list[Propietario],
+        mascotas_de: dict[int, list[Mascota]],
+        consultas_de: dict[int, list[Consulta]],
+    ) -> list[Propietario]:
+        """Cuelga a cada dueño sus mascotas, y a cada mascota sus consultas."""
         for propietario in propietarios:
             for mascota in mascotas_de.get(propietario.id_propietario or 0, []):
                 for consulta in consultas_de.get(mascota.id_mascota or 0, []):
@@ -140,21 +153,27 @@ class ClinicaService:
         return propietarios
 
     def _armar_propietario(
-        self, propietario: Optional[Propietario]
-    ) -> Optional[Propietario]:
-        """Arma un solo propietario (None sigue siendo None)."""
-        if propietario is None:
-            return None
-        return self._armar_propietarios([propietario])[0]
+        self, propietario: Propietario | None
+    ) -> Propietario | None:
+        """Arma un solo propietario (None sigue siendo None). Lee SOLO sus
+        mascotas y sus consultas (WHERE / JOIN), no las de toda la clínica."""
+        if propietario is None or propietario.id_propietario is None:
+            return propietario
+        id_dueno = propietario.id_propietario
+        return self._unir(
+            [propietario],
+            {id_dueno: self.__mascotas.listar_por_propietario(id_dueno)},
+            self.__consultas.agrupar_por_mascota_del_propietario(id_dueno),
+        )[0]
 
-    def buscar_propietario_por_id(self, id_propietario: int) -> Optional[Propietario]:
+    def buscar_propietario_por_id(self, id_propietario: int) -> Propietario | None:
         """El propietario con sus mascotas, o None."""
         propietario = self._buscar_o_none(
             self.__propietarios.obtener_por_id_estricto, id_propietario
         )
         return self._armar_propietario(propietario)
 
-    def buscar_propietario_por_rut(self, rut: str) -> Optional[Propietario]:
+    def buscar_propietario_por_rut(self, rut: str) -> Propietario | None:
         """Busca por RUT en cualquier formato ('12.345.678-5'); o None."""
         try:
             rut_busqueda = validar_rut(rut)
@@ -173,13 +192,13 @@ class ClinicaService:
         apellido: str,
         telefono: str,
         comuna: str,
-        email: Optional[str] = None,
+        email: str | None = None,
     ) -> Propietario:
         """Registra un propietario nuevo (RUT único) y lo devuelve con su ID.
         email None = sin email."""
         # 1. Crear SIN guardar: el modelo valida todo, normaliza el RUT y deja
         #    la comuna con su nombre oficial
-        nuevo_propietario = self._construir_entidad(
+        nuevo_propietario = self._construir_modelo(
             Propietario,
             rut=rut,
             nombre=nombre,
@@ -207,7 +226,7 @@ class ClinicaService:
         apellido: str,
         telefono: str,
         comuna: str,
-        email: Optional[str] = None,
+        email: str | None = None,
     ) -> Propietario:
         """Edita todos sus datos, incluido el RUT (las mascotas siguen unidas
         por el ID). email None = queda sin email."""
@@ -274,14 +293,14 @@ class ClinicaService:
             raise DatosInvalidosError(str(e)) from e
 
     @staticmethod
-    def buscar_comunas_parecidas(comuna: str) -> List[str]:
+    def buscar_comunas_parecidas(comuna: str) -> list[str]:
         """Hasta 3 comunas parecidas ("Concepsion" -> ["Concepción", ...]).
         Solo para sugerir "¿quiso decir...?"."""
         if not isinstance(comuna, str):
             return []
         return comunas_parecidas(comuna)
 
-    def listar_propietarios(self) -> List[Propietario]:
+    def listar_propietarios(self) -> list[Propietario]:
         """Todos, con sus mascotas y consultas."""
         return self._armar_propietarios(self.__propietarios.listar_todos())
 
@@ -292,7 +311,7 @@ class ClinicaService:
         )
         if propietario is None:
             raise ElementoNoEncontradoError(
-                f"El propietario ID {id_propietario} no existe."
+                NO_EXISTE_CON_ID.format(elemento="El propietario", id=id_propietario)
             )
         return propietario
 
@@ -300,7 +319,7 @@ class ClinicaService:
     # GESTIÓN DE VETERINARIOS
     # ==========================================
 
-    def buscar_veterinario_por_rut(self, rut: str) -> Optional[Veterinario]:
+    def buscar_veterinario_por_rut(self, rut: str) -> Veterinario | None:
         """Busca por RUT en cualquier formato; o None."""
         try:
             rut_busqueda = validar_rut(rut)
@@ -311,7 +330,7 @@ class ClinicaService:
         except ElementoNoEncontradoError:
             return None
 
-    def buscar_veterinario_por_id(self, id_veterinario: int) -> Optional[Veterinario]:
+    def buscar_veterinario_por_id(self, id_veterinario: int) -> Veterinario | None:
         """El veterinario, o None."""
         return self._buscar_o_none(
             self.__veterinarios.obtener_por_id_estricto, id_veterinario
@@ -323,14 +342,14 @@ class ClinicaService:
         nombre: str,
         apellido: str,
         telefono: str,
-        ids_especialidades: List[int],
+        ids_especialidades: list[int],
     ) -> Veterinario:
         """Registra un veterinario con una o más especialidades del catálogo."""
         # 1. Las especialidades deben existir en el catálogo
         especialidades = self._obtener_especialidades(ids_especialidades)
 
         # 2. Crear SIN guardar: el modelo valida los datos
-        nuevo_veterinario = self._construir_entidad(
+        nuevo_veterinario = self._construir_modelo(
             Veterinario,
             rut=rut,
             nombre=nombre,
@@ -349,7 +368,7 @@ class ClinicaService:
         self.__veterinarios.insertar(nuevo_veterinario)
         return nuevo_veterinario
 
-    def listar_veterinarios(self) -> List[Veterinario]:
+    def listar_veterinarios(self) -> list[Veterinario]:
         """Todos, con especialidades y especies."""
         return self.__veterinarios.listar_todos()
 
@@ -373,12 +392,8 @@ class ClinicaService:
         """Elimina un veterinario SIN consultas (ni canceladas: el historial
         debe decir quién atendió)."""
         veterinario = self._obtener_veterinario(id_veterinario)
-        # == compara por ID
-        cantidad = sum(
-            1
-            for c in self.__consultas.listar_todas()
-            if c.veterinario == veterinario
-        )
+        # Cuenta la BD (COUNT), no Python comparando objetos
+        cantidad = self.__consultas.contar_por_veterinario(id_veterinario)
         if cantidad:
             raise OperacionInvalidaError(
                 f"No se puede eliminar a {veterinario.nombre_completo}: tiene "
@@ -423,12 +438,12 @@ class ClinicaService:
                 f"No se puede quitar '{especialidad.nombre_especialidad}': "
                 "el veterinario debe tener al menos una especialidad."
             )
-        # Exóticos: alguna de las que le QUEDAN debe habilitarlo. "!=" y no
-        # "is not": son copias de lecturas distintas (igualdad por ID)
+        # Exóticos: alguna de las que le QUEDAN debe habilitarlo (por ID: son
+        # objetos de lecturas distintas)
         quedan_exoticos = any(
             e.atiende_exoticos
             for e in veterinario.especialidades
-            if e != especialidad
+            if e.id_especialidad != especialidad.id_especialidad
         )
         if veterinario.tiene_especies_exoticas() and not quedan_exoticos:
             raise OperacionInvalidaError(
@@ -445,7 +460,7 @@ class ClinicaService:
         veterinario = self.buscar_veterinario_por_id(id_veterinario)
         if veterinario is None:
             raise ElementoNoEncontradoError(
-                f"El veterinario ID {id_veterinario} no existe."
+                NO_EXISTE_CON_ID.format(elemento="El veterinario", id=id_veterinario)
             )
         return veterinario
 
@@ -458,7 +473,7 @@ class ClinicaService:
             )
         return especialidad
 
-    def _obtener_especialidades(self, ids: object) -> List[Especialidad]:
+    def _obtener_especialidades(self, ids: object) -> list[Especialidad]:
         """IDs -> especialidades (al menos uno, sin repetidos, todos existentes)."""
         if not isinstance(ids, (list, tuple)) or not ids:
             raise DatosInvalidosError(
@@ -476,7 +491,7 @@ class ClinicaService:
     # ==========================================
 
     @staticmethod
-    def crear_catalogo_especies() -> List[Especie]:
+    def crear_catalogo_especies() -> list[Especie]:
         """Catálogo de especies de compañía comunes en Chile."""
         datos = [
             # (id, nombre, es_exotica, edad_geriatrica)
@@ -498,7 +513,7 @@ class ClinicaService:
         ]
 
     @staticmethod
-    def crear_catalogo_especialidades() -> List[Especialidad]:
+    def crear_catalogo_especialidades() -> list[Especialidad]:
         """Catálogo de especialidades (solo EXOTICOS habilita para exóticas)."""
         datos = [
             # (id, nombre, es_quirurgica, atiende_exoticos)
@@ -514,15 +529,15 @@ class ClinicaService:
             for id_e, nombre, quirurgica, exoticos in datos
         ]
 
-    def listar_especies(self) -> List[Especie]:
+    def listar_especies(self) -> list[Especie]:
         """Todo el catálogo de especies."""
         return self.__especies.listar_todas()
 
-    def buscar_especie_por_id(self, id_especie: int) -> Optional[Especie]:
+    def buscar_especie_por_id(self, id_especie: int) -> Especie | None:
         """La especie, o None."""
         return self._buscar_o_none(self.__especies.obtener_por_id_estricto, id_especie)
 
-    def listar_especialidades(self) -> List[Especialidad]:
+    def listar_especialidades(self) -> list[Especialidad]:
         """Todo el catálogo de especialidades."""
         return self.__especialidades.listar_todas()
 
@@ -550,7 +565,7 @@ class ClinicaService:
 
     def buscar_especialidad_por_id(
         self, id_especialidad: int
-    ) -> Optional[Especialidad]:
+    ) -> Especialidad | None:
         """La especialidad, o None."""
         return self._buscar_o_none(
             self.__especialidades.obtener_por_id_estricto, id_especialidad
@@ -584,7 +599,7 @@ class ClinicaService:
     # GESTIÓN DE MASCOTAS
     # ==========================================
 
-    def buscar_mascota_por_id(self, id_mascota: int) -> Optional[Mascota]:
+    def buscar_mascota_por_id(self, id_mascota: int) -> Mascota | None:
         """La mascota con su historial de consultas, o None."""
         mascota = self._buscar_o_none(
             self.__mascotas.obtener_por_id_estricto, id_mascota
@@ -615,7 +630,7 @@ class ClinicaService:
         especie = self._obtener_especie(id_especie)
 
         # 2. Crear SIN guardar: el modelo valida nombre y fecha
-        nueva_mascota = self._construir_entidad(
+        nueva_mascota = self._construir_modelo(
             Mascota,
             nombre=nombre,
             fecha_nacimiento=fecha_nacimiento,
@@ -636,7 +651,7 @@ class ClinicaService:
         self.__mascotas.insertar(nueva_mascota, id_propietario)
         return nueva_mascota
 
-    def listar_mascotas(self) -> List[Mascota]:
+    def listar_mascotas(self) -> list[Mascota]:
         """Todas, con sus consultas (2 lecturas fijas, sin N+1)."""
         consultas_de = self.__consultas.agrupar_por_mascota()
         mascotas = self.__mascotas.listar_todas()
@@ -656,12 +671,15 @@ class ClinicaService:
         consultas)."""
         mascota = self.buscar_mascota_por_id(id_mascota)  # con sus consultas
         if mascota is None:
-            raise ElementoNoEncontradoError(f"La mascota ID {id_mascota} no existe.")
+            raise ElementoNoEncontradoError(
+                NO_EXISTE_CON_ID.format(elemento="La mascota", id=id_mascota)
+            )
         nueva_especie = self._obtener_especie(id_especie)
         nombre_anterior = mascota.nombre
         especie_anterior = mascota.especie
 
-        if nueva_especie != especie_anterior and mascota.consultas:
+        cambia_especie = nueva_especie.id_especie != especie_anterior.id_especie
+        if cambia_especie and mascota.consultas:
             raise OperacionInvalidaError(
                 f"No se puede cambiar la especie de {mascota.nombre}: ya tiene "
                 f"{len(mascota.consultas)} consulta(s) en su historial."
@@ -675,11 +693,8 @@ class ClinicaService:
 
         # Duplicado solo si cambió nombre o especie (si no, la que "existe" es
         # ella misma)
-        cambio_clave = (mascota.nombre, nueva_especie) != (
-            nombre_anterior,
-            especie_anterior,
-        )
-        id_dueno = self._id_dueno_de(id_mascota)
+        cambio_clave = cambia_especie or mascota.nombre != nombre_anterior
+        id_dueno = self.__mascotas.obtener_id_propietario(id_mascota)
         if cambio_clave and self.__mascotas.existe_igual(
             id_dueno, mascota.nombre, id_especie
         ):
@@ -694,7 +709,9 @@ class ClinicaService:
         """Elimina una mascota SIN consultas; devuelve la borrada (para el aviso)."""
         mascota = self.buscar_mascota_por_id(id_mascota)
         if mascota is None:
-            raise ElementoNoEncontradoError(f"La mascota ID {id_mascota} no existe.")
+            raise ElementoNoEncontradoError(
+                NO_EXISTE_CON_ID.format(elemento="La mascota", id=id_mascota)
+            )
         if mascota.consultas:
             raise OperacionInvalidaError(
                 f"No se puede eliminar a {mascota.nombre}: tiene "
@@ -703,41 +720,35 @@ class ClinicaService:
         self.__mascotas.eliminar(id_mascota)  # la FK es la segunda barrera
         return mascota
 
-    def _id_dueno_de(self, id_mascota: int) -> int:
-        """ID del dueño de la mascota (ella no lo conoce: se busca en la BD)."""
-        for id_dueno, mascotas in self.__mascotas.agrupar_por_propietario().items():
-            if any(m.id_mascota == id_mascota for m in mascotas):
-                return id_dueno
-        raise ElementoNoEncontradoError(f"La mascota ID {id_mascota} no existe.")
-
     def _obtener_mascota(self, id_mascota: int) -> Mascota:
         """La mascota (sin consultas), o ElementoNoEncontradoError."""
         mascota = self._buscar_o_none(
             self.__mascotas.obtener_por_id_estricto, id_mascota
         )
         if mascota is None:
-            raise ElementoNoEncontradoError(f"La mascota ID {id_mascota} no existe.")
+            raise ElementoNoEncontradoError(
+                NO_EXISTE_CON_ID.format(elemento="La mascota", id=id_mascota)
+            )
         return mascota
 
     # ==========================================
     # GESTIÓN DE MEDICAMENTOS / FARMACIA
     # ==========================================
 
-    def buscar_medicamento_por_id(self, id_medicamento: int) -> Optional[Medicamento]:
+    def buscar_medicamento_por_id(self, id_medicamento: int) -> Medicamento | None:
         """El medicamento, o None."""
         return self._buscar_o_none(
             self.__medicamentos.obtener_por_id_estricto, id_medicamento
         )
 
-    def buscar_medicamento_por_nombre(self, nombre: str) -> Optional[Medicamento]:
+    def buscar_medicamento_por_nombre(self, nombre: str) -> Medicamento | None:
         """Busca sin contar mayúsculas ni espacios ("500mg" = "500 MG"); o None."""
         if not isinstance(nombre, str):
             return None
-        clave_buscada = self._clave_medicamento(nombre)
-        for m in self.__medicamentos.listar_todos():
-            if self._clave_medicamento(m.nombre_comercial) == clave_buscada:
-                return m
-        return None
+        try:
+            return self.__medicamentos.obtener_por_nombre_estricto(nombre)
+        except ElementoNoEncontradoError:
+            return None
 
     # ---------- Ayudas para escribir bien el nombre (antes de registrar) ----------
 
@@ -755,7 +766,7 @@ class ClinicaService:
             )
         return limpio
 
-    def buscar_medicamentos_parecidos(self, nombre: str) -> List[Medicamento]:
+    def buscar_medicamentos_parecidos(self, nombre: str) -> list[Medicamento]:
         """Medicamentos con nombre PARECIDO (difflib): "PARASETAMOL" ->
         [PARACETAMOL]. Solo para preguntar "¿quiso decir...?"."""
         if not isinstance(nombre, str):
@@ -772,7 +783,7 @@ class ClinicaService:
         return [por_clave[clave] for clave in claves]
 
     @staticmethod
-    def unidades_desconocidas(nombre: str) -> List[str]:
+    def unidades_desconocidas(nombre: str) -> list[str]:
         """Unidades desconocidas pegadas a un número: "500M" -> ["500M"] (solo
         un aviso)."""
         if not isinstance(nombre, str):
@@ -795,7 +806,7 @@ class ClinicaService:
         medicamento = self.buscar_medicamento_por_id(id_medicamento)
         if medicamento is None:
             raise ElementoNoEncontradoError(
-                f"El medicamento con ID {id_medicamento} no existe."
+                NO_EXISTE_CON_ID.format(elemento="El medicamento", id=id_medicamento)
             )
         return medicamento
 
@@ -804,7 +815,7 @@ class ClinicaService:
     ) -> Medicamento:
         """Registra un medicamento nuevo (nombre único sin contar espacios)."""
         # 1. Crear SIN guardar: el modelo valida nombre, precio y stock
-        nuevo_medicamento = self._construir_entidad(
+        nuevo_medicamento = self._construir_modelo(
             Medicamento,
             nombre_comercial=nombre_comercial,
             precio=precio,
@@ -871,7 +882,7 @@ class ClinicaService:
         """Corrige un nombre mal escrito, solo si NO está en ninguna receta (el
         historial diría que se entregó otra cosa)."""
         medicamento = self._obtener_medicamento(id_medicamento)
-        cantidad = self._contar_recetas_con(medicamento)
+        cantidad = self.__consultas.contar_recetas_con_medicamento(id_medicamento)
         if cantidad:
             raise OperacionInvalidaError(
                 f"No se puede corregir {medicamento.nombre_comercial}: ya está en "
@@ -896,20 +907,10 @@ class ClinicaService:
         )
         return medicamento
 
-    def _contar_recetas_con(self, medicamento: Medicamento) -> int:
-        """Cuántas líneas de receta usan ese medicamento (cobradas o no)."""
-        return sum(
-            1
-            for c in self.__consultas.listar_todas()
-            if c.detalle is not None
-            for r in c.detalle.recetas
-            if r.medicamento == medicamento
-        )
-
     def eliminar_medicamento(self, id_medicamento: int) -> Medicamento:
         """Elimina un medicamento que no esté en NINGUNA receta."""
         medicamento = self._obtener_medicamento(id_medicamento)
-        cantidad = self._contar_recetas_con(medicamento)
+        cantidad = self.__consultas.contar_recetas_con_medicamento(id_medicamento)
         if cantidad:
             raise OperacionInvalidaError(
                 f"No se puede eliminar {medicamento.nombre_comercial}: está en "
@@ -918,7 +919,7 @@ class ClinicaService:
         self.__medicamentos.eliminar(id_medicamento)  # la FK es la 2a barrera
         return medicamento
 
-    def listar_medicamentos(self) -> List[Medicamento]:
+    def listar_medicamentos(self) -> list[Medicamento]:
         """Todo el inventario."""
         return self.__medicamentos.listar_todos()
 
@@ -926,7 +927,7 @@ class ClinicaService:
     # GESTIÓN DE CONSULTAS MÉDICAS
     # ==========================================
 
-    def buscar_consulta_por_id(self, id_consulta: int) -> Optional[Consulta]:
+    def buscar_consulta_por_id(self, id_consulta: int) -> Consulta | None:
         """La consulta, o None."""
         return self._buscar_o_none(
             self.__consultas.obtener_por_id_estricto, id_consulta
@@ -952,7 +953,7 @@ class ClinicaService:
             )
 
         # 2. Crear SIN guardar: el modelo valida los datos
-        nueva_consulta = self._construir_entidad(
+        nueva_consulta = self._construir_modelo(
             Consulta,
             fecha_consulta=fecha_consulta,
             motivo=motivo,
@@ -987,13 +988,13 @@ class ClinicaService:
         self.__consultas.insertar(nueva_consulta, id_mascota)
         return nueva_consulta
 
-    def consultar_feriado(self, fecha: date) -> Optional[Feriado]:
+    def consultar_feriado(self, fecha: date) -> Feriado | None:
         """El feriado de esa fecha, o None si es un día normal (para que la
         pantalla pregunte ANTES de agendar). Sin internet, ServicioExternoError:
         "no sé" no es "no es feriado"."""
         return self.__feriados.buscar_feriado(fecha)
 
-    def _feriado_o_none(self, fecha: date) -> Optional[Feriado]:
+    def _feriado_o_none(self, fecha: date) -> Feriado | None:
         """Como consultar_feriado, pero sin internet da None: se agenda igual
         (decidido con Fer: no se deja sin atención a un animal por la API)."""
         try:
@@ -1005,7 +1006,9 @@ class ClinicaService:
         """La consulta, o ElementoNoEncontradoError."""
         consulta = self.buscar_consulta_por_id(id_consulta)
         if consulta is None:
-            raise ElementoNoEncontradoError(f"La consulta ID {id_consulta} no existe.")
+            raise ElementoNoEncontradoError(
+                NO_EXISTE_CON_ID.format(elemento="La consulta", id=id_consulta)
+            )
         return consulta
 
     @staticmethod
@@ -1052,7 +1055,7 @@ class ClinicaService:
                 f"(la consulta ID {id_consulta} está {consulta.estado.value})."
             )
 
-        detalle = self._construir_entidad(
+        detalle = self._construir_modelo(
             DetalleConsulta, diagnostico=diagnostico, tratamiento=tratamiento
         )
 
@@ -1075,7 +1078,7 @@ class ClinicaService:
         consulta = self._obtener_consulta(id_consulta)
         self._exigir_recetas_editables(consulta)
         medicamento = self._obtener_medicamento(id_medicamento)
-        receta = self._construir_entidad(
+        receta = self._construir_modelo(
             RecetaMedica,
             cantidad=cantidad,
             instrucciones=instrucciones,
@@ -1139,7 +1142,7 @@ class ClinicaService:
         if faltantes:
             detalle_faltantes = ", ".join(
                 f"{med.nombre_comercial} (se piden {pedido}, hay {med.stock})"
-                for med, pedido in faltantes.items()
+                for med, pedido in faltantes
             )
             raise StockInsuficienteError(
                 f"No se puede completar la consulta ID {id_consulta}. "
@@ -1167,7 +1170,7 @@ class ClinicaService:
         self.__consultas.cancelar(id_consulta)
         return consulta
 
-    def listar_consultas(self) -> List[Consulta]:
+    def listar_consultas(self) -> list[Consulta]:
         """Todas las consultas."""
         return self.__consultas.listar_todas()
 
@@ -1175,18 +1178,10 @@ class ClinicaService:
         """Consultas AGENDADAS de hoy en adelante que caen en feriado, para
         confirmar que alguien atiende (API 3). Una que no se puede revisar
         queda aparte: no tumba la lista completa."""
-        hoy = date.today()
-        pendientes = sorted(
-            (
-                consulta
-                for consulta in self.__consultas.listar_todas()
-                if consulta.estado == EstadoConsulta.AGENDADA
-                and consulta.fecha_consulta >= hoy
-            ),
-            key=lambda consulta: (consulta.fecha_consulta, consulta.id_consulta or 0),
-        )
-        en_feriado: List[Tuple[Consulta, Feriado]] = []
-        sin_verificar: List[Consulta] = []
+        # Filtra (AGENDADA, de hoy en adelante) y ordena la BD
+        pendientes = self.__consultas.listar_agendadas_desde(date.today())
+        en_feriado: list[tuple[Consulta, Feriado]] = []
+        sin_verificar: list[Consulta] = []
         for consulta in pendientes:
             # FeriadoService pide cada año una sola vez (memoria)
             try:

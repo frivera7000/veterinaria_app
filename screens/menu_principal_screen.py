@@ -7,7 +7,6 @@ el enunciado no pide van después (5 a 9). Salir = 0.
 """
 
 from datetime import date
-from typing import Optional
 
 from exceptions import VetCareError
 from models import Clima, Feriado
@@ -49,13 +48,14 @@ from utils import (
     pedir_opcion,
 )
 from utils.datos_demo import cargar_datos_demo, hay_datos_cargados
+from utils.mensajes import SELECCIONE_OPCION
 
 
 def mostrar_menu_principal(
     comuna_sucursal: str,
-    clima: Optional[Clima],
-    dolar: Optional[DolarObtenido],
-    feriado: Optional[Feriado],
+    clima: Clima | None,
+    dolar: DolarObtenido | None,
+    feriado: Feriado | None,
 ) -> None:
     """Dashboard: encabezado en vivo + opciones del menú principal."""
     mostrar_titulo("VETCARE SYSTEM v3.0", "Gestión clínica y farmacéutica")
@@ -121,7 +121,7 @@ def iniciar_menu_principal(
     feriado = consultar_feriado_para_encabezado(servicio_feriados)
     while True:
         mostrar_menu_principal(servicio_clima.comuna_sucursal, clima, dolar, feriado)
-        opcion = pedir_opcion("Seleccione una opción: ", 0, 9)
+        opcion = pedir_opcion(SELECCIONE_OPCION, 0, 9)
 
         if opcion == 1:
             ejecutar_submenu_farmacia(servicio, servicio_dolar)
