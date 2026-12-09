@@ -13,10 +13,10 @@ from models import Clima, Feriado
 from services import (
     AuditoriaService,
     ClimaService,
-    ClinicaService,
     DolarObtenido,
     DolarService,
     FeriadoService,
+    ServiciosClinica,
 )
 from screens.auditoria_screen import subflujo_auditoria
 from screens.clima_screen import (
@@ -78,11 +78,11 @@ def mostrar_menu_principal(
     mostrar_separador("=")
 
 
-def subflujo_cargar_demo(servicio: ClinicaService) -> None:
+def subflujo_cargar_demo(servicios: ServiciosClinica) -> None:
     """Opción 9: carga datos de ejemplo (solo en un sistema vacío)."""
     mostrar_titulo("DATOS DE DEMOSTRACIÓN")
     # Solo en un sistema vacío: encima de otros datos chocaría con duplicados
-    if hay_datos_cargados(servicio):
+    if hay_datos_cargados(servicios):
         print("\n[!] Ya hay datos registrados. El demo solo se carga en un")
         print("    sistema vacío (para no mezclarse con datos reales).")
         pausar()
@@ -95,7 +95,7 @@ def subflujo_cargar_demo(servicio: ClinicaService) -> None:
         return
 
     try:
-        resumen = cargar_datos_demo(servicio)
+        resumen = cargar_datos_demo(servicios)
     except VetCareError as error:
         mostrar_error_negocio(error)
     else:
@@ -107,7 +107,7 @@ def subflujo_cargar_demo(servicio: ClinicaService) -> None:
 
 
 def iniciar_menu_principal(
-    servicio: ClinicaService,
+    servicios: ServiciosClinica,
     servicio_dolar: DolarService,
     servicio_clima: ClimaService,
     servicio_feriados: FeriadoService,
@@ -124,11 +124,11 @@ def iniciar_menu_principal(
         opcion = pedir_opcion(SELECCIONE_OPCION, 0, 9)
 
         if opcion == 1:
-            ejecutar_submenu_farmacia(servicio, servicio_dolar)
+            ejecutar_submenu_farmacia(servicios.farmacia, servicio_dolar)
         elif opcion == 2:
-            ejecutar_submenu_propietarios(servicio, servicio_clima)
+            ejecutar_submenu_propietarios(servicios.propietarios, servicio_clima)
         elif opcion == 3:
-            subflujo_consultas_en_feriados(servicio)
+            subflujo_consultas_en_feriados(servicios.consultas)
         elif opcion == 4:
             # El encabezado queda con lo último revisado (None = "no disponible")
             revision = subflujo_auditoria(servicio_auditoria)
@@ -136,15 +136,17 @@ def iniciar_menu_principal(
             dolar = revision.valor_dolar
             feriado = revision.proximo_feriado
         elif opcion == 5:
-            ejecutar_submenu_veterinarios(servicio)
+            ejecutar_submenu_veterinarios(servicios.veterinarios, servicios.catalogo)
         elif opcion == 6:
-            ejecutar_submenu_mascotas(servicio)
+            ejecutar_submenu_mascotas(
+                servicios.mascotas, servicios.catalogo, servicios.propietarios
+            )
         elif opcion == 7:
-            ejecutar_submenu_consultas(servicio, servicio_dolar)
+            ejecutar_submenu_consultas(servicios, servicio_dolar)
         elif opcion == 8:
             dolar = subflujo_ver_dolar(servicio_dolar)
         elif opcion == 9:
-            subflujo_cargar_demo(servicio)
+            subflujo_cargar_demo(servicios)
         else:
             limpiar_pantalla()
             print("Saliendo de VetCare... ¡Hasta pronto!")

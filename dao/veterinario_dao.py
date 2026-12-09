@@ -5,13 +5,19 @@ DAO de los veterinarios: tabla VETERINARIO + 2 intermedias N:M
 """
 
 import sqlite3
+from collections.abc import Iterable
 
 from dao.base_dao import ERRORES_BD, BaseDAO
 from dao.especialidad_dao import EspecialidadDAO
 from dao.especie_dao import EspecieDAO
 from exceptions import ElementoNoEncontradoError, PersistenciaError
 from models import Especialidad, Especie, Veterinario
-from utils.mensajes import ID_NO_ENTREGADO, NO_EXISTE_CON_ID, VETERINARIO_RUT_DUPLICADO
+from utils.mensajes import (
+    ID_NO_ENTREGADO,
+    NO_EXISTE_CON_ID,
+    VETERINARIO_RUT_DUPLICADO,
+    VETERINARIO_SIN_ESA_ESPECIALIDAD,
+)
 
 
 class VeterinarioDAO(BaseDAO):
@@ -78,11 +84,20 @@ class VeterinarioDAO(BaseDAO):
     # ------------------------------------------------------------------
     # C
     # ------------------------------------------------------------------
-    def insertar(self, veterinario: Veterinario) -> None:
-        """Guarda el veterinario con sus especialidades y especies en UNA
-        transacción (nunca queda un veterinario sin especialidades)."""
-        if veterinario.id_veterinario is not None:
-            raise PersistenciaError("El veterinario ya está guardado.")
+    def insertar(
+        self,
+        rut: str,
+        nombre: str,
+        apellido: str,
+        telefono: str,
+        especialidades: list[Especialidad],
+    ) -> Veterinario:
+        """Guarda el veterinario con sus especialidades en UNA transacción
+        (nunca queda uno sin especialidades) y lo DEVUELVE armado con su ID.
+        Nace sin especies: se asignan después (asignar_especie)."""
+        rut, nombre, apellido, telefono, especialidades = self._limpiar(
+            Veterinario.validar_datos, rut, nombre, apellido, telefono, especialidades
+        )
         sql_veterinario = """
             INSERT INTO VETERINARIO (rut, nombre, apellido, telefono)
             VALUES (?, ?, ?, ?);
@@ -91,35 +106,22 @@ class VeterinarioDAO(BaseDAO):
             INSERT INTO VETERINARIO_ESPECIALIDAD (id_veterinario, id_especialidad)
             VALUES (?, ?);
         """
-        sql_especie = """
-            INSERT INTO VETERINARIO_ESPECIE (id_veterinario, id_especie)
-            VALUES (?, ?);
-        """
         try:
             with self._conexion_db.obtener_conexion() as conn:
-                cursor = conn.execute(
-                    sql_veterinario,
-                    (
-                        veterinario.rut,
-                        veterinario.nombre,
-                        veterinario.apellido,
-                        veterinario.telefono,
-                    ),
-                )
-                id_nuevo = cursor.lastrowid
-                for especialidad in veterinario.especialidades:
+                datos = (rut, nombre, apellido, telefono)
+                id_nuevo = conn.execute(sql_veterinario, datos).lastrowid
+                if id_nuevo is None:
+                    raise PersistenciaError(ID_NO_ENTREGADO)
+                for especialidad in especialidades:
                     conn.execute(
                         sql_especialidad, (id_nuevo, especialidad.id_especialidad)
                     )
-                for especie in veterinario.especies:
-                    conn.execute(sql_especie, (id_nuevo, especie.id_especie))
+                # Dentro del with: si algo falla, se deshace TODO
+                return self._construir(Veterinario, id_nuevo, *datos, especialidades)
         except ERRORES_BD as error:
             raise self._traducir_error(
                 error, "guardar el veterinario", duplicado=VETERINARIO_RUT_DUPLICADO
             ) from error
-        if id_nuevo is None:
-            raise PersistenciaError(ID_NO_ENTREGADO)
-        veterinario.asignar_id(id_nuevo)
 
     def agregar_especialidad(self, id_veterinario: int, id_especialidad: int) -> None:
         """Le agrega una especialidad (fila en VETERINARIO_ESPECIALIDAD)."""
@@ -168,7 +170,49 @@ class VeterinarioDAO(BaseDAO):
         try:
             with self._conexion_db.obtener_conexion() as conn:
                 filas = conn.execute(sql).fetchall()
-                return self._armar_veterinarios(conn, filas, id_veterinario=None)
+                return self._armar_veterinarios(conn, filas, ids_json=None)
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "leer los veterinarios") from error
+
+    def listar_por_ids(self, ids: Iterable[int]) -> list[Veterinario]:
+        """Solo los veterinarios con esos IDs (los que no existen no vienen).
+        Lo usa ConsultaDAO para no traer a TODOS. Siempre 3 consultas."""
+        ids_json = self._ids_en_json(ids)
+        if ids_json is None:
+            return []
+        sql = """
+            SELECT id_veterinario, rut, nombre, apellido, telefono
+            FROM VETERINARIO
+            WHERE id_veterinario IN (SELECT value FROM json_each(?))
+            ORDER BY id_veterinario;
+        """
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                filas = conn.execute(sql, (ids_json,)).fetchall()
+                return self._armar_veterinarios(conn, filas, ids_json)
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "leer los veterinarios") from error
+
+    def listar_por_especie(self, id_especie: int) -> list[Veterinario]:
+        """Los que atienden esa especie (JOIN con la intermedia): la BD filtra,
+        no Python. Cada uno con TODAS sus especialidades y especies."""
+        if not self._es_id_posible(id_especie):
+            return []
+        sql = """
+            SELECT v.id_veterinario, v.rut, v.nombre, v.apellido, v.telefono
+            FROM VETERINARIO AS v
+            JOIN VETERINARIO_ESPECIE AS ve ON ve.id_veterinario = v.id_veterinario
+            WHERE ve.id_especie = ?
+            ORDER BY v.id_veterinario;
+        """
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                filas = conn.execute(sql, (id_especie,)).fetchall()
+                if not filas:
+                    return []
+                # Sus especialidades y especies: solo las de ESTOS veterinarios
+                ids_json = self._ids_en_json(f["id_veterinario"] for f in filas)
+                return self._armar_veterinarios(conn, filas, ids_json)
         except ERRORES_BD as error:
             raise self._traducir_error(error, "leer los veterinarios") from error
 
@@ -184,7 +228,9 @@ class VeterinarioDAO(BaseDAO):
             try:
                 with self._conexion_db.obtener_conexion() as conn:
                     filas = conn.execute(sql, (id_veterinario,)).fetchall()
-                    veterinarios = self._armar_veterinarios(conn, filas, id_veterinario)
+                    veterinarios = self._armar_veterinarios(
+                        conn, filas, self._ids_en_json([id_veterinario])
+                    )
             except ERRORES_BD as error:
                 raise self._traducir_error(error, "leer el veterinario") from error
         if not veterinarios:
@@ -268,9 +314,7 @@ class VeterinarioDAO(BaseDAO):
             with self._conexion_db.obtener_conexion() as conn:
                 cursor = conn.execute(sql_borrar, (id_veterinario, id_especialidad))
                 if cursor.rowcount == 0:
-                    raise ElementoNoEncontradoError(
-                        "El veterinario no tiene esa especialidad."
-                    )
+                    raise ElementoNoEncontradoError(VETERINARIO_SIN_ESA_ESPECIALIDAD)
                 if conn.execute(sql_contar, (id_veterinario,)).fetchone()[0] == 0:
                     # Lanzar DENTRO del with: rollback y la fila borrada vuelve
                     raise PersistenciaError(
@@ -306,12 +350,12 @@ class VeterinarioDAO(BaseDAO):
         self,
         conn: sqlite3.Connection,
         filas: list[sqlite3.Row],
-        id_veterinario: int | None,
+        ids_json: str | None,
     ) -> list[Veterinario]:
         """Filas -> veterinarios con sus especialidades y especies.
 
         Siempre 2 consultas más (uno por uno sería el problema N+1: 50 vets =
-        101 consultas). id_veterinario=None = todos.
+        101 consultas). ids_json: '[2, 7]' (ver _ids_en_json); None = todos.
         """
         if not filas:
             return []
@@ -321,7 +365,7 @@ class VeterinarioDAO(BaseDAO):
                    e.es_quirurgica, e.atiende_exoticos
             FROM VETERINARIO_ESPECIALIDAD AS ve
             JOIN ESPECIALIDAD AS e ON e.id_especialidad = ve.id_especialidad
-            WHERE (? IS NULL OR ve.id_veterinario = ?)
+            WHERE (? IS NULL OR ve.id_veterinario IN (SELECT value FROM json_each(?)))
             ORDER BY ve.rowid;
         """
         sql_especies = """
@@ -329,10 +373,10 @@ class VeterinarioDAO(BaseDAO):
                    e.es_exotica, e.edad_geriatrica
             FROM VETERINARIO_ESPECIE AS ve
             JOIN ESPECIE AS e ON e.id_especie = ve.id_especie
-            WHERE (? IS NULL OR ve.id_veterinario = ?)
+            WHERE (? IS NULL OR ve.id_veterinario IN (SELECT value FROM json_each(?)))
             ORDER BY ve.rowid;
         """
-        datos = (id_veterinario, id_veterinario)
+        datos = (ids_json, ids_json)
 
         # Mapa de identidad: dos vets con MEDICINA GENERAL comparten el objeto
         especialidades_leidas: dict[int, Especialidad] = {}

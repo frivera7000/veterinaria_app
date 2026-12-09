@@ -5,7 +5,7 @@
 venv/
 .venv/
 
-# Base de datos local (se crea sola al abrir el programa)
+# Base de datos local: NO se sube (la poblada se entrega aparte, por correo)
 database/*.db
 
 # Configuración local de Claude Code y bitácora de trabajo (no son parte del programa)

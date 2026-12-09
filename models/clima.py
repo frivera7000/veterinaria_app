@@ -9,6 +9,7 @@ Las reglas de alerta del enunciado viven AQUÍ, no en la pantalla.
 from datetime import datetime
 from decimal import Decimal
 
+from exceptions import DatosInvalidosError
 from utils.validaciones import (
     HUMEDAD_MAXIMA,
     TEMPERATURA_MAXIMA,
@@ -39,7 +40,9 @@ class Clima:
         llueve: bool,
         actualizado: datetime,
     ) -> None:
-        """Crea el clima validando los 7 datos UNA vez (si uno falla, ValueError)."""
+        """Crea el clima validando los 7 datos UNA vez (si uno falla, lanza
+        DatosInvalidosError)."""
+
         self.__comuna = validar_comuna(comuna)
         self.__temperatura_c = validar_decimal_en_rango(
             temperatura_c, "temperatura", TEMPERATURA_MINIMA, TEMPERATURA_MAXIMA
@@ -57,7 +60,9 @@ class Clima:
         self.__llueve = validar_booleano(llueve, "llueve")
         # Fecha CON hora (el clima cambia durante el día)
         if not isinstance(actualizado, datetime):
-            raise ValueError("El campo 'actualizado' debe ser una fecha con hora.")
+            raise DatosInvalidosError(
+                "El campo 'actualizado' debe ser una fecha con hora."
+            )
         self.__actualizado = actualizado
 
     @property

@@ -15,8 +15,7 @@ from datetime import date
 
 from exceptions import VetCareError
 from models import Consulta, Feriado, Mascota, Propietario
-from services import ClinicaService, FeriadoService
-from screens.consultas_screen import duenos_y_mascotas_por_consulta
+from services import ConsultaService, FeriadoService
 from utils import (
     formatear_fecha,
     formatear_telefono,
@@ -85,7 +84,7 @@ def mostrar_feriado_encabezado(feriado: Feriado | None, hoy: date) -> None:
 # ----------------------------------------------------------------------
 # OPCIÓN 3: CONSULTAS AGENDADAS EN FERIADOS
 # ----------------------------------------------------------------------
-def subflujo_consultas_en_feriados(servicio: ClinicaService) -> None:
+def subflujo_consultas_en_feriados(servicio: ConsultaService) -> None:
     """Consultas AGENDADAS que caen en feriado, agrupadas por día, con el
     teléfono del tutor para confirmar o cambiar la hora."""
     mostrar_titulo("AGENDA EN FERIADOS", "Consultas por confirmar")
@@ -97,7 +96,7 @@ def subflujo_consultas_en_feriados(servicio: ClinicaService) -> None:
         pausar()
         return
 
-    fichas = duenos_y_mascotas_por_consulta(servicio)
+    fichas = servicio.duenos_y_mascotas_de([c for c, _ in revision.en_feriado])
     mostrar_separador()
     if not revision.en_feriado and not revision.sin_verificar:
         print(" [OK] No hay consultas agendadas en días feriados.")
@@ -141,7 +140,7 @@ def mostrar_consulta_en_feriado(
     fichas: dict[int, tuple[Propietario, Mascota]],
 ) -> None:
     """Una consulta de la lista: mascota, veterinario, tutor y teléfono."""
-    ficha = fichas.get(consulta.id_consulta or 0)  # leída de la BD: tiene ID
+    ficha = fichas.get(consulta.id_consulta)
     veterinario = consulta.veterinario.nombre_completo
     if ficha is None:  # no debería pasar: toda consulta es de una mascota
         print(f" {numero}. Consulta N° {consulta.id_consulta} con {veterinario}")

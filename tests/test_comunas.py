@@ -16,8 +16,7 @@ from utils.comunas import (
     comunas_parecidas,
 )
 from utils.validaciones import LARGO_COMUNA, validar_comuna
-from services import ClinicaService
-
+from services import PropietarioService
 
 class TestCatalogoDeComunas(unittest.TestCase):
     def test_son_las_346_comunas_de_chile(self) -> None:
@@ -60,7 +59,7 @@ class TestValidarComuna(unittest.TestCase):
     def test_rechaza_lo_que_no_es_una_comuna_de_chile(self) -> None:
         for comuna in ("Gotham", "Concepsion", "Santiago Centro", "Los", "Chile"):
             with self.subTest(comuna=comuna):
-                with self.assertRaises(ValueError) as contexto:
+                with self.assertRaises(DatosInvalidosError) as contexto:
                     validar_comuna(comuna)
                 self.assertIn("no es una comuna de Chile", str(contexto.exception))
 
@@ -68,7 +67,7 @@ class TestValidarComuna(unittest.TestCase):
         # Sin quitar los símbolos, "Los/Angeles" sería "losangeles" = Los Ángeles
         for comuna in ("Los/Angeles", "Temuco&key=x", "Los Ángeles, Chile", "Temuco1"):
             with self.subTest(comuna=comuna):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     validar_comuna(comuna)
 
     def test_buscar_nombre_oficial(self) -> None:
@@ -104,20 +103,20 @@ class TestComunasParecidas(unittest.TestCase):
 
 class TestAyudasDelServicio(unittest.TestCase):
     def test_revisar_comuna_devuelve_el_nombre_oficial(self) -> None:
-        self.assertEqual(ClinicaService.revisar_comuna("nunoa"), "Ñuñoa")
+        self.assertEqual(PropietarioService.revisar_comuna("nunoa"), "Ñuñoa")
 
     def test_revisar_comuna_invalida_es_datos_invalidos(self) -> None:
         for comuna in ("Concepsion", "", None, 123):
             with self.subTest(comuna=comuna):
                 with self.assertRaises(DatosInvalidosError) as contexto:
-                    ClinicaService.revisar_comuna(comuna)  # type: ignore[arg-type]
+                    PropietarioService.revisar_comuna(comuna)  # type: ignore[arg-type]
                 self.assertIsInstance(contexto.exception.__cause__, ValueError)
 
     def test_buscar_comunas_parecidas(self) -> None:
         self.assertEqual(
-            ClinicaService.buscar_comunas_parecidas("Concepsion")[0], "Concepción"
+            PropietarioService.buscar_comunas_parecidas("Concepsion")[0], "Concepción"
         )
-        sin_texto = ClinicaService.buscar_comunas_parecidas(None)  # type: ignore
+        sin_texto = PropietarioService.buscar_comunas_parecidas(None)  # type: ignore
         self.assertEqual(sin_texto, [])
 
 

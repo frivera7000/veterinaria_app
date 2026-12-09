@@ -5,7 +5,6 @@ Tests de dao/medicamento_dao.py con una BD temporal (nunca la real).
 import sqlite3
 import tempfile
 import unittest
-from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,6 +15,7 @@ import dao
 from dao import BaseDAO, MedicamentoDAO
 from database import ConexionDB
 from exceptions import (
+    DatosInvalidosError,
     ElementoDuplicadoError,
     ElementoNoEncontradoError,
     OperacionInvalidaError,
@@ -33,7 +33,7 @@ class ConexionQueFallaAlFinal(ConexionDB):
     fallar = False
 
     @contextmanager
-    def obtener_conexion(self) -> Iterator[sqlite3.Connection]:
+    def obtener_conexion(self):
         with super().obtener_conexion() as conn:
             yield conn
             if self.fallar:
@@ -52,10 +52,9 @@ class BaseMedicamentoDAO(unittest.TestCase):
         self.carpeta.cleanup()
 
     def guardar(self, nombre="Amoxicilina 500mg", precio=5000, stock=10):
-        """Crea e inserta un medicamento válido por defecto. Lo devuelve."""
-        medicamento = Medicamento(nombre, precio, stock)
-        self.dao.insertar(medicamento)
-        return medicamento
+        """Inserta un medicamento válido por defecto y devuelve el objeto que
+        arma el DAO (ya con su ID)."""
+        return self.dao.insertar(nombre, precio, stock)
 
     def id_de(self, medicamento: Medicamento) -> int:
         assert medicamento.id_medicamento is not None
@@ -124,15 +123,10 @@ class TestInsertar(BaseMedicamentoDAO):
         self.guardar("Amoxicilina 500mg")
         for repetido in ("AMOXICILINA 500MG", "amoxicilina 500 mg", "Amoxicilina500mg"):
             with self.subTest(nombre=repetido):
-                nuevo = Medicamento(repetido, 5000, 10)
                 with self.assertRaises(ElementoDuplicadoError) as error:
-                    self.dao.insertar(nuevo)
+                    self.dao.insertar(repetido, 5000, 10)
                 # 'from error': conserva el error técnico original
-                self.assertIsInstance(
-                    error.exception.__cause__, sqlite3.IntegrityError
-                )
-                # No se guardó, así que el objeto no debe quedar con un ID
-                self.assertIsNone(nuevo.id_medicamento)
+                self.assertIsInstance(error.exception.__cause__, sqlite3.IntegrityError)
         self.assertEqual(len(self.dao.listar_todos()), 1)
 
     def test_otra_dosis_no_es_duplicado(self) -> None:
@@ -140,35 +134,41 @@ class TestInsertar(BaseMedicamentoDAO):
         self.guardar("Amoxicilina 250mg")
         self.assertEqual(len(self.dao.listar_todos()), 2)
 
-    def test_no_inserta_dos_veces_el_mismo_objeto(self) -> None:
-        medicamento = self.guardar()
-        with self.assertRaises(PersistenciaError):
-            self.dao.insertar(medicamento)
+    def test_el_dao_tambien_limpia_y_rechaza_datos_invalidos(self) -> None:
+        # El modelo limpia (validar_datos) ANTES del INSERT: nada a medias
+        self.assertEqual(self.guardar("amoxicilina  500mg").nombre_comercial,
+                         "AMOXICILINA 500MG")
+        for datos in (("", 5000, 1), ("X", 0, 1), ("X", 1, -1), ("X", None, 1)):
+            with self.subTest(datos=datos):
+                with self.assertRaises(DatosInvalidosError):
+                    self.dao.insertar(*datos)
+        self.assertEqual(len(self.dao.listar_todos()), 1)
 
-    def test_si_falla_al_confirmar_el_objeto_queda_sin_id(self) -> None:
+    def test_el_objeto_nace_con_su_id(self) -> None:
+        # No existe un medicamento "sin guardar": el ID es obligatorio
+        for id_malo in (None, 0, -1, True, "1"):
+            with self.subTest(id=id_malo):
+                with self.assertRaises(DatosInvalidosError):
+                    Medicamento(id_malo, "X", 1, 1)  # type: ignore[arg-type]
+
+    def test_si_falla_al_confirmar_no_queda_nada(self) -> None:
         # El INSERT funciona, pero la transacción falla al final (disco lleno)
         self.dao = MedicamentoDAO(ConexionQueFallaAlFinal(self.conexion.ruta_db))
-        nuevo = Medicamento("Amoxicilina", 5000, 10)
         with patch.object(ConexionQueFallaAlFinal, "fallar", True):
             with self.assertRaises(PersistenciaError):
-                self.dao.insertar(nuevo)
-        self.assertIsNone(nuevo.id_medicamento)
+                self.dao.insertar("Amoxicilina", 5000, 10)
         self.assertEqual(self.dao.listar_todos(), [])
 
     def test_numero_que_no_cabe_en_la_bd(self) -> None:
-        # Hoy el modelo ya lo frena antes (PRECIO_MAXIMO)...
-        with self.assertRaises(ValueError):
-            Medicamento("Caro", 10**20, 1)
-        # ...pero el DAO igual se defiende solo: se le pasa un objeto
-        # "imitación" (como haría un bug). Sin traducirlo, OverflowError
-        # cerraría el programa.
-        nuevo = SimpleNamespace(
-            id_medicamento=None, nombre_comercial="CARO", precio=10**20, stock=1
-        )
+        # Al insertar lo frena el modelo (PRECIO_MAXIMO); al actualizar solo el
+        # precio, el DAO igual se defiende: sin traducir, OverflowError
+        # cerraría el programa
+        with self.assertRaises(DatosInvalidosError):
+            self.dao.insertar("Caro", 10**20, 1)
+        medicamento = self.guardar()
         with self.assertRaises(PersistenciaError) as error:
-            self.dao.insertar(nuevo)  # type: ignore[arg-type]
+            self.dao.actualizar_precio(self.id_de(medicamento), 10**20)
         self.assertIsInstance(error.exception.__cause__, OverflowError)
-        self.assertIsNone(nuevo.id_medicamento)
 
 
 # ======================================================================
@@ -185,6 +185,20 @@ class TestLeer(BaseMedicamentoDAO):
             self.nombres(self.dao.listar_todos()),
             ["AMOXICILINA", "IVERMECTINA", "MELOXICAM"],
         )
+
+    def test_listar_por_ids_trae_solo_esos(self) -> None:
+        # Lo usa ConsultaDAO: solo los medicamentos de las recetas que leyó
+        amoxicilina = self.guardar("Amoxicilina")
+        self.guardar("Meloxicam")
+        ivermectina = self.guardar("Ivermectina")
+        ids = [self.id_de(ivermectina), self.id_de(amoxicilina), 99]
+        self.assertEqual(
+            self.nombres(self.dao.listar_por_ids(ids)), ["AMOXICILINA", "IVERMECTINA"]
+        )
+        # Lo que no puede ser ID se descarta (un ataque es solo un texto más)
+        for ids in ([], ["1 OR 1=1", "' OR '1'='1", True, 1.0, None, 0, 10**20]):
+            with self.subTest(ids=ids):
+                self.assertEqual(self.dao.listar_por_ids(ids), [])
 
     def test_estricto_lanza_error_si_no_existe(self) -> None:
         self.guardar()
@@ -309,10 +323,8 @@ class TestActualizar(BaseMedicamentoDAO):
         self.assertEqual((leido.precio, leido.stock), (2000, 2))
 
     def test_inexistente_o_sin_guardar(self) -> None:
-        for medicamento in (Medicamento("X", 1, 1, 99), Medicamento("X", 1, 1)):
-            with self.subTest(id=medicamento.id_medicamento):
-                with self.assertRaises(ElementoNoEncontradoError):
-                    self.dao.actualizar(medicamento)
+        with self.assertRaises(ElementoNoEncontradoError):
+            self.dao.actualizar(Medicamento(99, "X", 1, 1))
 
     def test_no_puede_tomar_el_nombre_de_otro(self) -> None:
         self.guardar("Uno")
@@ -451,22 +463,20 @@ class TestSeguridad(BaseMedicamentoDAO):
 
     def test_inyeccion_al_insertar_se_guarda_como_simple_texto(self) -> None:
         ataque = "X'); DROP TABLE MEDICAMENTO; --"
-        # 1a barrera: el MODELO ya no lo acepta como nombre (lista blanca)
-        with self.assertRaises(ValueError):
-            Medicamento(ataque, 5000, 1)
-        # 2a barrera: aunque llegara al DAO (objeto "imitación", como un
-        # bug), los '?' lo guardan como TEXTO y la tabla sigue ahí
-        falso = SimpleNamespace(
-            id_medicamento=None, nombre_comercial=ataque, precio=5000, stock=1
-        )
-        falso.asignar_id = lambda valor: None
-        self.dao.insertar(falso)  # type: ignore[arg-type]
+        # 1a barrera: el MODELO no lo acepta como nombre (lista blanca), y el
+        # DAO lo limpia con el modelo antes del INSERT
+        with self.assertRaises(DatosInvalidosError):
+            self.dao.insertar(ataque, 5000, 1)
+        # 2a barrera: aunque llegara a la BD (cambio de nombre directo), los
+        # '?' lo guardan como TEXTO y la tabla sigue ahí
+        medicamento = self.dao.listar_todos()[0]
+        self.dao.actualizar_nombre(self.id_de(medicamento), ataque)
         with self.conexion.obtener_conexion() as conn:
             nombres = [
                 fila[0]
                 for fila in conn.execute("SELECT nombre_comercial FROM MEDICAMENTO")
             ]
-        self.assertEqual(len(nombres), 3)  # Amoxicilina, Meloxicam y el ataque
+        self.assertEqual(len(nombres), 2)  # la tabla sigue con sus dos filas
         self.assertIn(ataque, nombres)
 
     def test_error_de_bd_no_muestra_detalles_tecnicos(self) -> None:

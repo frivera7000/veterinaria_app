@@ -4,13 +4,16 @@ errores de SQLite y arma objetos desde filas. Abstracta: cada hijo debe
 escribir su crear_tabla().
 """
 
+import json
 import sqlite3
 from abc import ABC, abstractmethod
+from collections.abc import Callable, Iterable
 from datetime import date
 from typing import Any, TypeVar
 
 from database import ConexionDB
 from exceptions import (
+    DatosInvalidosError,
     ElementoDuplicadoError,
     PersistenciaError,
     ReferenciaIntegridadError,
@@ -85,13 +88,22 @@ class BaseDAO(ABC):
         )
 
     @staticmethod
-    def _construir(clase: type[T], **datos: Any) -> T:
+    def _construir(clase: type[T], *valores: Any, **datos: Any) -> T:
         """Crea el objeto por su CONSTRUCTOR (vuelve a validar). Una fila dañada
         da PersistenciaError en vez de cerrar el programa."""
         try:
-            return clase(**datos)
+            return clase(*valores, **datos)
         except ValueError as error:
             raise PersistenciaError(DATO_DANADO) from error
+
+    @staticmethod
+    def _limpiar(validar: Callable[..., T], *datos: Any) -> T:
+        """Datos de un registro NUEVO, limpios por el modelo (validar_datos)
+        antes del INSERT; ValueError -> DatosInvalidosError."""
+        try:
+            return validar(*datos)
+        except ValueError as error:
+            raise DatosInvalidosError(str(error)) from error
 
     @staticmethod
     def _texto_a_fecha(texto: object) -> date:
@@ -110,3 +122,11 @@ class BaseDAO(ABC):
         if not isinstance(id_buscado, int) or isinstance(id_buscado, bool):
             return False
         return 0 < id_buscado <= ID_MAXIMO
+
+    @classmethod
+    def _ids_en_json(cls, ids: Iterable[object]) -> str | None:
+        """IDs -> texto JSON '[2, 7]' para "IN (SELECT value FROM json_each(?))".
+        La lista viaja como UN dato '?': el SQL no cambia con la cantidad.
+        Descarta lo que no puede ser ID; None si no queda ninguno."""
+        validos = sorted({i for i in ids if cls._es_id_posible(i)})
+        return json.dumps(validos) if validos else None

@@ -10,6 +10,7 @@ from pathlib import Path
 from dao import PropietarioDAO
 from database import ConexionDB
 from exceptions import (
+    DatosInvalidosError,
     ElementoDuplicadoError,
     ElementoNoEncontradoError,
     PersistenciaError,
@@ -31,9 +32,7 @@ class BasePropietarioDAO(unittest.TestCase):
         self.carpeta.cleanup()
 
     def guardar(self, rut=RUT_1, nombre="María José", apellido="Núñez"):
-        propietario = Propietario(rut, nombre, apellido, "912345678", "Los Ángeles")
-        self.dao.insertar(propietario)
-        return propietario
+        return self.dao.insertar(rut, nombre, apellido, "912345678", "Los Ángeles")
 
     def id_de(self, propietario: Propietario) -> int:
         assert propietario.id_propietario is not None
@@ -73,6 +72,7 @@ class TestTabla(BasePropietarioDAO):
             "email sin arroba": ("email", "ana.x.cl"),
             "email con mayúsculas": ("email", "Ana@x.cl"),
             "email con espacio": ("email", "ana pe@x.cl"),
+            "email nulo": ("email", None),
         }
         columnas = ["rut", "nombre", "apellido", "telefono", "comuna", "email"]
         for caso, (columna, valor) in invalidos.items():
@@ -83,8 +83,8 @@ class TestTabla(BasePropietarioDAO):
                     self.ejecutar_sql(sql, datos)
         # Con los datos válidos sí entra (los casos fallaron por SU dato)
         self.ejecutar_sql(sql, validos)
-        # El email es opcional: NULL también entra
-        self.ejecutar_sql(sql, [RUT_2, "Pedro", "Díaz", "912345678", "Temuco", None])
+        # Sin correo = '' (NULL ya no entra: el dominio no usa None)
+        self.ejecutar_sql(sql, [RUT_2, "Pedro", "Díaz", "912345678", "Temuco", ""])
 
 
 class TestInsertarYLeer(BasePropietarioDAO):
@@ -100,34 +100,33 @@ class TestInsertarYLeer(BasePropietarioDAO):
         self.assertEqual(leido.mascotas, [])
 
     def test_guarda_y_lee_comuna_y_email(self) -> None:
-        con_email = Propietario(
-            RUT_1, "Ana", "Pérez", "912345678", "san pedro de la paz", "ANA@Mail.CL"
+        con_email = self.dao.insertar(
+            RUT_1, "Ana", "Pérez", "912345678", "san pedro de la paz", "ANA@Example.COM"
         )
-        sin_email = Propietario(RUT_2, "Pedro", "Díaz", "912345678", "ñuñoa")
-        self.dao.insertar(con_email)
-        self.dao.insertar(sin_email)
+        sin_email = self.dao.insertar(RUT_2, "Pedro", "Díaz", "912345678", "ñuñoa")
         uno = self.dao.obtener_por_id_estricto(self.id_de(con_email))
         dos = self.dao.obtener_por_id_estricto(self.id_de(sin_email))
         self.assertEqual(uno.comuna, "San Pedro de la Paz")
-        self.assertEqual(uno.email, "ana@mail.cl")
-        self.assertEqual((dos.comuna, dos.email), ("Ñuñoa", None))  # NULL -> None
+        self.assertEqual(uno.email, "ana@example.com")
+        self.assertEqual((dos.comuna, dos.email), ("Ñuñoa", ""))  # sin correo
 
     def test_rut_duplicado(self) -> None:
         self.guardar(RUT_1)
-        # El modelo normaliza "12.345.678-5" -> RUT_1 antes de llegar al DAO
-        repetido = Propietario(
-            "12.345.678-5", "Otro", "Distinto", "987654321", "Los Ángeles"
-        )
+        # El modelo normaliza "12.345.678-5" -> RUT_1 antes del INSERT
         with self.assertRaises(ElementoDuplicadoError) as error:
-            self.dao.insertar(repetido)
+            self.dao.insertar(
+                "12.345.678-5", "Otro", "Distinto", "987654321", "Los Ángeles"
+            )
         self.assertIn("RUT", str(error.exception))
-        self.assertIsNone(repetido.id_propietario)
         self.assertEqual(len(self.dao.listar_todos()), 1)
 
-    def test_no_inserta_dos_veces_el_mismo_objeto(self) -> None:
-        propietario = self.guardar()
-        with self.assertRaises(PersistenciaError):
-            self.dao.insertar(propietario)
+    def test_datos_invalidos_no_llegan_a_la_bd(self) -> None:
+        with self.assertRaises(DatosInvalidosError):
+            self.dao.insertar(RUT_1, "Ana", "Pérez", "912345678", "Comuna Falsa")
+        with self.assertRaises(DatosInvalidosError):  # sin ID no existe un propietario
+            datos = (RUT_1, "Ana", "Pérez", "912345678", "Talca")
+            Propietario(None, *datos)  # type: ignore[arg-type]
+        self.assertEqual(self.dao.listar_todos(), [])
 
     def test_listar_en_orden_de_registro(self) -> None:
         self.guardar(RUT_1, apellido="Zúñiga")
@@ -135,6 +134,16 @@ class TestInsertarYLeer(BasePropietarioDAO):
         self.assertEqual(
             [p.apellido for p in self.dao.listar_todos()], ["Zúñiga", "Ávila"]
         )
+
+    def test_listar_por_ids(self) -> None:
+        primero = self.guardar(RUT_1)
+        self.guardar(RUT_2)
+        tercero = self.guardar(RUT_3)
+        ids = [self.id_de(tercero), self.id_de(primero), 99]
+        self.assertEqual([p.rut for p in self.dao.listar_por_ids(ids)], [RUT_1, RUT_3])
+        for raros in ([], ["1 OR 1=1", "' OR '1'='1", True, 1.0, None, 0]):
+            with self.subTest(ids=raros):
+                self.assertEqual(self.dao.listar_por_ids(raros), [])
 
     def test_obtener_por_rut(self) -> None:
         guardado = self.guardar(RUT_3)
@@ -175,7 +184,7 @@ class TestActualizar(BasePropietarioDAO):
         propietario.apellido = "González"
         propietario.telefono = "987654321"
         propietario.comuna = "Nacimiento"
-        propietario.email = "ana@gmail.com"
+        propietario.email = "ana@example.com"
         self.dao.actualizar(propietario)
 
         leido = self.dao.obtener_por_id_estricto(self.id_de(propietario))
@@ -183,13 +192,13 @@ class TestActualizar(BasePropietarioDAO):
             (leido.rut, leido.nombre, leido.apellido, leido.telefono),
             (RUT_3, "Ana", "González", "987654321"),
         )
-        self.assertEqual((leido.comuna, leido.email), ("Nacimiento", "ana@gmail.com"))
+        self.assertEqual((leido.comuna, leido.email), ("Nacimiento", "ana@example.com"))
 
-        # Quitar el email también se guarda (queda NULL)
-        propietario.email = None
+        # Quitar el email también se guarda (queda '')
+        propietario.email = ""
         self.dao.actualizar(propietario)
         leido = self.dao.obtener_por_id_estricto(self.id_de(propietario))
-        self.assertIsNone(leido.email)
+        self.assertEqual(leido.email, "")
         # El ID no cambió y el RUT viejo quedó libre
         self.assertIs(self.dao.existe_rut(RUT_1), False)
 
@@ -210,13 +219,9 @@ class TestActualizar(BasePropietarioDAO):
         )
 
     def test_inexistente(self) -> None:
-        for propietario in (
-            Propietario(RUT_1, "Ana", "Pérez", "912345678", "Temuco", None, 99),
-            Propietario(RUT_1, "Ana", "Pérez", "912345678", "Temuco"),  # sin guardar
-        ):
-            with self.subTest(id=propietario.id_propietario):
-                with self.assertRaises(ElementoNoEncontradoError):
-                    self.dao.actualizar(propietario)
+        fantasma = Propietario(99, RUT_1, "Ana", "Pérez", "912345678", "Temuco")
+        with self.assertRaises(ElementoNoEncontradoError):
+            self.dao.actualizar(fantasma)
 
 
 class TestEliminar(BasePropietarioDAO):

@@ -5,6 +5,7 @@ ElementoNoEncontradoError, las búsquedas dan lista y las preguntas bool.
 """
 
 import sqlite3
+from collections.abc import Iterable
 
 from dao.base_dao import ERRORES_BD, BaseDAO
 from exceptions import (
@@ -59,33 +60,27 @@ class MedicamentoDAO(BaseDAO):
     # ------------------------------------------------------------------
     # C: CREATE
     # ------------------------------------------------------------------
-    def insertar(self, medicamento: Medicamento) -> None:
-        """Guarda un medicamento nuevo y le asigna el ID de la BD."""
-        if medicamento.id_medicamento is not None:
-            raise PersistenciaError("El medicamento ya está guardado.")
+    def insertar(self, nombre_comercial: str, precio: int, stock: int) -> Medicamento:
+        """Guarda un medicamento nuevo y lo DEVUELVE armado con el ID de la BD
+        (el objeto nace ya guardado: nunca existe sin ID)."""
+        datos = self._limpiar(
+            Medicamento.validar_datos, nombre_comercial, precio, stock
+        )
         sql = """
             INSERT INTO MEDICAMENTO (nombre_comercial, precio, stock)
             VALUES (?, ?, ?);
         """
         try:
             with self._conexion_db.obtener_conexion() as conn:
-                cursor = conn.execute(
-                    sql,
-                    (
-                        medicamento.nombre_comercial,
-                        medicamento.precio,
-                        medicamento.stock,
-                    ),
-                )
-                id_nuevo = cursor.lastrowid
+                id_nuevo = conn.execute(sql, datos).lastrowid
+                if id_nuevo is None:
+                    raise PersistenciaError(ID_NO_ENTREGADO)
+                # Dentro del with: si algo falla, el INSERT se deshace
+                return self._construir(Medicamento, id_nuevo, *datos)
         except ERRORES_BD as error:
             raise self._traducir_error(
                 error, "guardar el medicamento", duplicado=MEDICAMENTO_DUPLICADO
             ) from error
-        if id_nuevo is None:
-            raise PersistenciaError(ID_NO_ENTREGADO)
-        # Después del with (ya hubo commit): nunca un ID que no está en la BD
-        medicamento.asignar_id(id_nuevo)
 
     # ------------------------------------------------------------------
     # R: READ
@@ -100,6 +95,25 @@ class MedicamentoDAO(BaseDAO):
         try:
             with self._conexion_db.obtener_conexion() as conn:
                 filas = conn.execute(sql).fetchall()
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "leer los medicamentos") from error
+        return [self._fila_a_medicamento(fila) for fila in filas]
+
+    def listar_por_ids(self, ids: Iterable[int]) -> list[Medicamento]:
+        """Solo los medicamentos con esos IDs (los que no existen no vienen).
+        Lo usa ConsultaDAO para no traer TODO el catálogo."""
+        ids_json = self._ids_en_json(ids)
+        if ids_json is None:
+            return []
+        sql = """
+            SELECT id_medicamento, nombre_comercial, precio, stock
+            FROM MEDICAMENTO
+            WHERE id_medicamento IN (SELECT value FROM json_each(?))
+            ORDER BY id_medicamento;
+        """
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                filas = conn.execute(sql, (ids_json,)).fetchall()
         except ERRORES_BD as error:
             raise self._traducir_error(error, "leer los medicamentos") from error
         return [self._fila_a_medicamento(fila) for fila in filas]

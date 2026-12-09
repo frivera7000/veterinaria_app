@@ -14,6 +14,7 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest.mock import patch
 
 from dao import (
     ConsultaDAO,
@@ -25,6 +26,7 @@ from dao import (
     VeterinarioDAO,
 )
 from exceptions import (
+    DatosInvalidosError,
     ElementoDuplicadoError,
     ElementoNoEncontradoError,
     OperacionInvalidaError,
@@ -34,15 +36,12 @@ from exceptions import (
 )
 from models import (
     Consulta,
-    DetalleConsulta,
     EstadoConsulta,
     Mascota,
     Medicamento,
-    Propietario,
     RecetaMedica,
-    Veterinario,
 )
-from services import ClinicaService
+from services import CatalogoService
 from tests.test_veterinario_dao import ConexionQueCuenta
 
 GENERAL, PERRO = 1, 1
@@ -55,33 +54,32 @@ class BaseConsultaDAO(unittest.TestCase):
         self.conexion = ConexionQueCuenta(Path(self.carpeta.name) / "prueba.db")
         # Padres antes que hijos
         especialidades = EspecialidadDAO(self.conexion)
-        especialidades.cargar_catalogo(ClinicaService.crear_catalogo_especialidades())
+        especialidades.cargar_catalogo(CatalogoService.crear_catalogo_especialidades())
         especies = EspecieDAO(self.conexion)
-        especies.cargar_catalogo(ClinicaService.crear_catalogo_especies())
+        especies.cargar_catalogo(CatalogoService.crear_catalogo_especies())
         perro = especies.obtener_por_id_estricto(PERRO)
 
-        ana = Propietario("12345678-5", "Ana", "Pérez", "912345678", "Los Ángeles")
-        PropietarioDAO(self.conexion).insertar(ana)
-        self.firulais = Mascota("Firulais", date(2020, 1, 1), perro)
-        assert ana.id_propietario is not None
-        MascotaDAO(self.conexion).insertar(self.firulais, ana.id_propietario)
+        ana = PropietarioDAO(self.conexion).insertar(
+            "12345678-5", "Ana", "Pérez", "912345678", "Los Ángeles"
+        )
+        self.firulais = MascotaDAO(self.conexion).insertar(
+            ana.id_propietario, "Firulais", date(2020, 1, 1), perro
+        )
 
         self.veterinarios = VeterinarioDAO(self.conexion)
-        self.carlos = Veterinario(
+        carlos = self.veterinarios.insertar(
             "11111111-1",
             "Carlos",
             "Soto",
             "987654321",
             [especialidades.obtener_por_id_estricto(GENERAL)],
         )
-        self.carlos.agregar_especie_atendida(perro)
-        self.veterinarios.insertar(self.carlos)
+        self.veterinarios.asignar_especie(carlos.id_veterinario, PERRO)
+        self.carlos = self.veterinarios.obtener_por_id_estricto(carlos.id_veterinario)
 
         self.medicamentos = MedicamentoDAO(self.conexion)
-        self.amoxicilina = Medicamento("Amoxicilina", 5000, 10)
-        self.meloxicam = Medicamento("Meloxicam", 3000, 4)
-        self.medicamentos.insertar(self.amoxicilina)
-        self.medicamentos.insertar(self.meloxicam)
+        self.amoxicilina = self.medicamentos.insertar("Amoxicilina", 5000, 10)
+        self.meloxicam = self.medicamentos.insertar("Meloxicam", 3000, 4)
 
         self.dao = ConsultaDAO(self.conexion, self.veterinarios, self.medicamentos)
 
@@ -89,33 +87,38 @@ class BaseConsultaDAO(unittest.TestCase):
         self.carpeta.cleanup()
 
     # ---------- ayudantes (hacen lo mismo que hará el servicio) ----------
-    def agendar(self, valor_base: int = 20000) -> Consulta:
-        consulta = Consulta(FECHA, "Control", valor_base, self.carlos)
-        assert self.firulais.id_mascota is not None
-        self.dao.insertar(consulta, self.firulais.id_mascota)
-        return consulta
+    def agendar(
+        self,
+        valor_base: int = 20000,
+        fecha: date = FECHA,
+        mascota: Mascota | None = None,
+    ) -> Consulta:
+        """El DAO la guarda y la devuelve con su ID."""
+        mascota = mascota or self.firulais
+        return self.dao.insertar(
+            mascota.id_mascota, fecha, "Control", valor_base, self.carlos
+        )
 
-    @staticmethod
-    def diagnosticar(consulta: Consulta, diagnostico: str = "Otitis") -> None:
-        """Las reglas, en memoria (igual que el servicio): detalle + estado."""
-        consulta.registrar_detalle(DetalleConsulta(diagnostico, "Antibiótico"))
-        consulta.cambiar_estado(EstadoConsulta.EN_ATENCION)
+    def diagnosticar(self, consulta: Consulta, diagnostico: str = "Otitis") -> Consulta:
+        """Guarda el diagnóstico (AGENDADA -> EN_ATENCION) y la vuelve a leer."""
+        self.dao.registrar_detalle(consulta.id_consulta, diagnostico, "Antibiótico")
+        return self.leer(consulta)
 
     def en_atencion(self) -> Consulta:
-        consulta = self.agendar()
-        self.diagnosticar(consulta)
-        self.dao.registrar_detalle(consulta)
-        return consulta
+        return self.diagnosticar(self.agendar())
 
     def recetar(self, consulta: Consulta, medicamento=None, cantidad=2):
-        receta = RecetaMedica(cantidad, "1 c/12h", medicamento or self.amoxicilina)
+        """Guarda la línea y la suma también a ESE objeto (como al releerla)."""
+        receta = self.dao.insertar_receta(
+            consulta.detalle.id_detalle,
+            cantidad,
+            "1 c/12h",
+            medicamento or self.amoxicilina,
+        )
         consulta.agregar_receta(receta)
-        assert consulta.detalle is not None
-        self.dao.insertar_receta(consulta.detalle, receta)
         return receta
 
     def leer(self, consulta: Consulta) -> Consulta:
-        assert consulta.id_consulta is not None
         return self.dao.obtener_por_id_estricto(consulta.id_consulta)
 
     def completar(self, consulta: Consulta) -> None:
@@ -123,7 +126,6 @@ class BaseConsultaDAO(unittest.TestCase):
         self.dao.completar(consulta)  # guardar (DAO)
 
     def stock(self, medicamento: Medicamento) -> int:
-        assert medicamento.id_medicamento is not None
         return self.medicamentos.obtener_por_id_estricto(
             medicamento.id_medicamento
         ).stock
@@ -169,18 +171,18 @@ class TestTablas(BaseConsultaDAO):
 
     def test_la_bd_rechaza_recetas_invalidas(self) -> None:
         consulta = self.en_atencion()
-        assert consulta.detalle is not None
         sql = (
             "INSERT INTO RECETA_MEDICA (id_detalle, id_medicamento, cantidad,"
             " instrucciones, precio_cobrado) VALUES (?, ?, ?, ?, ?)"
         )
         id_detalle = consulta.detalle.id_detalle
         for caso, datos in {
-            "cantidad 0": (id_detalle, 1, 0, "1 c/12h", None),
-            "precio cobrado 0": (id_detalle, 1, 2, "1 c/12h", 0),
-            "instrucciones vacías": (id_detalle, 1, 2, "", None),
-            "medicamento inexistente": (id_detalle, 99, 2, "1 c/12h", None),
-            "detalle inexistente": (99, 1, 2, "1 c/12h", None),
+            "cantidad 0": (id_detalle, 1, 0, "1 c/12h", 0),
+            "precio cobrado negativo": (id_detalle, 1, 2, "1 c/12h", -1),
+            "precio cobrado nulo": (id_detalle, 1, 2, "1 c/12h", None),
+            "instrucciones vacías": (id_detalle, 1, 2, "", 0),
+            "medicamento inexistente": (id_detalle, 99, 2, "1 c/12h", 0),
+            "detalle inexistente": (99, 1, 2, "1 c/12h", 0),
         }.items():
             with self.subTest(caso=caso):
                 with self.assertRaises(sqlite3.IntegrityError):
@@ -209,7 +211,7 @@ class TestInsertarYLeer(BaseConsultaDAO):
         self.assertIsInstance(leida.fecha_consulta, date)
         self.assertEqual((leida.motivo, leida.valor_base), ("Control", 15000))
         self.assertEqual(leida.estado, EstadoConsulta.AGENDADA)
-        self.assertIsNone(leida.detalle)
+        self.assertIs(leida.tiene_detalle(), False)
         # El veterinario vuelve COMPLETO (lo arma el VeterinarioDAO)
         self.assertEqual(leida.veterinario.rut, "11111111-1")
         self.assertEqual(len(leida.veterinario.especialidades), 1)
@@ -225,7 +227,6 @@ class TestInsertarYLeer(BaseConsultaDAO):
     def test_listar_por_mascota_y_todas(self) -> None:
         self.agendar()
         self.agendar()
-        assert self.firulais.id_mascota is not None
         self.assertEqual(len(self.dao.listar_por_mascota(self.firulais.id_mascota)), 2)
         self.assertEqual(len(self.dao.listar_todas()), 2)
         self.assertEqual(self.dao.listar_por_mascota(99), [])  # nunca None
@@ -237,20 +238,23 @@ class TestInsertarYLeer(BaseConsultaDAO):
                     self.dao.obtener_por_id_estricto(id_inexistente)
 
     def test_mascota_inexistente_no_deja_nada(self) -> None:
-        consulta = Consulta(FECHA, "Control", 0, self.carlos)
         with self.assertRaises(ReferenciaIntegridadError):
-            self.dao.insertar(consulta, 99)
-        self.assertIsNone(consulta.id_consulta)
+            self.dao.insertar(99, FECHA, "Control", 0, self.carlos)
         self.assertEqual(self.dao.listar_todas(), [])
+        self.assertEqual(self.agendar().id_consulta, 1)  # no gastó el ID
 
-    def test_no_inserta_dos_veces_ni_con_detalle(self) -> None:
-        consulta = self.agendar()
-        with self.assertRaises(PersistenciaError):
-            self.dao.insertar(consulta, 1)
-        con_detalle = Consulta(FECHA, "Control", 0, self.carlos)
-        self.diagnosticar(con_detalle)
-        with self.assertRaises(PersistenciaError):
-            self.dao.insertar(con_detalle, 1)
+    def test_datos_invalidos_no_llegan_a_la_bd(self) -> None:
+        # El modelo limpia y valida ANTES del INSERT (validar_datos)
+        for caso, datos in {
+            "motivo vacío": (FECHA, "", 0, self.carlos),
+            "valor negativo": (FECHA, "Control", -1, self.carlos),
+            "sin veterinario": (FECHA, "Control", 0, "Carlos"),
+            "fecha como texto": ("2026-11-23", "Control", 0, self.carlos),
+        }.items():
+            with self.subTest(caso=caso):
+                with self.assertRaises(DatosInvalidosError):
+                    self.dao.insertar(self.firulais.id_mascota, *datos)
+        self.assertEqual(self.contar("SELECT COUNT(*) FROM CONSULTA"), 0)
 
     def test_leer_no_tiene_problema_n_mas_1(self) -> None:
         # 10 consultas con 2 recetas cada una: siempre las mismas 7 lecturas
@@ -269,7 +273,6 @@ class TestInsertarYLeer(BaseConsultaDAO):
         self.agendar(10000)
         self.agendar(20000)
         grupos = self.dao.agrupar_por_mascota()
-        assert self.firulais.id_mascota is not None
         self.assertEqual(list(grupos), [self.firulais.id_mascota])
         self.assertEqual(
             [c.valor_base for c in grupos[self.firulais.id_mascota]], [10000, 20000]
@@ -289,7 +292,6 @@ class TestInsertarYLeer(BaseConsultaDAO):
         self.recetar(consulta, cantidad=3)
         self.recetar(consulta, cantidad=3)
         detalle = self.leer(consulta).detalle
-        assert detalle is not None
         primera, segunda = detalle.recetas
         self.assertIs(primera.medicamento, segunda.medicamento)
 
@@ -304,19 +306,16 @@ class TestFiltrosEnLaBD(BaseConsultaDAO):
     def setUp(self) -> None:
         super().setUp()
         # Un segundo dueño con su perro, para ver que no se mezclan
-        pedro = Propietario("11111111-1", "Pedro", "Rojas", "987654321", "Talca")
-        PropietarioDAO(self.conexion).insertar(pedro)
-        self.rocky = Mascota("Rocky", date(2021, 5, 5), self.firulais.especie)
-        assert pedro.id_propietario is not None
-        MascotaDAO(self.conexion).insertar(self.rocky, pedro.id_propietario)
+        pedro = PropietarioDAO(self.conexion).insertar(
+            "11111111-1", "Pedro", "Rojas", "987654321", "Talca"
+        )
+        self.rocky = MascotaDAO(self.conexion).insertar(
+            pedro.id_propietario, "Rocky", date(2021, 5, 5), self.firulais.especie
+        )
         self.id_pedro = pedro.id_propietario
 
     def agendar_el(self, fecha: date, mascota: Mascota | None = None) -> Consulta:
-        consulta = Consulta(fecha, "Control", 20000, self.carlos)
-        mascota = mascota or self.firulais
-        assert mascota.id_mascota is not None
-        self.dao.insertar(consulta, mascota.id_mascota)
-        return consulta
+        return self.agendar(20000, fecha, mascota)
 
     def test_agrupar_del_propietario_trae_solo_sus_mascotas(self) -> None:
         self.agendar_el(FECHA)
@@ -324,7 +323,7 @@ class TestFiltrosEnLaBD(BaseConsultaDAO):
         grupos = self.dao.agrupar_por_mascota_del_propietario(self.id_pedro)
         self.assertEqual(list(grupos), [self.rocky.id_mascota])  # Firulais no
         self.assertEqual(
-            [c.id_consulta for c in grupos[self.rocky.id_mascota or 0]],
+            [c.id_consulta for c in grupos[self.rocky.id_mascota]],
             [de_rocky.id_consulta],
         )
         self.assertEqual(self.dao.agrupar_por_mascota_del_propietario(99), {})
@@ -336,9 +335,7 @@ class TestFiltrosEnLaBD(BaseConsultaDAO):
         self.agendar_el(date(2026, 12, 1))  # antes de la fecha: no sale
         atendida = self.agendar_el(date(2026, 12, 15))
         self.diagnosticar(atendida)  # EN_ATENCION: ya no está agendada
-        self.dao.registrar_detalle(atendida)
         cancelada = self.agendar_el(date(2026, 12, 16))
-        assert cancelada.id_consulta is not None
         self.dao.cancelar(cancelada.id_consulta)
 
         leidas = self.dao.listar_agendadas_desde(date(2026, 12, 10))
@@ -349,29 +346,107 @@ class TestFiltrosEnLaBD(BaseConsultaDAO):
         )
         self.assertEqual(self.dao.listar_agendadas_desde(date(2027, 1, 1)), [])
 
+    def test_listar_por_estados_filtra_en_la_bd(self) -> None:
+        agendada = self.agendar_el(FECHA)
+        atendida = self.agendar_el(FECHA)
+        atendida = self.diagnosticar(atendida)
+        self.recetar(atendida)
+        cancelada = self.agendar_el(FECHA)
+        self.dao.cancelar(cancelada.id_consulta)
+
+        def en(*estados: EstadoConsulta) -> list:
+            return [c.id_consulta for c in self.dao.listar_por_estados(estados)]
+
+        self.assertEqual(en(EstadoConsulta.AGENDADA), [agendada.id_consulta])
+        self.assertEqual(
+            en(EstadoConsulta.EN_ATENCION, EstadoConsulta.CANCELADA),
+            [atendida.id_consulta, cancelada.id_consulta],
+        )
+        # Con su detalle y receta; las 3 lecturas propias filtran por estado
+        self.conexion.selects.clear()
+        (leida,) = self.dao.listar_por_estados([EstadoConsulta.EN_ATENCION])
+        self.assertEqual(len(leida.detalle.recetas), 1)
+        propias = [
+            sql
+            for sql in self.conexion.selects
+            if "FROM CONSULTA" in sql
+            or "FROM DETALLE_CONSULTA" in sql
+            or "FROM RECETA_MEDICA" in sql
+        ]
+        self.assertEqual(len(propias), 3)
+        for sql in propias:
+            self.assertIn("""json_each('["EN_ATENCION"]')""", sql)
+        # Sin estados válidos: [] sin ir a la BD
+        self.conexion.selects.clear()
+        for raros in ([], ["AGENDADA"], [None]):
+            with self.subTest(estados=raros):
+                self.assertEqual(self.dao.listar_por_estados(raros), [])
+        self.assertEqual(self.conexion.selects, [])
+
+    def test_dueno_y_mascota_solo_de_esas_consultas(self) -> None:
+        mascotas = MascotaDAO(self.conexion)
+        primera = self.agendar_el(FECHA)
+        de_rocky = self.agendar_el(FECHA, self.rocky)
+        segunda = self.agendar_el(FECHA)
+        ids = [segunda.id_consulta, primera.id_consulta, 99]
+        grupos = mascotas.agrupar_por_consulta(ids)
+        self.assertEqual(list(grupos), [primera.id_consulta, segunda.id_consulta])
+        id_dueno, firulais = grupos[primera.id_consulta]
+        self.assertEqual(firulais.nombre, "Firulais")
+        self.assertNotEqual(id_dueno, self.id_pedro)
+        self.assertIs(grupos[segunda.id_consulta][1], firulais)  # mismo objeto
+        de_pedro = mascotas.agrupar_por_consulta([de_rocky.id_consulta])
+        self.assertEqual(de_pedro[de_rocky.id_consulta][0], self.id_pedro)
+        self.conexion.selects.clear()
+        for raros in ([], ["1 OR 1=1", True, 1.0, None, 0]):
+            with self.subTest(ids=raros):
+                self.assertEqual(mascotas.agrupar_por_consulta(raros), {})
+        self.assertEqual(self.conexion.selects, [])
+
+    def test_lee_solo_el_veterinario_y_los_medicamentos_que_usa(self) -> None:
+        # Antes traía TODOS los vets y TODO el catálogo para armar una consulta
+        consulta = self.en_atencion()
+        self.recetar(consulta, self.meloxicam)
+        self.recetar(consulta, self.meloxicam)
+        todos = AssertionError("no debe pedir la lista completa")
+        with (
+            patch.object(self.veterinarios, "listar_todos", side_effect=todos),
+            patch.object(self.medicamentos, "listar_todos", side_effect=todos),
+            patch.object(
+                self.veterinarios,
+                "listar_por_ids",
+                wraps=self.veterinarios.listar_por_ids,
+            ) as vets,
+            patch.object(
+                self.medicamentos,
+                "listar_por_ids",
+                wraps=self.medicamentos.listar_por_ids,
+            ) as meds,
+        ):
+            leida = self.leer(consulta)
+        self.assertEqual(set(vets.call_args.args[0]), {self.carlos.id_veterinario})
+        self.assertEqual(set(meds.call_args.args[0]), {self.meloxicam.id_medicamento})
+        primera, segunda = leida.detalle.recetas
+        self.assertEqual(primera.medicamento.nombre_comercial, "MELOXICAM")
+        self.assertIs(primera.medicamento, segunda.medicamento)  # mapa de identidad
+
     def test_contar_por_veterinario_y_por_medicamento(self) -> None:
         # IDs distintos a propósito (vet 2 / mascota 1): si el COUNT mirara la
         # columna equivocada, el número cambiaría
-        luisa = Veterinario(
+        luisa = self.veterinarios.insertar(
             "7654321-6", "Luisa", "Mora", "912345678", self.carlos.especialidades
         )
-        self.veterinarios.insertar(luisa)
-        assert luisa.id_veterinario is not None and self.carlos.id_veterinario
         self.agendar_el(FECHA, self.rocky)  # Carlos (1) atiende a Rocky (2)
         consulta = self.agendar_el(FECHA, self.rocky)
-        de_luisa = Consulta(FECHA, "Control", 20000, luisa)
-        assert self.firulais.id_mascota is not None
-        self.dao.insertar(de_luisa, self.firulais.id_mascota)
+        self.dao.insertar(self.firulais.id_mascota, FECHA, "Control", 20000, luisa)
         self.assertEqual(self.dao.contar_por_veterinario(self.carlos.id_veterinario), 2)
         self.assertEqual(self.dao.contar_por_veterinario(luisa.id_veterinario), 1)
         self.assertEqual(self.dao.contar_por_veterinario(99), 0)
 
-        self.diagnosticar(consulta)
-        self.dao.registrar_detalle(consulta)
+        consulta = self.diagnosticar(consulta)
         self.recetar(consulta)
         self.recetar(consulta)
         self.recetar(consulta, self.meloxicam)
-        assert self.amoxicilina.id_medicamento and self.meloxicam.id_medicamento
         contar = self.dao.contar_recetas_con_medicamento
         self.assertEqual(contar(self.amoxicilina.id_medicamento), 2)
         self.assertEqual(contar(self.meloxicam.id_medicamento), 1)
@@ -392,52 +467,53 @@ class TestFiltrosEnLaBD(BaseConsultaDAO):
 class TestRegistrarDetalle(BaseConsultaDAO):
     def test_guarda_el_detalle_y_cambia_el_estado_juntos(self) -> None:
         consulta = self.en_atencion()
-        assert consulta.detalle is not None
         self.assertEqual(consulta.detalle.id_detalle, 1)
         leida = self.leer(consulta)
         self.assertEqual(leida.estado, EstadoConsulta.EN_ATENCION)
-        assert leida.detalle is not None
         self.assertEqual(leida.detalle.diagnostico, "Otitis")
+
+    def test_devuelve_el_detalle_con_el_id_de_la_bd(self) -> None:
+        self.en_atencion()
+        segunda = self.agendar()
+        detalle = self.dao.registrar_detalle(segunda.id_consulta, "Sarna", "Baño")
+        self.assertEqual((detalle.id_detalle, detalle.diagnostico), (2, "Sarna"))
+        self.assertEqual(self.leer(segunda).detalle.id_detalle, 2)
 
     def test_dos_ventanas_registran_el_diagnostico(self) -> None:
         consulta = self.agendar()
         ventana_1, ventana_2 = self.leer(consulta), self.leer(consulta)
         self.diagnosticar(ventana_1, "Otitis")
-        self.dao.registrar_detalle(ventana_1)
         # La segunda no se enteró: en SU objeto seguía AGENDADA
-        self.diagnosticar(ventana_2, "Sarna")
+        self.assertEqual(ventana_2.estado, EstadoConsulta.AGENDADA)
         with self.assertRaises(OperacionInvalidaError):
-            self.dao.registrar_detalle(ventana_2)
+            self.diagnosticar(ventana_2, "Sarna")
         # Queda el primer diagnóstico, uno solo
         detalle = self.leer(consulta).detalle
-        assert detalle is not None
         self.assertEqual(detalle.diagnostico, "Otitis")
         self.assertEqual(self.contar("SELECT COUNT(*) FROM DETALLE_CONSULTA"), 1)
 
     def test_consulta_cancelada_en_otra_ventana(self) -> None:
         consulta = self.agendar()
-        assert consulta.id_consulta is not None
         self.dao.cancelar(consulta.id_consulta)
-        self.diagnosticar(consulta)
         with self.assertRaises(OperacionInvalidaError):
-            self.dao.registrar_detalle(consulta)
+            self.diagnosticar(consulta)
         self.assertEqual(self.contar("SELECT COUNT(*) FROM DETALLE_CONSULTA"), 0)
 
     def test_consulta_inexistente(self) -> None:
-        fantasma = Consulta(FECHA, "Control", 0, self.carlos, id_consulta=99)
-        self.diagnosticar(fantasma)
         with self.assertRaises(ElementoNoEncontradoError):
-            self.dao.registrar_detalle(fantasma)
+            self.dao.registrar_detalle(99, "Otitis", "Antibiótico")
 
-    def test_objeto_que_no_paso_por_las_reglas(self) -> None:
-        sin_detalle = self.agendar()
-        a_medias = self.agendar()
-        a_medias.registrar_detalle(DetalleConsulta("Otitis", "Nada"))  # sin estado
-        for consulta in (sin_detalle, a_medias):
-            with self.subTest(id=consulta.id_consulta):
-                with self.assertRaises(PersistenciaError):
-                    self.dao.registrar_detalle(consulta)
+    def test_datos_invalidos_no_llegan_a_la_bd(self) -> None:
+        consulta = self.agendar()
+        for diagnostico, tratamiento in (("", "Nada"), ("Otitis", "  "), (5, "x")):
+            with self.subTest(diagnostico=diagnostico, tratamiento=tratamiento):
+                with self.assertRaises(DatosInvalidosError):
+                    self.dao.registrar_detalle(
+                        consulta.id_consulta, diagnostico, tratamiento
+                    )
         self.assertEqual(self.contar("SELECT COUNT(*) FROM DETALLE_CONSULTA"), 0)
+        # Ni siquiera cambió el estado (todo o nada)
+        self.assertEqual(self.leer(consulta).estado, EstadoConsulta.AGENDADA)
 
 
 # ======================================================================
@@ -449,11 +525,10 @@ class TestRecetas(BaseConsultaDAO):
         receta = self.recetar(consulta, self.meloxicam, cantidad=3)
         self.assertEqual(receta.id_receta_medica, 1)
         detalle = self.leer(consulta).detalle
-        assert detalle is not None
         (leida,) = detalle.recetas
         self.assertEqual(leida.medicamento.nombre_comercial, "MELOXICAM")
         self.assertEqual(leida.cantidad, 3)
-        self.assertIsNone(leida.precio_cobrado)  # todavía no se cobra
+        self.assertIs(leida.fue_despachada, False)  # todavía no se cobra
 
     def test_actualizar_y_eliminar(self) -> None:
         consulta = self.en_atencion()
@@ -461,22 +536,19 @@ class TestRecetas(BaseConsultaDAO):
         otra = self.recetar(consulta, self.meloxicam)
         consulta.modificar_receta(receta, 5, "1 c/8h")
         self.dao.actualizar_receta(receta)
-        assert otra.id_receta_medica is not None
         self.dao.eliminar_receta(otra.id_receta_medica)
         detalle = self.leer(consulta).detalle
-        assert detalle is not None
         (leida,) = detalle.recetas
         self.assertEqual((leida.cantidad, leida.instrucciones), (5, "1 c/8h"))
 
     def test_no_se_tocan_recetas_si_la_consulta_no_esta_en_atencion(self) -> None:
         consulta = self.en_atencion()
         receta = self.recetar(consulta)
-        assert consulta.detalle is not None and receta.id_receta_medica is not None
         self.completar(consulta)
-        nueva = RecetaMedica(1, "1 c/12h", self.meloxicam)
         with self.assertRaises(OperacionInvalidaError):
-            self.dao.insertar_receta(consulta.detalle, nueva)
-        self.assertIsNone(nueva.id_receta_medica)
+            self.dao.insertar_receta(
+                consulta.detalle.id_detalle, 1, "1 c/12h", self.meloxicam
+            )
         with self.assertRaises(OperacionInvalidaError):
             self.dao.actualizar_receta(receta)
         with self.assertRaises(OperacionInvalidaError):
@@ -486,40 +558,42 @@ class TestRecetas(BaseConsultaDAO):
     def test_receta_inexistente(self) -> None:
         with self.assertRaises(ElementoNoEncontradoError):
             self.dao.eliminar_receta(99)
-        fantasma = RecetaMedica(1, "1 c/12h", self.amoxicilina, id_receta_medica=99)
+        fantasma = RecetaMedica(99, 1, "1 c/12h", self.amoxicilina)
         with self.assertRaises(ElementoNoEncontradoError):
             self.dao.actualizar_receta(fantasma)
 
     def test_medicamento_que_no_esta_en_la_bd(self) -> None:
         consulta = self.en_atencion()
-        assert consulta.detalle is not None
-        inventado = Medicamento("Inventado", 100, 5, id_medicamento=99)
+        inventado = Medicamento(99, "Inventado", 100, 5)
         with self.assertRaises(ReferenciaIntegridadError):
             self.dao.insertar_receta(
-                consulta.detalle, RecetaMedica(1, "1 c/12h", inventado)
+                consulta.detalle.id_detalle, 1, "1 c/12h", inventado
             )
 
-    def test_no_inserta_dos_veces_la_misma_receta(self) -> None:
+    def test_datos_invalidos_no_llegan_a_la_bd(self) -> None:
         consulta = self.en_atencion()
-        receta = self.recetar(consulta)
-        assert consulta.detalle is not None
-        with self.assertRaises(PersistenciaError):
-            self.dao.insertar_receta(consulta.detalle, receta)
+        for caso, datos in {
+            "cantidad 0": (0, "1 c/12h", self.amoxicilina),
+            "cantidad como texto": ("2", "1 c/12h", self.amoxicilina),
+            "sin indicaciones": (2, "", self.amoxicilina),
+            "sin medicamento": (2, "1 c/12h", "AMOXICILINA"),
+        }.items():
+            with self.subTest(caso=caso):
+                with self.assertRaises(DatosInvalidosError):
+                    self.dao.insertar_receta(consulta.detalle.id_detalle, *datos)
+        self.assertEqual(self.contar("SELECT COUNT(*) FROM RECETA_MEDICA"), 0)
 
     def test_medicamento_recetado_no_se_puede_eliminar(self) -> None:
         # Con la tabla RECETA_MEDICA REAL (antes se probaba con una de prueba)
         self.recetar(self.en_atencion())
-        assert self.amoxicilina.id_medicamento is not None
         with self.assertRaises(ReferenciaIntegridadError) as error:
             self.medicamentos.eliminar(self.amoxicilina.id_medicamento)
         self.assertIn("recetas", str(error.exception))
 
     def test_mascota_y_veterinario_con_consultas_no_se_eliminan(self) -> None:
         self.agendar()
-        assert self.carlos.id_veterinario is not None
         with self.assertRaises(ReferenciaIntegridadError):
             self.veterinarios.eliminar(self.carlos.id_veterinario)
-        assert self.firulais.id_mascota is not None
         with self.assertRaises(ReferenciaIntegridadError):
             MascotaDAO(self.conexion).eliminar(self.firulais.id_mascota)
 
@@ -537,7 +611,6 @@ class TestCompletar(BaseConsultaDAO):
         leida = self.leer(consulta)
         self.assertEqual(leida.estado, EstadoConsulta.COMPLETADA)
         self.assertEqual(self.stocks(), (5, 3))
-        assert leida.detalle is not None
         precios = [r.precio_cobrado for r in leida.detalle.recetas]
         self.assertEqual(precios, [5000, 5000, 3000])
 
@@ -579,8 +652,7 @@ class TestCompletar(BaseConsultaDAO):
         # Nada a medias: la segunda sigue EN_ATENCION, sin cobrar, stock 4
         leida = self.leer(segunda)
         self.assertEqual(leida.estado, EstadoConsulta.EN_ATENCION)
-        assert leida.detalle is not None
-        self.assertIsNone(leida.detalle.recetas[0].precio_cobrado)
+        self.assertIs(leida.detalle.recetas[0].fue_despachada, False)
         self.assertEqual(self.stock(self.amoxicilina), 4)
 
     def test_todo_o_nada_si_falta_un_medicamento(self) -> None:
@@ -613,7 +685,6 @@ class TestCompletar(BaseConsultaDAO):
         consulta = self.en_atencion()
         self.recetar(consulta, cantidad=3)
         ventana = self.leer(consulta)
-        assert consulta.id_consulta is not None
         self.dao.cancelar(consulta.id_consulta)  # la otra ventana cancela
         ventana.cambiar_estado(EstadoConsulta.COMPLETADA)
         with self.assertRaises(OperacionInvalidaError):
@@ -638,7 +709,6 @@ class TestCompletar(BaseConsultaDAO):
         consulta = self.en_atencion()
         receta = self.recetar(consulta, cantidad=2)
         ventana = self.leer(consulta)
-        assert receta.id_receta_medica is not None
         self.dao.eliminar_receta(receta.id_receta_medica)
         ventana.cambiar_estado(EstadoConsulta.COMPLETADA)
         with self.assertRaises(OperacionInvalidaError):
@@ -662,7 +732,6 @@ class TestCancelar(BaseConsultaDAO):
         self.recetar(en_atencion, cantidad=3)
         for consulta in (agendada, en_atencion):
             with self.subTest(id=consulta.id_consulta):
-                assert consulta.id_consulta is not None
                 self.dao.cancelar(consulta.id_consulta)
                 self.assertEqual(self.leer(consulta).estado, EstadoConsulta.CANCELADA)
         self.assertEqual(self.stock(self.amoxicilina), 10)  # no toca stock
@@ -670,7 +739,6 @@ class TestCancelar(BaseConsultaDAO):
     def test_no_se_cancela_una_terminada(self) -> None:
         consulta = self.en_atencion()
         self.completar(consulta)
-        assert consulta.id_consulta is not None
         with self.assertRaises(OperacionInvalidaError):
             self.dao.cancelar(consulta.id_consulta)
         self.assertEqual(self.leer(consulta).estado, EstadoConsulta.COMPLETADA)
@@ -716,8 +784,7 @@ class TestSeguridad(BaseConsultaDAO):
     def test_inyeccion_en_los_textos(self) -> None:
         # Los textos viajan por '?': se guardan tal cual, no se ejecutan
         ataque = "x'); DROP TABLE CONSULTA; --"
-        consulta = Consulta(FECHA, ataque, 0, self.carlos)
-        self.dao.insertar(consulta, 1)
+        consulta = self.dao.insertar(1, FECHA, ataque, 0, self.carlos)
         self.assertEqual(self.leer(consulta).motivo, ataque)
         self.assertEqual(len(self.dao.listar_todas()), 1)
 
@@ -726,10 +793,8 @@ class TestSeguridad(BaseConsultaDAO):
         # el UPDATE de estado pasa, pero el UNIQUE impide un segundo detalle
         self.en_atencion()
         self.ejecutar_sql("UPDATE CONSULTA SET estado = 'AGENDADA'")
-        fantasma = Consulta(FECHA, "Control", 0, self.carlos, id_consulta=1)
-        self.diagnosticar(fantasma, "Otra")
         with self.assertRaises(ElementoDuplicadoError) as error:
-            self.dao.registrar_detalle(fantasma)
+            self.dao.registrar_detalle(1, "Otra", "Antibiótico")
         self.assertNotIn("UNIQUE", str(error.exception))
 
 

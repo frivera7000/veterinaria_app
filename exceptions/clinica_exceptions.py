@@ -31,8 +31,10 @@ class OperacionInvalidaError(VetCareError):
     pass
 
 
-class DatosInvalidosError(VetCareError):
-    """El dato no cumple el formato o el rango (ej: teléfono de 8 dígitos)."""
+class DatosInvalidosError(VetCareError, ValueError):
+    """El dato no cumple el formato o el rango (ej: teléfono de 8 dígitos).
+    La lanzan los modelos y validaciones (excepción de dominio). También es
+    ValueError: un 'except ValueError' la sigue atrapando."""
 
     pass
 

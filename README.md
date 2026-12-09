@@ -68,9 +68,9 @@ OWASP Top 10:2021; el informe está en
      │  solo habla con los servicios
      ▼
 [ Servicios (services/) ] ─────────────► [ Modelos de dominio (models/) ]
-     │  ClinicaService, DolarService,              ▲          ▲
-     │  ClimaService, FeriadoService,              │          │ (JSON -> objeto)
-     │  AuditoriaService                           │          │
+     │  6 de la clínica (uno por tema),            ▲          ▲
+     │  DolarService, ClimaService,                │          │ (JSON -> objeto)
+     │  FeriadoService, AuditoriaService           │          │
      ├──► [ Clientes de APIs (clientes/) ] ────────┼──────────┘
      │      requests: https, timeout, reintentos   │
      ▼                                             │ (hidratación)
@@ -80,17 +80,23 @@ OWASP Top 10:2021; el informe está en
 [ Persistencia (database/) ]  conexión, transacción, PRAGMA foreign_keys
      │
      ▼
-[ database/clinica_vetcare.db ]  (se crea sola al iniciar)
+[ database/clinica_vetcare.db ]  (se entrega con datos; si falta, se crea sola)
 ```
 
 - **Presentación (`screens/`)**: menús de consola. Pide datos, llama a los
   servicios y muestra el resultado o el error. **No tiene reglas de negocio**
   y nunca habla con un DAO, con la base de datos ni con internet.
-- **Servicios (`services/`)**: `ClinicaService` aplica las reglas que cruzan
-  objetos (duplicados, regla de exóticos, estados de la consulta, stock,
-  facturación). No guarda listas en memoria: **la base de datos es la única
-  fuente de verdad**. Cada operación: *leer con el DAO → aplicar reglas en
-  memoria → guardar con el DAO*. `DolarService`, `ClimaService` y
+- **Servicios (`services/`)**: las reglas de la clínica están repartidas en
+  **seis servicios, uno por tema** (responsabilidad única): `CatalogoService`
+  (especies y especialidades), `PropietarioService` (incluye la facturación),
+  `VeterinarioService` (regla de exóticos), `MascotaService`,
+  `FarmaciaService` (inventario) y `ConsultaService` (agenda, receta, cobro y
+  feriados). Todos heredan de `BaseService` los ayudantes comunes y cada uno
+  recibe **solo los DAO de su tema** (Farmacia no puede leer propietarios).
+  `ServiciosClinica` solo los agrupa para que `main.py` los entregue al menú.
+  No guardan listas en memoria: **la base de datos es la única fuente de
+  verdad**. Cada operación: *leer con el DAO → aplicar reglas en memoria →
+  guardar con el DAO*. `DolarService`, `ClimaService` y
   `FeriadoService` son servicios **aparte** (responsabilidad única): deciden
   de dónde sale el dólar, a qué mascotas alertar según el clima y qué días
   son feriado. `AuditoriaService` revisa si la base de datos y las APIs
@@ -111,11 +117,14 @@ OWASP Top 10:2021; el informe está en
   *context manager*: `commit()` si todo sale bien, `rollback()` si algo falla,
   y siempre `close()`.
 
-**Regla de dependencias (Clean Architecture):** `models/` y `services/` nunca
-importan `screens/` ni `utils/`. Las dependencias se **inyectan** por el
-constructor (`ClinicaService` recibe sus 7 DAO y el `FeriadoService`; cada
-DAO recibe la `ConexionDB`). Así, los tests usan exactamente las mismas clases con una base
-de datos temporal, sin tocar la real. Lo mismo con internet: los clientes
+**Regla de dependencias (Clean Architecture):** `models/`, `dao/` y
+`services/` nunca importan `screens/` ni piden datos por consola (no hay
+`input()` ni `print()` en ellos). De `utils/` solo usan tres módulos sin
+consola: `validaciones` (reglas de formato), `comunas` (catálogo oficial) y
+`mensajes` (textos que se repetían en varios archivos). Las dependencias se
+**inyectan** por el constructor (cada servicio recibe sus DAO; `ConsultaService`
+también el `FeriadoService`; cada DAO recibe la `ConexionDB`). Así, los
+tests usan exactamente las mismas clases con una base de datos temporal, sin tocar la real. Lo mismo con internet: los clientes
 reciben el `ClienteHTTP` y este recibe la sesión de `requests`, así los tests
 usan una sesión simulada (sin internet y sin esperar segundos reales).
 
@@ -183,6 +192,25 @@ como `float`, que no es exacto (`0.1 + 0.2` da `0.30000000000000004`).
   se consultan una vez al iniciar; si el dólar guardado ya es de hoy, no se va
   a internet; los feriados de cada año se piden una sola vez por sesión.
 
+**Controles de flujo para consumir las APIs** (quién puede llegar a
+internet, cuándo y con qué datos):
+
+1. **Una sola puerta:** solo `ClienteHTTP` hace peticiones. Las pantallas
+   nunca llaman a una API; piden el dato a un servicio, y el servicio a su
+   cliente.
+2. **Destinos fijos:** las 3 URLs son constantes del código; ningún dato del
+   usuario decide a qué servidor se conecta el programa (evita SSRF,
+   OWASP A10).
+3. **Datos revisados antes de salir:** la comuna sale del catálogo oficial,
+   el año de los feriados debe ser un entero de 2000 a 2100 y todo viaja en
+   `params={}`. Un dato inválido se rechaza **sin** ir a internet.
+4. **Sin configuración válida no hay consumo:** si el `.env` falta o la
+   clave tiene mal formato, el programa no inicia (fail-fast) y no se
+   envía ninguna petición.
+5. **Consumo acotado:** se consulta solo lo necesario (dólar guardado de hoy
+   = no se pide; feriados una vez por año; clima del encabezado una vez al
+   iniciar), con máximo 2 intentos y pausa entre ellos.
+
 **Configuración (`.env`, fail-fast):** la clave de WeatherAPI
 (`WEATHER_API_KEY`) y la comuna de la sucursal (`VETCARE_COMUNA_SUCURSAL`)
 se leen del archivo `.env` con `python-dotenv`. Si falta un dato o está mal
@@ -244,7 +272,7 @@ equivocadas.
 ### Catálogo de comunas
 
 El clima se consulta por la comuna del propietario, así que la comuna debe
-existir de verdad. `models/comunas.py` tiene las **346 comunas de Chile**
+existir de verdad. `utils/comunas.py` tiene las **346 comunas de Chile**
 (fuente: anexo "Comunas de Chile" de Wikipedia, con los códigos CUT oficiales
 de SUBDERE/INE; se revisó que fueran 346, sin repetidas y con el conteo
 oficial por región).
@@ -474,13 +502,15 @@ sigue intacta.
 
 | Medida | Dónde | Qué evita |
 |---|---|---|
-| **Validación de entradas en el modelo** (lista blanca de símbolos en nombres de medicamentos, solo letras en nombres de personas, RUT con dígito verificador, teléfono de 9 dígitos) | `models/validaciones.py` | Datos basura o con forma de ataque (`X'); DROP TABLE...` no es un nombre válido) |
+| **Validación de entradas en el modelo** (lista blanca de símbolos en nombres de medicamentos, solo letras en nombres de personas, RUT con dígito verificador, teléfono de 9 dígitos) | `utils/validaciones.py` | Datos basura o con forma de ataque (`X'); DROP TABLE...` no es un nombre válido) |
 | **Rechazo de caracteres de control e invisibles** en todos los textos | `validar_texto` | *Inyección en la terminal* (CWE-150): un motivo con `\x1b[2J` borraría la consola y podría pintar un `[OK]` falso |
-| **Topes máximos** de largo de texto y de números (precio, stock, cantidad, valor base, edad) | sección `TOPES` de `models/validaciones.py` | Textos de un millón de letras, precios absurdos, números que no caben en la BD |
+| **Topes máximos** de largo de texto y de números (precio, stock, cantidad, valor base, edad) | sección `TOPES` de `utils/validaciones.py` | Textos de un millón de letras, precios absurdos, números que no caben en la BD |
 | **IDs revisados en el DAO** (`_es_id_posible`: solo `int` de 1 a 2⁶³−1, nunca `bool`) | `dao/base_dao.py` | Que un texto como ID cierre el programa, o que `True`/`1.0` traigan el registro 1 |
-| **Mensajes de error sin detalles técnicos** (tablas, SQL, rutas) y error original guardado con `raise ... from error` | `BaseDAO._abrir_sesion` | Darle pistas a un atacante sobre la estructura interna |
+| **Mensajes de error sin detalles técnicos** (tablas, SQL, rutas) y error original guardado con `raise ... from error` | `BaseDAO._traducir_error` | Darle pistas a un atacante sobre la estructura interna |
 | **Sin traceback para el usuario**: `main()` atrapa Ctrl+C y los errores inesperados y muestra un mensaje genérico | `main.py` | Exponer rutas, funciones y líneas del código (CWE-209) |
 | **Tablas `STRICT` + `CHECK` + `FOREIGN KEY` + índices `UNIQUE`** | cada DAO | Que un dato inválido llegue a la BD aunque alguien se salte el programa (segunda barrera) |
+| **Listas de IDs como UN solo parámetro** (`WHERE id IN (SELECT value FROM json_each(?))`): el SQL queda fijo aunque la lista cambie de largo | `BaseDAO._ids_en_json`, `listar_por_ids`, `listar_por_estados` | Armar `IN (?, ?, ?...)` pegando texto según el largo de la lista (lo que el revisor `ast` prohíbe) |
+| **Datos validados ANTES del INSERT** (`validar_datos` del modelo) y objeto armado por el DAO con el ID de la BD, dentro de la transacción | `models/`, cada `insertar` | Objetos a medias o sin ID; un ID gastado por un registro que falló |
 | **Transacciones atómicas** (todo o nada) | `ConexionDB` y `ConsultaDAO.completar` | Consultas cobradas a medias, stock descontado sin cobrar |
 | **Operaciones en SQL contra "actualización perdida"** (`stock = stock - ? WHERE stock >= ?`, `stock + ? <= ?`) | `ConsultaDAO`, `MedicamentoDAO` | Que dos ventanas abiertas descuenten o repongan el mismo stock y una pise a la otra |
 | **`subprocess` sin `shell=True`** para limpiar la pantalla | `utils/utilidades.py` | Inyección de comandos del sistema operativo |
@@ -493,9 +523,9 @@ sigue intacta.
 | **Dependencias revisadas con `pip-audit`** (sin vulnerabilidades conocidas, 07-12-2026) | `requirements.txt` | Usar una librería con una vulnerabilidad publicada (CWE-1104; hallazgo #6) |
 | **Parámetros de la URL con `params={}`** (requests los codifica) + **lista blanca** en lo que viaja en la URL (comuna: letras, espacio, `-`, `'`; código de divisa: `a-z` y `_`) | `ClienteHTTP`, `validar_comuna`, `Divisa` | *Inyección de parámetros*: una comuna `Temuco&key=otra` agregaría otro parámetro |
 | **Respuestas de las APIs validadas como entrada no confiable** (estructura, mapeo a mano sin asignación masiva, contenido validado por el modelo) | `clientes/` | Que una respuesta alterada o dañada meta datos inválidos al sistema |
-| **Comuna solo del catálogo oficial** (346 comunas) | `models/comunas.py` | Comunas inventadas o mal escritas que la API del clima confundiría con otro lugar |
+| **Comuna solo del catálogo oficial** (346 comunas) | `utils/comunas.py` | Comunas inventadas o mal escritas que la API del clima confundiría con otro lugar |
 | **Año de los feriados validado antes de armar la URL** (solo un entero de 2000 a 2100) y **cada feriado revisado contra el año pedido** | `FeriadosCliente` | Que algo como `2026/../otra` viaje en la ruta; aceptar los feriados de otro año que la API devuelve sin avisar |
-| **Confirmación explícita para agendar en feriado** (`confirmar_feriado is True`, no basta `"s"` ni `1`) revisada en el servicio | `ClinicaService.agendar_consulta` | Que una pantalla mal hecha agende un feriado sin preguntar |
+| **Confirmación explícita para agendar en feriado** (`confirmar_feriado is True`, no basta `"s"` ni `1`) revisada en el servicio | `ConsultaService.agendar_consulta` | Que una pantalla mal hecha agende un feriado sin preguntar |
 
 ### Auditoría de seguridad del código (`audit/`)
 
@@ -516,11 +546,13 @@ cada hallazgo.
 | #2 | Sin registro de operaciones (A09, CWE-778) | Media | Aceptado: se hará junto con los usuarios, porque el registro debe decir **quién** |
 | #3 | Respuesta de la API sin tope de tamaño (A05, CWE-770) | Baja | **Corregido** (tope de 1 MB) |
 | #4 | https solo en la dirección inicial (A02, CWE-319) | Baja | **Corregido** (https también al final) |
-| #5 | Datos personales sin cifrar en el `.db` (A02, CWE-312) | Baja | Aceptado: fuera de Git; mejora futura |
+| #5 | Datos personales sin cifrar en el `.db` (A02, CWE-312) | Baja | Aceptado: el `.db` entregado solo tiene datos de demostración (ficticios); mejora futura |
 | #6 | Dependencias sin escaneo de vulnerabilidades (A06, CWE-1104) | Baja | **Resuelto** (`pip-audit`, sin vulnerabilidades) |
 | #7 | Sin plazo total para recibir una respuesta lenta (A05, CWE-400) | Baja | **Corregido** (plazo total de 10 s) |
 
-No hubo hallazgos críticos ni altos.
+No hubo hallazgos críticos ni altos. Después de las últimas correcciones
+se repitió la auditoría sobre el código que cambió (**re-auditoría del
+09-12**, Anexo E del informe): no aparecieron vulnerabilidades nuevas.
 
 ---
 
@@ -536,7 +568,7 @@ traceback de Python.
 [ Pantalla: propietarios_screen.subflujo_eliminar ]  pide confirmación (s/n)
                      │
                      ▼
-[ Servicio: ClinicaService.eliminar_propietario ]
+[ Servicio: PropietarioService.eliminar_propietario ]
    ──► Revisa ANTES con el DAO: ¿tiene mascotas?
    ──► Sí ──► Lanza OperacionInvalidaError(
                 "No se puede eliminar a Ana Pérez: tiene 2 mascota(s) (Firulais, Luna).")
@@ -544,7 +576,7 @@ traceback de Python.
    (Si otra ventana le registró una mascota justo ahora, la 2a barrera es la BD:)
 [ DAO: PropietarioDAO.eliminar ]
    ──► SQLite lanza sqlite3.IntegrityError (FOREIGN KEY)
-   ──► BaseDAO._abrir_sesion la traduce:
+   ──► el except del DAO la traduce con BaseDAO._traducir_error:
        raise ReferenciaIntegridadError("...tiene mascotas registradas.") from error
                      │
                      ▼
@@ -554,21 +586,46 @@ traceback de Python.
    ──► El menú sigue funcionando.
 ```
 
+**Cómo se ve un método del DAO** (mismo patrón que el DAO del profesor):
+el `with` abre la transacción que entrega `ConexionDB` (el único
+`@contextmanager` del proyecto: hace `commit`, `rollback` y `close`), y el
+`except` del propio método traduce el error de SQLite:
+
+```python
+def eliminar(self, id_propietario: int) -> None:
+    sql = "DELETE FROM PROPIETARIO WHERE id_propietario = ?;"
+    try:
+        with self._conexion_db.obtener_conexion() as conn:   # transacción
+            cursor = conn.execute(sql, (id_propietario,))
+    except ERRORES_BD as error:                              # sqlite3.Error, OverflowError
+        raise self._traducir_error(
+            error,
+            "eliminar el propietario",
+            referencia="No se puede eliminar el propietario: tiene mascotas registradas.",
+        ) from error
+    if cursor.rowcount == 0:
+        raise ElementoNoEncontradoError(...)
+```
+
+`_traducir_error` (en `BaseDAO`) solo **devuelve** el error propio según el
+tipo (UNIQUE, FOREIGN KEY u otro); el `raise ... from error` lo hace el método,
+a la vista.
+
 **Traducciones principales:**
 
 | Origen | Se traduce a | Dónde |
 |---|---|---|
-| `ValueError` de un setter del modelo (dato mal escrito) | `DatosInvalidosError` | Servicio (`_construir_entidad` y cada `try/except`) |
-| `sqlite3.IntegrityError` UNIQUE / PRIMARY KEY | `ElementoDuplicadoError` | `BaseDAO._abrir_sesion` |
-| `sqlite3.IntegrityError` FOREIGN KEY | `ReferenciaIntegridadError` | `BaseDAO._abrir_sesion` |
-| `sqlite3.IntegrityError` CHECK / NOT NULL, `sqlite3.Error`, `OverflowError` | `PersistenciaError` | `BaseDAO._abrir_sesion` |
+| `None`, tipo equivocado o dato mal escrito, en `validar_datos`, el constructor o un setter | `DatosInvalidosError`, **lanzada por el propio modelo** (excepción de dominio) | `utils/validaciones.py` y `models/` |
+| `sqlite3.IntegrityError` UNIQUE / PRIMARY KEY | `ElementoDuplicadoError` | `BaseDAO._traducir_error` |
+| `sqlite3.IntegrityError` FOREIGN KEY | `ReferenciaIntegridadError` | `BaseDAO._traducir_error` |
+| `sqlite3.IntegrityError` CHECK / NOT NULL, `sqlite3.Error`, `OverflowError` | `PersistenciaError` | `BaseDAO._traducir_error` |
 | Fila que el modelo rechaza al leer (archivo modificado a mano) | `PersistenciaError` ("dato dañado") | `BaseDAO._construir` |
 | ID que no existe | `ElementoNoEncontradoError` | DAO (`obtener_por_id_estricto`) |
 | `requests.Timeout` / `ConnectionError` (tras reintentar), código HTTP de error, JSON ilegible | `ServicioExternoError` | `ClienteHTTP` |
 | JSON con llaves faltantes o datos que el modelo rechaza, lugar equivocado del clima, feriados de otro año o lista vacía | `ServicioExternoError` ("datos incompletos o no válidos", "no encontró la comuna", "aún no tiene los del año ...") | `MindicadorCliente`, `WeatherApiCliente`, `FeriadosCliente` |
 | Respuesta de más de 1 MB, redirección a `http://` o conexión cortada a mitad de la respuesta | `ServicioExternoError` ("datos demasiado grandes", "dirección no segura", "se cortó la conexión") | `ClienteHTTP` |
 | Archivo `.db` dañado o que no se puede abrir, al revisar la integridad | `PersistenciaError` (sin detalles técnicos) | `ConexionDB.revisar_integridad` |
-| Fecha de feriado sin confirmar al agendar | `OperacionInvalidaError` ("Confirme que hay quien atienda...") | `ClinicaService.agendar_consulta` |
+| Fecha de feriado sin confirmar al agendar | `OperacionInvalidaError` ("Confirme que hay quien atienda...") | `ConsultaService.agendar_consulta` |
 | Falta un dato del `.env` o está mal escrito | `ConfiguracionError` (el programa no inicia) | `Configuracion.cargar` |
 | Ctrl+C / error inesperado | Mensaje genérico, sin traceback | `main.py` |
 
@@ -585,9 +642,15 @@ quien depura (los tests lo revisan).
 
 **Jerarquía (`exceptions/clinica_exceptions.py`):**
 
+`DatosInvalidosError` es la **excepción de dominio**: los modelos y
+`utils/validaciones.py` la lanzan ante un `None`, un tipo equivocado o un
+dato mal escrito (un test lo exige: `test_none_o_tipo_invalido_lanzan_excepcion_de_dominio`).
+También hereda de `ValueError`, así que un `except ValueError` la sigue
+atrapando.
+
 ```
 VetCareError
-├── DatosInvalidosError        formato o rango inválido (teléfono de 8 dígitos)
+├── DatosInvalidosError        None, tipo, formato o rango inválido (la lanza el dominio)
 ├── ElementoDuplicadoError     RUT, medicamento o mascota repetidos
 ├── ElementoNoEncontradoError  ID o RUT que no existe
 ├── StockInsuficienteError     no alcanza el stock al completar una consulta
@@ -616,17 +679,18 @@ VetCareError
 
 | Módulo | Para qué |
 |---|---|
-| `sqlite3` | Base de datos relacional y transacciones |
+| `sqlite3` | Base de datos relacional y transacciones (`json_each` para listas de IDs) |
+| `json` | Lista de IDs como un solo parámetro SQL (`'[2, 7]'`) |
 | `contextlib.contextmanager` | Conexión y transacción con `with` (commit/rollback/close) |
-| `abc` (`ABC`, `abstractmethod`) | Clases abstractas: `Entidad`, `Persona`, `BaseDAO` |
+| `abc` (`ABC`, `abstractmethod`) | Clases abstractas: `Persona`, `BaseDAO` |
 | `enum` | `EstadoConsulta` (AGENDADA, EN_ATENCION, COMPLETADA, CANCELADA) |
 | `datetime` | Fechas de nacimiento, de consulta y de feriados |
 | `pathlib` | Ruta absoluta de la BD (funciona desde cualquier carpeta) |
-| `typing` | Tipos: `List`, `Dict`, `Optional`, `TYPE_CHECKING`... |
+| `typing`, `collections.abc` | Anotaciones de tipos. Se usa la forma moderna: `list[int]`, `dict[str, int]`, `X \| None` (PEP 585 y 604); `typing.List`, `Optional`... están marcados como *deprecated alias* en la documentación de Python desde 3.9. De `typing` solo quedan `Any`, `TypeVar` y `TYPE_CHECKING`; `Callable` e `Iterable` vienen de `collections.abc`. `ConexionDB.obtener_conexion` no lleva tipo de retorno, igual que el ejemplo de clases (`@contextmanager` ya lo define) |
 | `re` | RUT, email, unidades de medicamentos, código de divisa, clave de la API, fecha de un feriado |
 | `difflib` | "¿Quiso decir...?" con medicamentos y comunas parecidas |
 | `decimal` | Dólar, montos en USD y temperaturas exactos (`float` no lo es) |
-| `dataclasses` | Resultados inmutables: `DolarObtenido`, `AlertasClima`, `ConsultasEnFeriado`, `Configuracion` |
+| `dataclasses` | Resultados inmutables: `DolarObtenido`, `AlertasClima`, `ConsultasEnFeriado`, `Configuracion`, `ServiciosClinica` |
 | `unicodedata` | Comparar comunas sin tildes (`"Ñuñoa"` -> `"nunoa"`) |
 | `textwrap` | Cortar las alertas a 80 columnas sin partir palabras; acortar el motivo en la lista de feriados |
 | `time` | Pausa entre reintentos de una petición |
@@ -647,12 +711,12 @@ VetCareError
 ```text
 Sistema Veterinarias/
 │
-├── main.py                      # Punto de entrada: carga .env, armar_servicio() y main()
+├── main.py                      # Punto de entrada: carga .env, armar_servicios() y main()
 ├── README.md                    # Este documento
 ├── requirements.txt             # requests y python-dotenv
 ├── .env.example                 # Plantilla de configuración (se entrega SIN clave)
 ├── .env                         # Configuración real con la clave (NO se entrega)
-├── .gitignore                   # Lo que no se sube: .env, venv/, *.db, __pycache__/
+├── .gitignore                   # Lo que no se sube: .env, venv/, __pycache__/
 │
 ├── audit/
 │   └── informe_auditoria_ia.md  # Auditoría de seguridad (SAST) contra OWASP Top 10:2021
@@ -664,13 +728,10 @@ Sistema Veterinarias/
 ├── database/                    # Persistencia
 │   ├── __init__.py              # Exporta ConexionDB y RUTA_DB_POR_DEFECTO
 │   ├── conexion.py              # ConexionDB: context manager (commit/rollback/close), PRAGMA FK, integridad
-│   └── clinica_vetcare.db       # Base de datos SQLite (se genera sola; no se entrega)
+│   └── clinica_vetcare.db       # Base de datos SQLite con datos de demostración (si falta, se crea vacía)
 │
 ├── models/                      # Dominio: POO, encapsulamiento, invariantes
 │   ├── __init__.py              # Exporta todas las clases
-│   ├── validaciones.py          # Reglas de formato reutilizables + TOPES
-│   ├── comunas.py               # Catálogo de las 346 comunas de Chile (datos, no clase)
-│   ├── entidad.py               # Entidad (ABC): igualdad por ID
 │   ├── persona.py               # Persona (ABC): rut, nombre, apellido, teléfono
 │   ├── propietario.py           # Propietario(Persona): mascotas, facturación
 │   ├── veterinario.py           # Veterinario(Persona): especialidades y especies
@@ -695,7 +756,7 @@ Sistema Veterinarias/
 │
 ├── dao/                         # Acceso a datos (SQL parametrizado)
 │   ├── __init__.py
-│   ├── base_dao.py              # BaseDAO (ABC): sesión, traducción de errores, hidratación
+│   ├── base_dao.py              # BaseDAO (ABC): traducción de errores, hidratación, listas de IDs
 │   ├── especie_dao.py           # ESPECIE
 │   ├── especialidad_dao.py      # ESPECIALIDAD
 │   ├── propietario_dao.py       # PROPIETARIO
@@ -707,7 +768,14 @@ Sistema Veterinarias/
 │
 ├── services/
 │   ├── __init__.py
-│   ├── clinica_service.py       # ClinicaService: reglas de negocio de la clínica
+│   ├── base_service.py          # BaseService: ayudantes comunes de los servicios de la clínica
+│   ├── catalogo_service.py      # CatalogoService: especies y especialidades
+│   ├── propietario_service.py   # PropietarioService: propietarios, ficha y facturación
+│   ├── veterinario_service.py   # VeterinarioService: especialidades, especies, regla de exóticos
+│   ├── mascota_service.py       # MascotaService: mascotas
+│   ├── farmacia_service.py      # FarmaciaService: medicamentos, precio y stock
+│   ├── consulta_service.py      # ConsultaService: agenda, receta, cobro y feriados
+│   ├── servicios_clinica.py     # ServiciosClinica: agrupa los 6 (sin lógica)
 │   ├── dolar_service.py         # DolarService: guardado, internet o respaldo
 │   ├── clima_service.py         # ClimaService: clima y a qué mascotas alertar
 │   ├── feriado_service.py       # FeriadoService: próximo feriado y "¿es feriado?"
@@ -733,12 +801,15 @@ Sistema Veterinarias/
 ├── utils/
 │   ├── __init__.py
 │   ├── utilidades.py            # pedir_texto/entero/fecha, formatear_pesos, pausar...
-│   └── datos_demo.py            # Datos de demostración (pasan por el servicio)
+│   ├── validaciones.py          # Reglas de formato reutilizables + TOPES (las usan los modelos)
+│   ├── comunas.py               # Catálogo de las 346 comunas de Chile (datos, no clase)
+│   ├── mensajes.py              # Textos que se repetían en varios archivos
+│   └── datos_demo.py            # Datos de demostración (pasan por los servicios)
 │
 └── tests/                       # Pruebas automatizadas (unittest, BD temporal)
     ├── image/                   # Capturas de la ejecución de los tests
     ├── test_seguridad_sqli.py   # Auditoría SQLi de los DAO
-    ├── test_clinica_service.py  # Reglas de negocio (con los DAO reales)
+    ├── test_clinica_service.py  # Reglas de negocio de los 6 servicios (con los DAO reales)
     ├── test_conexion.py         # ConexionDB: commit, rollback, FK
     ├── test_catalogos_dao.py    # EspecieDAO y EspecialidadDAO
     ├── test_propietario_dao.py
@@ -778,13 +849,6 @@ Sistema Veterinarias/
 classDiagram
     direction LR
 
-    class Entidad {
-        <<abstract>>
-        #_id_entidad()* int
-        +__eq__(otro) bool
-        +__hash__() int
-    }
-
     class Persona {
         <<abstract>>
         -rut: str
@@ -793,13 +857,16 @@ classDiagram
         -telefono: str
         +nombre_completo: str
         +obtener_rol()* str
+        #_validar_datos_persona(rut, nombre, apellido, telefono)$ tuple
     }
 
     class Propietario {
         -id_propietario: int
         -comuna: str
-        -email: str | None
-        -mascotas: List~Mascota~
+        -email: str
+        -mascotas: list~Mascota~
+        +validar_datos(rut, nombre, apellido, telefono, comuna, email)$ tuple
+        +tiene_email() bool
         +asociar_mascota(mascota)
         +obtener_historial_facturacion() int
         +obtener_rol() str
@@ -807,8 +874,9 @@ classDiagram
 
     class Veterinario {
         -id_veterinario: int
-        -especialidades: List~Especialidad~
-        -especies: List~Especie~
+        -especialidades: list~Especialidad~
+        -especies: list~Especie~
+        +validar_datos(rut, nombre, apellido, telefono, especialidades)$ tuple
         +tiene_especialidad(especialidad) bool
         +agregar_especialidad(especialidad)
         +quitar_especialidad(especialidad)
@@ -838,7 +906,8 @@ classDiagram
         -nombre: str
         -fecha_nacimiento: date
         -especie: Especie
-        -consultas: List~Consulta~
+        -consultas: list~Consulta~
+        +validar_datos(nombre, fecha_nacimiento, especie)$ tuple
         +agregar_consulta(consulta)
         +calcular_edad() int
         +es_paciente_geriatrico() bool
@@ -851,11 +920,14 @@ classDiagram
         -valor_base: int
         -estado: EstadoConsulta
         -veterinario: Veterinario
-        -detalle: DetalleConsulta
+        -detalles: list~DetalleConsulta~ 0..1
+        +validar_datos(fecha, motivo, valor_base, veterinario)$ tuple
+        +tiene_detalle() bool
+        +detalle: DetalleConsulta
         +puede_cambiar_a(estado) bool
         +puede_registrar_detalle() bool
         +puede_modificar_recetas() bool
-        +medicamentos_sin_stock() Dict
+        +medicamentos_sin_stock() list~tuple~
         +registrar_detalle(detalle)
         +agregar_receta(receta)
         +modificar_receta(receta, cantidad, instrucciones)
@@ -877,7 +949,8 @@ classDiagram
         -id_detalle: int
         -diagnostico: str
         -tratamiento: str
-        -recetas: List~RecetaMedica~
+        -recetas: list~RecetaMedica~
+        +validar_datos(diagnostico, tratamiento)$ tuple
     }
 
     class RecetaMedica {
@@ -886,6 +959,8 @@ classDiagram
         -instrucciones: str
         -medicamento: Medicamento
         -precio_cobrado: int
+        -despachada: bool
+        +validar_datos(cantidad, instrucciones, medicamento)$ tuple
         +fue_despachada: bool
         +precio_unitario: int
         +calcular_subtotal() int
@@ -896,6 +971,7 @@ classDiagram
         -nombre_comercial: str
         -precio: int
         -stock: int
+        +validar_datos(nombre_comercial, precio, stock)$ tuple
         +hay_stock_suficiente(cantidad) bool
         +descontar_stock(cantidad)
         +calcular_arancel_usd(dolar_actual) Decimal
@@ -931,27 +1007,20 @@ classDiagram
         +dias_que_faltan(hoy) int
     }
 
-    Entidad <|-- Persona
     Persona <|-- Propietario
     Persona <|-- Veterinario
-    Entidad <|-- Especialidad
-    Entidad <|-- Especie
-    Entidad <|-- Mascota
-    Entidad <|-- Consulta
-    Entidad <|-- DetalleConsulta
-    Entidad <|-- RecetaMedica
-    Entidad <|-- Medicamento
 
     Propietario "1" --> "*" Mascota : tiene
     Mascota "*" --> "1" Especie : es de
     Mascota "1" --> "*" Consulta : historial
     Veterinario "*" --> "1..*" Especialidad : tiene
-    Veterinario "*" --> "*" Especie : atiende
+    Veterinario "*" --> "*" Especie : habilitado para
     Consulta "*" --> "1" Veterinario : la atiende
+    Veterinario "*" -- "*" Mascota : atiende
     Consulta --> EstadoConsulta
     Consulta "1" *-- "0..1" DetalleConsulta : agregado
     DetalleConsulta "1" *-- "*" RecetaMedica : líneas de la receta
-    RecetaMedica "*" --> "1" Medicamento
+    RecetaMedica "*" o-- "1" Medicamento : agregación
     Medicamento ..> Divisa : usa para el precio en USD
 ```
 
@@ -959,13 +1028,56 @@ classDiagram
 y se escribe con un setter que valida); `+` = público; `#` = interno (con
 `_` delante); `*` al final de un método = abstracto; `X` = la entidad
 (`registrar_propietario`, `registrar_mascota`...);
-`<|--` = herencia; `*--` = composición (la parte no existe sin el todo);
-`-->` = referencia; `..>` = dependencia (la recibe como parámetro). Las
+`$` al final = método estático; `<|--` = herencia; `*--` = composición (la
+parte no existe sin el todo); `o--` = agregación (la parte existe por su
+cuenta); `-->` = referencia; `..>` = dependencia (la recibe como parámetro);
+`--` = asociación. Las
 relaciones van **en un solo sentido**: la mascota no sabe quién es su dueño y
 la consulta no sabe de qué mascota es (la base de datos sí lo guarda, en las
-llaves foráneas). `Divisa`, `Clima` y `Feriado` son **objetos de valor**: no heredan de
-`Entidad` porque no tienen ID (importan sus datos, como dos billetes de
-$1.000) y no tienen setters (si el valor cambia, llega un objeto nuevo).
+llaves foráneas). `Divisa`, `Clima` y `Feriado` son **objetos de valor**: no tienen ID
+(importan sus datos, como dos billetes de $1.000) y no tienen setters (si el
+valor cambia, llega un objeto nuevo).
+
+**Tres relaciones que conviene leer con calma:**
+
+- **`RecetaMedica o-- Medicamento` (agregación):** una línea de la receta
+  *usa* un medicamento del inventario, pero el medicamento existe por su
+  cuenta: si se anula la receta, el medicamento sigue en la farmacia. Por eso
+  es agregación (rombo blanco) y no composición. En cambio `DetalleConsulta
+  *-- RecetaMedica` sí es composición: una línea de receta no existe fuera de
+  su consulta.
+- **`Veterinario -- Mascota` (atiende):** la atención va **directo a la
+  mascota**; con la especie el veterinario solo está *habilitado* (qué
+  especies puede atender). Un veterinario atiende muchas
+  mascotas y una mascota es atendida por varios veterinarios (N:M). Esa
+  relación **no se guarda en una tabla aparte**: cada atención es una
+  `Consulta`, que une a una mascota con un veterinario en una fecha (en UML,
+  `Consulta` es la *clase asociación* de esa relación).
+- **Sin `None` en el dominio:** todo objeto nace **ya guardado, con su ID**
+  (lo arma el DAO después del `INSERT`); el detalle de una consulta es una
+  lista de 0 o 1 elemento (`tiene_detalle()`); un propietario sin correo tiene
+  `email = ""`; una receta sin cobrar tiene `precio_cobrado = 0` y
+  `despachada = False`. Los datos de algo nuevo se limpian antes con el
+  método estático `validar_datos(...)`, que usa las mismas reglas que los
+  setters.
+- **Comparar por ID a la vista:** ningún modelo redefine `__eq__`. Con la BD
+  cada lectura crea objetos nuevos, así que quien necesita saber si son "el
+  mismo" compara el ID explícitamente (`e.id_especie == especie.id_especie`).
+
+**Del diagrama al código y a la base de datos** (cómo se tradujo cada
+relación del UML):
+
+| Relación en el UML | En Python | En la base de datos |
+|---|---|---|
+| **Herencia** `Persona <\|-- Propietario / Veterinario` | `class Propietario(Persona)`; el constructor llama a `super().__init__(rut, nombre, apellido, telefono)`; `Persona` hereda de `ABC` y `obtener_rol()` es `@abstractmethod` (no se puede crear una `Persona` "suelta") | No hay tabla `PERSONA`: los datos comunes son columnas de `PROPIETARIO` y de `VETERINARIO` |
+| **Asociación 1 a muchos** `Propietario --> Mascota`, `Mascota --> Consulta` | Lista privada (`self.__mascotas`) que solo cambia con un método (`asociar_mascota`); la property entrega una **copia** | Llave foránea en el hijo (`MASCOTA.id_propietario`, `CONSULTA.id_mascota`) |
+| **Asociación muchos a 1** `Mascota --> Especie`, `Consulta --> Veterinario` | Atributo con el objeto (`mascota.especie`), validado en el setter con `isinstance` | Llave foránea (`MASCOTA.id_especie`, `CONSULTA.id_veterinario`) |
+| **Muchos a muchos** `Veterinario --> Especialidad / Especie` | Listas privadas de objetos (`__especialidades`, `__especies`) | **Tablas intermedias** `VETERINARIO_ESPECIALIDAD` y `VETERINARIO_ESPECIE` (PK compuesta), leídas con `JOIN` |
+| **Asociación** `Veterinario -- Mascota` (atiende) | Cada atención es una `Consulta`, que guarda su `veterinario`; la mascota guarda sus `consultas` | `CONSULTA` con dos llaves foráneas (mascota y veterinario) |
+| **Composición** `Consulta *-- DetalleConsulta *-- RecetaMedica` | Las partes solo se agregan **a través de `Consulta`** (raíz del agregado), sin setter público; el detalle es una tupla de 0 o 1 | `DETALLE_CONSULTA.id_consulta UNIQUE` (0..1) y `RECETA_MEDICA.id_detalle`; las tres tablas las maneja **un** DAO |
+| **Agregación** `RecetaMedica o-- Medicamento` | La receta **recibe** un `Medicamento` que ya existe (no lo crea) | Llave foránea `RECETA_MEDICA.id_medicamento`; un medicamento recetado no se puede borrar |
+| **Dependencia** `Medicamento ..> Divisa` | `Divisa` llega como **parámetro** de `calcular_arancel_usd(dolar)` y no se guarda en el objeto | Nada: el precio en dólares no se guarda |
+| **Enumeración** `EstadoConsulta` | `class EstadoConsulta(Enum)` | `CHECK (estado IN ('AGENDADA', ...))` |
 
 ### 6.2 Diagrama de capas y DAO
 
@@ -984,10 +1096,12 @@ classDiagram
         <<abstract>>
         -conexion_db: ConexionDB
         +crear_tabla()*
-        #_abrir_sesion(accion, duplicado, referencia)
-        #_construir(clase, datos)
-        #_es_id_posible(id) bool
-        #_texto_a_fecha(texto) date
+        #_traducir_error(error, accion, duplicado, referencia) VetCareError
+        #_construir(clase, valores)$
+        #_limpiar(validar, datos)$
+        #_ids_en_json(ids)$ str | None
+        #_es_id_posible(id)$ bool
+        #_texto_a_fecha(texto)$ date
     }
 
     class EspecieDAO
@@ -997,34 +1111,83 @@ classDiagram
     class MascotaDAO
     class MedicamentoDAO
     class ConsultaDAO {
+        +insertar(id_mascota, fecha, motivo, valor_base, vet) Consulta
+        +registrar_detalle(id_consulta, diagnostico, tratamiento) DetalleConsulta
+        +insertar_receta(id_detalle, cantidad, instrucciones, med) RecetaMedica
         +completar(consulta)
-        +registrar_detalle(consulta)
-        +insertar_receta(detalle, receta)
+        +listar_por_estados(estados) list
+        +contar_por_veterinario(id) int
     }
 
-    class ClinicaService {
-        +registrar_X() X
-        +actualizar_X() X
-        +eliminar_X() X
-        +buscar_X_por_id() Optional
-        +listar_X() List
-        +agendar_consulta(..., confirmar_feriado) Consulta
-        +consultar_feriado(fecha) Optional
-        +revisar_consultas_en_feriados() ConsultasEnFeriado
-        +finalizar_consulta(id) Consulta
+    class BaseService {
+        <<base>>
+        #_validar_datos(validar, datos)$
+        #_buscar_o_none(obtener, id)$
+        #_obtener(obtener, id, mensaje)$
+        #_cambiar_datos_persona(persona, rut, nombre, apellido, telefono)$
+    }
+
+    class CatalogoService {
+        +crear_catalogo_especies()$ list
+        +listar_especies() list
+        +obtener_especie(id) Especie
+        +actualizar_edad_geriatrica_especie(id, edad) Especie
+    }
+
+    class PropietarioService {
+        +registrar_propietario(rut, nombre, apellido, telefono, comuna, email) Propietario
+        +buscar_propietario_por_rut(rut) Propietario | None
+        +eliminar_propietario(id) Propietario
         +obtener_historial_facturacion(id) int
     }
 
+    class VeterinarioService {
+        +registrar_veterinario(rut, ..., ids_especialidades) Veterinario
+        +asignar_especie_a_veterinario(id, id_especie) Veterinario
+        +quitar_especialidad_a_veterinario(id, id_especialidad) Veterinario
+        +listar_veterinarios_que_atienden(id_especie) list
+    }
+
+    class MascotaService {
+        +registrar_mascota(nombre, fecha, id_especie, id_propietario) Mascota
+        +actualizar_mascota(id, nombre, fecha, id_especie) Mascota
+        +eliminar_mascota(id) Mascota
+    }
+
+    class FarmaciaService {
+        +registrar_medicamento(nombre, precio, stock) Medicamento
+        +reponer_stock_medicamento(id, cantidad) Medicamento
+        +buscar_medicamentos_parecidos(nombre) list
+    }
+
+    class ConsultaService {
+        +agendar_consulta(..., confirmar_feriado) Consulta
+        +agregar_receta_a_consulta(id, id_med, cantidad, instrucciones) RecetaMedica
+        +finalizar_consulta(id) Consulta
+        +revisar_consultas_en_feriados() ConsultasEnFeriado
+        +duenos_y_mascotas_de(consultas) dict
+    }
+
+    class ServiciosClinica {
+        <<dataclass>>
+        +catalogo
+        +propietarios
+        +veterinarios
+        +mascotas
+        +farmacia
+        +consultas
+    }
+
     class FeriadoService {
-        -por_anio: Dict
-        +feriados_del_anio(anio) List
+        -por_anio: dict
+        +feriados_del_anio(anio) list
         +proximo_feriado() Feriado
         +actualizar_proximo_feriado() Feriado
-        +buscar_feriado(fecha) Optional
+        +buscar_feriado(fecha) Feriado | None
     }
 
     class FeriadosCliente {
-        +obtener_feriados(anio) List
+        +obtener_feriados(anio) list
     }
 
     class DivisaDAO {
@@ -1074,7 +1237,7 @@ classDiagram
 
     class Pantallas {
         <<screens>>
-        +ejecutar_submenu_X(servicio)
+        +ejecutar_submenu_X(servicio de su tema)
     }
 
     BaseDAO <|-- EspecieDAO
@@ -1088,8 +1251,38 @@ classDiagram
     ConsultaDAO --> VeterinarioDAO : arma veterinarios
     ConsultaDAO --> MedicamentoDAO : arma medicamentos
     BaseDAO <|-- DivisaDAO
-    ClinicaService o-- "7" BaseDAO : recibe por constructor
-    ClinicaService o-- FeriadoService : regla de agendar
+    BaseService <|-- CatalogoService
+    BaseService <|-- PropietarioService
+    BaseService <|-- VeterinarioService
+    BaseService <|-- MascotaService
+    BaseService <|-- FarmaciaService
+    BaseService <|-- ConsultaService
+    CatalogoService o-- EspecieDAO
+    CatalogoService o-- EspecialidadDAO
+    PropietarioService o-- PropietarioDAO
+    PropietarioService ..> MascotaDAO : lee (ficha)
+    PropietarioService ..> ConsultaDAO : lee (facturación)
+    VeterinarioService o-- VeterinarioDAO
+    VeterinarioService o-- CatalogoService : especies y especialidades
+    VeterinarioService ..> ConsultaDAO : cuenta consultas
+    MascotaService o-- MascotaDAO
+    MascotaService o-- CatalogoService : especie
+    MascotaService ..> PropietarioDAO : el dueño existe
+    MascotaService ..> ConsultaDAO : historial
+    FarmaciaService o-- MedicamentoDAO
+    FarmaciaService ..> ConsultaDAO : cuenta recetas
+    ConsultaService o-- ConsultaDAO
+    ConsultaService ..> MascotaDAO : lee
+    ConsultaService ..> VeterinarioDAO : lee
+    ConsultaService ..> MedicamentoDAO : lee
+    ConsultaService ..> PropietarioDAO : lee (ficha)
+    ConsultaService o-- FeriadoService : regla de agendar
+    ServiciosClinica o-- CatalogoService
+    ServiciosClinica o-- PropietarioService
+    ServiciosClinica o-- VeterinarioService
+    ServiciosClinica o-- MascotaService
+    ServiciosClinica o-- FarmaciaService
+    ServiciosClinica o-- ConsultaService
     FeriadoService o-- FeriadosCliente : internet
     FeriadosCliente o-- ClienteHTTP
     DolarService o-- MindicadorCliente : internet
@@ -1098,7 +1291,7 @@ classDiagram
     MindicadorCliente o-- ClienteHTTP
     WeatherApiCliente o-- ClienteHTTP
     Configuracion ..> WeatherApiCliente : clave del .env
-    Pantallas --> ClinicaService : solo habla con
+    Pantallas --> ServiciosClinica : cada pantalla recibe solo su servicio
     Pantallas --> DolarService
     Pantallas --> ClimaService
     Pantallas --> FeriadoService : próximo feriado
@@ -1120,8 +1313,8 @@ erDiagram
     VETERINARIO ||--o{ CONSULTA : "atiende"
     VETERINARIO ||--|{ VETERINARIO_ESPECIALIDAD : "tiene 1 o más"
     ESPECIALIDAD ||--o{ VETERINARIO_ESPECIALIDAD : "asignada a"
-    VETERINARIO ||--o{ VETERINARIO_ESPECIE : "atiende"
-    ESPECIE ||--o{ VETERINARIO_ESPECIE : "atendida por"
+    VETERINARIO ||--o{ VETERINARIO_ESPECIE : "habilitado para"
+    ESPECIE ||--o{ VETERINARIO_ESPECIE : "habilita a"
     CONSULTA ||--o| DETALLE_CONSULTA : "tiene 0 o 1"
     DETALLE_CONSULTA ||--o{ RECETA_MEDICA : "líneas"
     MEDICAMENTO ||--o{ RECETA_MEDICA : "se receta en"
@@ -1133,7 +1326,7 @@ erDiagram
         TEXT apellido
         TEXT telefono "9 dígitos"
         TEXT comuna
-        TEXT email "NULL = sin email"
+        TEXT email "vacío = sin email (NOT NULL)"
     }
     VETERINARIO {
         INTEGER id_veterinario PK
@@ -1196,7 +1389,7 @@ erDiagram
         INTEGER id_medicamento FK
         INTEGER cantidad "mayor a 0"
         TEXT instrucciones
-        INTEGER precio_cobrado "NULL = sin cobrar"
+        INTEGER precio_cobrado "0 = sin cobrar (NOT NULL)"
     }
     DIVISA {
         TEXT codigo PK "a-z y _ (ej: dolar)"
@@ -1214,7 +1407,9 @@ guarda**: se calcula en memoria con el dólar del día
 feriados tampoco se guardan (viven en memoria).
 
 Todas las tablas son `STRICT` (SQLite rechaza un texto en una columna
-`INTEGER`) y, salvo `DIVISA` (su llave es el código), usan `AUTOINCREMENT` (un ID borrado no se reutiliza). Los
+`INTEGER`) y, salvo `DIVISA` (su llave es el código), usan `AUTOINCREMENT`
+(un ID borrado no se reutiliza). Ninguna columna de datos admite `NULL`
+(`NOT NULL` en todas). Los
 `CHECK` repiten las reglas que nunca cambian (precio > 0, fechas válidas,
 mayúsculas, estados permitidos) como **segunda barrera**; los topes que la
 clínica podría querer cambiar viven solo en el modelo.
@@ -1225,11 +1420,12 @@ clínica podría querer cambiar viven solo en el modelo.
 
 ### Punto de entrada (`main.py`)
 
-- **`armar_servicio(conexion, servicio_feriados) -> ClinicaService`**: crea
-  los DAO en orden (catálogos y "padres" primero, porque cada uno crea su
-  tabla y las llaves foráneas apuntan a tablas ya creadas) y se los entrega
-  al servicio junto con el de feriados (inyección de dependencias manual).
-  Los tests usan esta misma función, con un servicio de feriados simulado.
+- **`armar_servicios(conexion, servicio_feriados) -> ServiciosClinica`**:
+  crea los DAO en orden (catálogos y "padres" primero, porque cada uno crea
+  su tabla y las llaves foráneas apuntan a tablas ya creadas) y le entrega a
+  cada uno de los 6 servicios **solo los DAO que usa** (inyección de
+  dependencias manual); `ConsultaService` recibe también el de feriados. Los
+  tests usan esta misma función, con un servicio de feriados simulado.
 - **`armar_servicio_feriados() -> FeriadoService`**: `ClienteHTTP` (3 s,
   2 intentos) → `FeriadosCliente`. Sin base de datos ni clave.
 - **`armar_servicio_dolar(conexion) -> DolarService`**: `ClienteHTTP` (3 s,
@@ -1238,10 +1434,10 @@ clínica podría querer cambiar viven solo en el modelo.
   → `WeatherApiCliente` con la clave del `.env` + comuna de la sucursal. Sin
   base de datos: el clima solo vive en memoria.
 - **`main()`**: `Configuracion.cargar()` (si falta algo del `.env`, avisa y
-  no abre ni la BD) → `ConexionDB()` → los cuatro servicios →
+  no abre ni la BD) → `ConexionDB()` → los servicios →
   `AuditoriaService` (con la misma conexión y los servicios del dólar, el
   clima y los feriados: revisa las **mismas** piezas que usa el programa) →
-  `iniciar_menu_principal(servicio, servicio_dolar, servicio_clima,
+  `iniciar_menu_principal(servicios, servicio_dolar, servicio_clima,
   servicio_feriados, servicio_auditoria)`.
   Atrapa los errores al iniciar, Ctrl+C y cualquier error inesperado, sin
   mostrar el traceback.
@@ -1258,21 +1454,28 @@ clínica podría querer cambiar viven solo en el modelo.
   - `revisar_integridad() -> bool`: `PRAGMA quick_check` (para la opción 4);
     si el archivo no se puede abrir, `PersistenciaError` sin detalles técnicos.
 
+**Configuración de la conexión** (librería oficial `sqlite3`, incluida en
+Python):
+
+| Parámetro | Valor | Por qué |
+|---|---|---|
+| Archivo | `sqlite3.connect(ruta)` con la ruta **absoluta** `database/clinica_vetcare.db` | Una ruta relativa crearía otra BD vacía si el programa se abre desde otra carpeta |
+| `conn.row_factory` | `sqlite3.Row` | Leer columnas por nombre (`fila["precio"]`) y no por posición |
+| `PRAGMA foreign_keys` | `ON`, en **cada** conexión | SQLite trae las llaves foráneas apagadas; sin esto se podría borrar un dueño con mascotas |
+| Transacción | El `with` de `obtener_conexion()`: `commit()` si todo salió bien, `rollback()` ante cualquier error (también Ctrl+C), `close()` siempre | Todo o nada: nunca queda una operación a medias ni el archivo bloqueado |
+| Tablas | `STRICT`, `CHECK`, `UNIQUE`, `FOREIGN KEY`, `AUTOINCREMENT` | La BD es la segunda barrera: rechaza lo que el modelo no alcanzó a frenar (por ejemplo, otra ventana) |
+
+**Lógica del CRUD** (igual en los 8 DAO; siempre con marcadores `?`):
+
+| Operación | SQL | Lógica |
+|---|---|---|
+| **Registrar** | `INSERT` | El modelo limpia los datos (`validar_datos`) → `INSERT` → `cursor.lastrowid` da el ID → el DAO arma el objeto **dentro** de la transacción. Si algo falla, `rollback` y no se gasta ID |
+| **Consultar** | `SELECT ... WHERE ... = ?` (con `JOIN` para las relaciones) | Cada fila se convierte en objeto **por el constructor**, que vuelve a validar (una fila dañada da `PersistenciaError`). Buscar uno que no existe lanza `ElementoNoEncontradoError`; buscar varios devuelve una lista (puede ser vacía) |
+| **Actualizar** | `UPDATE ... WHERE id = ?` | `cursor.rowcount == 0` = ese ID no existe (si no, parecería que se guardó). Los números que cambian otras ventanas se actualizan **en el SQL** (`stock = stock + ?`), no con un valor calculado en Python |
+| **Eliminar** | `DELETE ... WHERE id = ?` | El servicio revisa antes y explica por qué no se puede ("tiene 2 mascotas"); la pantalla pide confirmación s/n; la llave foránea es la segunda barrera (`ReferenciaIntegridadError`). Las consultas nunca se eliminan: se cancelan (historial clínico) |
+
 ### Dominio (`models/`)
 
-- **`validaciones.py`**: funciones que validan **y devuelven el valor
-  limpio** o lanzan `ValueError` con un mensaje claro: `validar_texto`,
-  `validar_nombre`, `validar_nombre_persona`, `validar_nombre_mascota`,
-  `validar_nombre_en_mayusculas` (medicamentos, especies y especialidades),
-  `validar_rut` (módulo 11, guarda `CUERPO-DV`), `validar_telefono`,
-  `validar_fecha`, `validar_fecha_no_futura`, `validar_entero_positivo`,
-  `validar_entero_no_negativo`, `validar_booleano`, `validar_id_nuevo`,
-  `validar_email`, `validar_comuna` (devuelve el nombre oficial),
-  `validar_decimal_positivo` y `validar_decimal_en_rango` (datos de las APIs).
-  Sección **TOPES** con todos los máximos (cambiar uno = cambiar una línea).
-- **`comunas.py`**: `COMUNAS_DE_CHILE` (346), `clave_comuna` (para comparar
-  sin tildes, mayúsculas, espacios ni guiones), `buscar_nombre_oficial` y
-  `comunas_parecidas` (`difflib`, hasta 3, la más parecida primero).
 - **`Divisa`** (objeto de valor): código, nombre, valor (`Decimal`) y fecha;
   `convertir_desde_pesos(monto)` con 2 decimales y redondeo `ROUND_HALF_UP`
   (0,005 → 0,01). `Medicamento.calcular_arancel_usd(dolar)` delega en ella.
@@ -1284,25 +1487,39 @@ clínica podría querer cambiar viven solo en el modelo.
   (`bool` estricto: `1` o `"true"` se rechazan); `dias_que_faltan(hoy)`
   (0 = hoy, negativo = ya pasó). Recibe `hoy` como parámetro para que los
   tests no dependan del día en que se ejecutan.
-- **`Entidad` (ABC)**: igualdad por ID (`__eq__`/`__hash__`). Con la BD,
-  cada lectura crea un objeto nuevo; "el mismo" significa "mismo ID". Un
-  objeto sin ID no se puede usar en un `dict`/`set` (lanza `TypeError`).
 - **`Persona` (ABC)** → **`Propietario`**, **`Veterinario`**: datos
-  personales validados; `obtener_rol()` abstracto.
+  personales validados; `obtener_rol()` abstracto;
+  `_validar_datos_persona(...)` reúne las 4 reglas comunes (la reutilizan los
+  `validar_datos` de las dos hijas).
 - **`Consulta`**: **raíz del agregado** Consulta → DetalleConsulta →
   RecetaMedica. Desde afuera solo se habla con la consulta. **Máquina de
   estados** como tabla (`_TRANSICIONES`):
   `AGENDADA → EN_ATENCION | CANCELADA`, `EN_ATENCION → COMPLETADA | CANCELADA`.
   Al completar despacha las recetas: descuenta stock y **congela el precio**.
-- Los IDs los asigna el sistema (`asignar_id`, una sola vez); el usuario
-  nunca los inventa. Las listas se exponen como **copia**.
+- **El ID es el primer parámetro, obligatorio** (`validar_id`: entero mayor
+  a 0), sin setter: un objeto del dominio **nace ya guardado**, porque lo arma
+  el DAO con el ID que entrega la BD. El usuario nunca lo inventa.
+- **`validar_datos(...)`** (método estático en cada modelo con datos que
+  escribe el usuario): limpia y valida los datos de algo **nuevo** antes de
+  guardarlo, con las mismas reglas (`_limpiar_*`) que usan los setters.
+- **Sin `None`**: email vacío = `SIN_EMAIL` (`""`); receta sin cobrar =
+  `SIN_COBRAR` (`0`) + `despachada=False`; detalle de la consulta = lista de
+  0 o 1 (`tiene_detalle()`; leer `detalle` sin tenerlo lanza `DatosInvalidosError`).
+- Ningún modelo redefine la igualdad (`__eq__`): se compara el ID a la vista
+  (`any(e.id_especie == especie.id_especie for e in ...)`).
+- Las listas se exponen como **copia**.
 
 ### Acceso a datos (`dao/`)
 
 Todos heredan de **`BaseDAO` (ABC)**: `crear_tabla()` abstracto (cada DAO crea
-su tabla en el constructor), `_abrir_sesion` (traduce errores de SQLite),
-`_construir` (hidrata por el constructor, que vuelve a validar),
-`_es_id_posible`. **Regla del proyecto: ningún DAO devuelve `Optional`**:
+su tabla en el constructor), `_traducir_error` (devuelve el error propio que
+corresponde a un error de SQLite; el `raise ... from error` lo hace cada
+método), `_construir` (hidrata por el constructor, que vuelve a validar),
+`_limpiar` (`validar_datos` del modelo antes del `INSERT`), `_ids_en_json`
+(lista de IDs como un solo parámetro) y `_es_id_posible`. Cada método abre su
+transacción con `with self._conexion_db.obtener_conexion() as conn:` dentro
+de un `try/except` (ver sección 3). **Regla del proyecto: ningún DAO devuelve
+un opcional (`X | None`)**:
 no encontrado → `obtener_por_id_estricto` lanza `ElementoNoEncontradoError`;
 preguntas → `bool`; búsquedas → lista (puede estar vacía). Un test revisa
 todos los DAO.
@@ -1311,46 +1528,58 @@ todos los DAO.
 |---|---|
 | `EspecieDAO` | `cargar_catalogo` (`ON CONFLICT DO NOTHING`), `listar_todas`, `obtener_por_id_estricto`, `actualizar` |
 | `EspecialidadDAO` | `cargar_catalogo`, `listar_todas`, `obtener_por_id_estricto` (solo lectura) |
-| `PropietarioDAO` | `insertar`, `listar_todos`, `obtener_por_id_estricto`, `obtener_por_rut_estricto`, `existe_rut`, `actualizar`, `eliminar` |
-| `VeterinarioDAO` | `insertar` (con sus especialidades, en una transacción), `agregar_especialidad`, `quitar_especialidad`, `asignar_especie`, `listar_todos`, `obtener_por_*_estricto`, `existe_rut`, `actualizar`, `eliminar` |
-| `MascotaDAO` | `insertar(mascota, id_propietario)`, `listar_todas`, `listar_por_propietario`, `agrupar_por_propietario`, `obtener_por_id_estricto`, `existe_igual`, `actualizar`, `eliminar` |
-| `MedicamentoDAO` | `insertar`, `listar_todos`, `obtener_por_id_estricto`, `existe_nombre`, `buscar_por_termino` (`LIKE ? ESCAPE`), `actualizar`, `actualizar_precio`, `actualizar_nombre`, `reponer_stock` (`stock + ?`), `eliminar` |
-| `ConsultaDAO` | `insertar(consulta, id_mascota)`, `listar_todas`, `listar_por_mascota`, `agrupar_por_mascota`, `obtener_por_id_estricto`, `registrar_detalle`, `insertar_receta`, `actualizar_receta`, `eliminar_receta`, `cancelar`, `completar` (estado + stock + precios en UNA transacción). No elimina consultas: son historial clínico |
+| `PropietarioDAO` | `insertar(rut, nombre, apellido, telefono, comuna, email) -> Propietario`, `listar_todos`, `listar_por_ids`, `obtener_por_id_estricto`, `obtener_por_rut_estricto`, `existe_rut`, `actualizar`, `eliminar` |
+| `VeterinarioDAO` | `insertar(rut, ..., especialidades) -> Veterinario` (con sus especialidades, en una transacción), `agregar_especialidad`, `quitar_especialidad`, `asignar_especie`, `listar_todos`, `listar_por_ids`, `listar_por_especie` (JOIN: solo los que atienden esa especie), `obtener_por_*_estricto`, `existe_rut`, `actualizar`, `eliminar` |
+| `MascotaDAO` | `insertar(id_propietario, nombre, fecha_nacimiento, especie) -> Mascota`, `listar_todas`, `listar_por_propietario`, `agrupar_por_propietario`, `agrupar_por_consulta` (dueño y mascota de esas consultas, con JOIN), `obtener_por_id_estricto`, `obtener_id_propietario`, `existe_igual`, `actualizar`, `eliminar` |
+| `MedicamentoDAO` | `insertar(nombre_comercial, precio, stock) -> Medicamento`, `listar_todos`, `listar_por_ids`, `obtener_por_id_estricto`, `obtener_por_nombre_estricto` (sin contar espacios, usa el índice UNIQUE), `existe_nombre`, `buscar_por_termino` (`LIKE ? ESCAPE`), `actualizar`, `actualizar_precio`, `actualizar_nombre`, `reponer_stock` (`stock + ?`), `eliminar` |
+| `ConsultaDAO` | `insertar(id_mascota, fecha, motivo, valor_base, veterinario) -> Consulta`, `registrar_detalle(id_consulta, diagnostico, tratamiento) -> DetalleConsulta`, `insertar_receta(id_detalle, cantidad, instrucciones, medicamento) -> RecetaMedica`, `actualizar_receta`, `eliminar_receta`, `cancelar`, `completar` (estado + stock + precios en UNA transacción); lecturas filtradas por la BD: `listar_todas`, `listar_por_mascota`, `listar_por_estados`, `listar_agendadas_desde(fecha)`, `agrupar_por_mascota`, `agrupar_por_mascota_del_propietario`, `obtener_por_id_estricto`; conteos con `COUNT`: `contar_por_veterinario`, `contar_recetas_con_medicamento`. No elimina consultas: son historial clínico |
 | `DivisaDAO` | `guardar` (*upsert*: `ON CONFLICT (codigo) DO UPDATE ... WHERE` la fecha nueva no es más vieja), `obtener_por_codigo_estricto` |
 
 Las lecturas evitan el **problema N+1** (una consulta a la BD por cada
 elemento de una lista): las relaciones se leen en consultas agrupadas con un
 número fijo de `SELECT`, sin importar cuántos registros haya (los tests los
-cuentan).
+cuentan). Además, **la BD filtra, no Python**: para responder "¿qué
+veterinarios atienden perros?", "¿cuántas recetas tiene este medicamento?" o
+"¿qué consultas están agendadas desde hoy?" se usa `WHERE`, `JOIN` y
+`COUNT`, en vez de traer todo y recorrerlo. Una consulta pide al
+`VeterinarioDAO` y al `MedicamentoDAO` **solo** los veterinarios y
+medicamentos que aparecen en sus filas (`listar_por_ids`). Los tests lo
+comprueban mirando el SQL que llega a SQLite.
 
-### Negocio (`services/clinica_service.py`)
+### Negocio (`services/`)
 
-**`ClinicaService(propietario_dao, veterinario_dao, especie_dao,
-especialidad_dao, mascota_dao, medicamento_dao, consulta_dao,
-feriado_service)`**. Al crearse carga los catálogos de especies y
-especialidades si faltan.
+Seis servicios, uno por tema. Todos heredan de **`BaseService`**
+(`_validar_datos`: limpia los datos con el modelo, que lanza `DatosInvalidosError`;
+`_buscar_o_none`; `_obtener`: busca o lanza `ElementoNoEncontradoError`;
+`_cambiar_datos_persona`) y reciben por el constructor **solo** lo que usan:
 
-| Área | Métodos |
+| Servicio (constructor) | Métodos |
 |---|---|
-| Propietarios | `registrar_propietario`, `actualizar_propietario` (incluido el RUT), `eliminar_propietario`, `listar_propietarios`, `buscar_propietario_por_id/rut`, `obtener_historial_facturacion`, `revisar_comuna`, `buscar_comunas_parecidas` |
-| Veterinarios | `registrar_veterinario` (una o más especialidades), `actualizar_veterinario`, `eliminar_veterinario`, `agregar/quitar_especialidad_a_veterinario`, `asignar_especie_a_veterinario`, `listar_veterinarios`, `buscar_veterinario_por_id/rut` |
-| Catálogos | `crear_catalogo_especies/especialidades`, `listar_especies/especialidades`, `buscar_especie/especialidad_por_id`, `actualizar_edad_geriatrica_especie` |
-| Mascotas | `registrar_mascota`, `actualizar_mascota`, `eliminar_mascota`, `listar_mascotas`, `buscar_mascota_por_id` |
-| Farmacia | `registrar_medicamento`, `revisar_nombre_medicamento`, `buscar_medicamentos_parecidos` (`difflib`), `unidades_desconocidas`, `corregir_nombre_medicamento`, `actualizar_precio_medicamento`, `reponer_stock_medicamento`, `eliminar_medicamento`, `listar_medicamentos`, `buscar_medicamento_por_id/nombre` |
-| Consultas | `agendar_consulta` (con `confirmar_feriado`), `agregar_detalle_consulta`, `agregar/modificar/anular_receta_de_consulta`, `finalizar_consulta`, `cancelar_consulta`, `listar_consultas`, `buscar_consulta_por_id`, `calcular_costo_consulta` |
-| Feriados (API 3) | `consultar_feriado(fecha)` (para que la pantalla pregunte antes; sin internet lanza `ServicioExternoError`), `revisar_consultas_en_feriados() -> ConsultasEnFeriado(en_feriado, sin_verificar)` |
+| `CatalogoService(especie_dao, especialidad_dao)` (al crearse carga los catálogos si faltan) | `crear_catalogo_especies/especialidades` (estáticos), `listar_especies/especialidades`, `buscar_especie/especialidad_por_id`, `obtener_especie/especialidad` (o error), `actualizar_edad_geriatrica_especie` |
+| `PropietarioService(propietario_dao, mascota_dao, consulta_dao)` | `registrar_propietario`, `actualizar_propietario` (incluido el RUT), `eliminar_propietario`, `listar_propietarios`, `buscar_propietario_por_id/rut`, `obtener_historial_facturacion`, `revisar_comuna`, `buscar_comunas_parecidas` |
+| `VeterinarioService(veterinario_dao, catalogo, consulta_dao)` | `registrar_veterinario` (una o más especialidades), `actualizar_veterinario`, `eliminar_veterinario`, `agregar/quitar_especialidad_a_veterinario`, `asignar_especie_a_veterinario` (regla de exóticos), `listar_veterinarios`, `listar_veterinarios_que_atienden(id_especie)`, `buscar_veterinario_por_id/rut` |
+| `MascotaService(mascota_dao, propietario_dao, catalogo, consulta_dao)` | `registrar_mascota`, `actualizar_mascota`, `eliminar_mascota`, `listar_mascotas`, `buscar_mascota_por_id` |
+| `FarmaciaService(medicamento_dao, consulta_dao)` | `registrar_medicamento`, `revisar_nombre_medicamento`, `buscar_medicamentos_parecidos` (`difflib`), `unidades_desconocidas`, `corregir_nombre_medicamento`, `actualizar_precio_medicamento`, `reponer_stock_medicamento`, `eliminar_medicamento`, `listar_medicamentos`, `buscar_medicamento_por_id/nombre` |
+| `ConsultaService(consulta_dao, mascota_dao, veterinario_dao, medicamento_dao, propietario_dao, feriado_service)` | `agendar_consulta` (con `confirmar_feriado`), `consultar_feriado(fecha)`, `agregar_detalle_consulta`, `agregar/modificar/anular_receta_de_consulta`, `finalizar_consulta`, `cancelar_consulta`, `calcular_costo_consulta`, `listar_consultas(*estados)`, `buscar_consulta_por_id`, `duenos_y_mascotas_de(consultas)`, `revisar_consultas_en_feriados() -> ConsultasEnFeriado(en_feriado, sin_verificar)` |
 
-- Patrón de todo `registrar_*`: revisar que existan los relacionados → crear
-  el objeto **sin guardar** (el modelo valida) → revisar duplicados con el
-  dato ya limpio → **guardar al final** (si algo falla antes, no queda nada a
-  medias ni se gasta un ID).
+**`ServiciosClinica`** (`@dataclass(frozen=True)`) solo agrupa los seis para
+que `main.py` los entregue al menú; no tiene lógica. Cada pantalla recibe
+únicamente el servicio de su tema (por ejemplo, Farmacia recibe
+`FarmaciaService`; Mascotas recibe `MascotaService`, `CatalogoService` y
+`PropietarioService` para buscar al dueño por RUT).
+
+- Patrón de todo `registrar_*`: revisar que existan los relacionados →
+  **limpiar los datos con el modelo** (`validar_datos`, sin crear nada) →
+  revisar duplicados con el dato ya limpio → **guardar al final**: el DAO hace
+  el `INSERT` y devuelve el objeto armado con su ID, dentro de la misma
+  transacción (si algo falla, no queda nada a medias ni se gasta un ID).
 - Patrón "preguntar antes de actuar": el servicio pregunta al modelo
   (`consulta.puede_cambiar_a(...)`); si dice que no → `OperacionInvalidaError`.
-- El servicio solo lanza excepciones de `exceptions/`; nunca deja escapar un
-  `ValueError`.
-- Los `buscar_*` del servicio devuelven `Optional` (objeto o `None`) para que
-  las pantallas pregunten "¿existe?"; Pylance obliga a revisar el `None`. La
-  regla "sin `Optional`" se aplica a los DAO, como pide la pauta.
+- Los servicios solo lanzan excepciones de `exceptions/`; nunca dejan escapar
+  un `ValueError` de Python.
+- Los `buscar_*` de los servicios devuelven `X | None` para que las pantallas
+  pregunten "¿existe?"; Pylance obliga a revisar el `None`. La regla "sin
+  opcionales" se aplica a los DAO y al dominio, como pide la pauta.
 
 ### Servicios de las APIs y de la auditoría (`dolar_service.py`, `clima_service.py`, `feriado_service.py`, `auditoria_service.py`)
 
@@ -1370,7 +1599,7 @@ especialidades si faltan.
   (`PERRO`, `GATO`).
 - **`FeriadoService(cliente, hoy=date.today)`** → `feriados_del_anio(anio)`,
   `proximo_feriado()` (si hoy es feriado, el de hoy; después del último del
-  año pasa al año siguiente) y `buscar_feriado(fecha) -> Optional[Feriado]`
+  año pasa al año siguiente) y `buscar_feriado(fecha) -> Feriado | None`
   (`None` = día normal; sin internet, `ServicioExternoError`). Guarda en
   memoria los feriados de cada año (se piden una vez); si internet falla no
   guarda nada y vuelve a intentar la próxima vez.
@@ -1409,7 +1638,7 @@ especialidades si faltan.
   `lang=es`; revisa país y nombre de la respuesta; reconoce la lluvia por los
   códigos oficiales de condición).
 - **`FeriadosCliente(cliente_http)`** → `obtener_feriados(anio) ->
-  List[Feriado]` ordenados por fecha (año validado antes de armar la URL;
+  list[Feriado]` ordenados por fecha (año validado antes de armar la URL;
   `status` debe ser `"success"`; lista vacía = la API no conoce el año; todos
   los feriados deben ser del año pedido; fecha exacta `AAAA-MM-DD`). Si uno
   solo viene malo, se rechaza toda la respuesta: un calendario a medias
@@ -1426,7 +1655,8 @@ especialidades si faltan.
 
 ### Presentación (`screens/`)
 
-Funciones `ejecutar_submenu_X(servicio)` y un `subflujo_*` por opción. Atrapan
+Funciones `ejecutar_submenu_X(...)`, que reciben solo el servicio de su tema
+(ver la tabla de servicios), y un `subflujo_*` por opción. Atrapan
 `VetCareError` y muestran `[!] REGLA DE NEGOCIO: ...`. Pueden filtrar para
 **mostrar** (ej. solo los veterinarios que atienden la especie), pero el
 servicio vuelve a revisar todo. Eliminar y completar piden confirmación s/n.
@@ -1467,14 +1697,35 @@ Ver la [jerarquía en la sección 3](#3-flujo-y-manejo-de-excepciones-por-capas)
   `limpiar_pantalla` (sin `shell=True`), `pausar`, `mostrar_titulo`,
   `mostrar_error_negocio`. Solo revisan que lo escrito **se pueda
   convertir**; las reglas las aplica el modelo.
-- `datos_demo.py`: `cargar_datos_demo(servicio)` registra datos de ejemplo
-  **usando los métodos públicos del servicio** (pasan por todas las
-  validaciones); `hay_datos_cargados(servicio)` evita cargarlos dos veces.
+- `validaciones.py`: funciones que validan **y devuelven el valor limpio**
+  o lanzan `DatosInvalidosError` con un mensaje claro (las usan los modelos):
+  `validar_texto`, `validar_nombre`, `validar_nombre_persona`,
+  `validar_nombre_mascota`, `validar_nombre_en_mayusculas` (medicamentos,
+  especies y especialidades), `validar_rut` (módulo 11, guarda `CUERPO-DV`),
+  `validar_telefono`, `validar_fecha`, `validar_fecha_no_futura`,
+  `validar_entero_positivo`, `validar_entero_no_negativo`, `validar_booleano`,
+  `validar_id`, `validar_email`, `validar_comuna` (devuelve el nombre
+  oficial), `validar_decimal_positivo` y `validar_decimal_en_rango` (datos de
+  las APIs). Constantes `SIN_EMAIL = ""` y `SIN_COBRAR = 0`, y la sección
+  **TOPES** con todos los máximos (cambiar uno = cambiar una línea).
+- `comunas.py`: `COMUNAS_DE_CHILE` (346), `clave_comuna` (para comparar sin
+  tildes, mayúsculas, espacios ni guiones), `buscar_nombre_oficial` y
+  `comunas_parecidas` (`difflib`, hasta 3, la más parecida primero).
+- `mensajes.py`: los textos que se repetían en varios archivos (por ejemplo
+  `NO_EXISTE_CON_ID`, `SELECCIONE_OPCION`, `CONFIRMAR_ELIMINAR`,
+  `REGISTRADO_CON_ID`, `ELIMINADO`, `NO_SE_PUEDE_ELIMINAR`), en un solo
+  lugar; los que tienen datos usan `.format(...)`. Se revisó con un script
+  (`ast`) que ningún texto quede repetido entre archivos fuera de
+  `mensajes.py`, salvo nombres de campo ("nombre comercial") y piezas de
+  una plantilla ("El medicamento" para `NO_EXISTE_CON_ID`).
+- `datos_demo.py`: `cargar_datos_demo(servicios)` registra datos de ejemplo
+  **usando los métodos públicos de los servicios** (pasan por todas las
+  validaciones); `hay_datos_cargados(servicios)` evita cargarlos dos veces.
 
 ### Pruebas (`tests/`)
 
-**693 pruebas** con `unittest`. Cada test usa **una base de datos temporal
-nueva** y los DAO reales (`armar_servicio` de `main.py`), así se prueban
+**720 pruebas** con `unittest`. Cada test usa **una base de datos temporal
+nueva** y los DAO reales (`armar_servicios` de `main.py`), así se prueban
 también los `CHECK`, las llaves foráneas y las transacciones; la base de
 datos real nunca se toca. Para revisar un resultado se **vuelve a leer** de
 la BD. Las pruebas de las APIs **no usan internet**: la sesión de `requests`
@@ -1487,8 +1738,8 @@ para comprobar que algún test falla con cada una.
 | Archivo | Qué prueba |
 |---|---|
 | `test_seguridad_sqli.py` | Auditoría SQLi de los 8 DAO (ver sección 2) |
-| `test_clinica_service.py` | Todas las reglas de negocio, editar/eliminar, topes, cerrar y abrir el programa, dos ventanas a la vez, N+1, agendar en feriado (con y sin confirmar, sin internet) y la lista de consultas en feriados |
-| `test_*_dao.py` | Cada DAO: CRUD, `CHECK`, llaves foráneas, duplicados, filas dañadas, ataques en las búsquedas |
+| `test_clinica_service.py` | Todas las reglas de negocio de los 6 servicios, editar/eliminar, topes, cerrar y abrir el programa, dos ventanas a la vez, N+1, agendar en feriado (con y sin confirmar, sin internet), la lista de consultas en feriados, que ningún modelo exista sin ID y que ninguno redefina la igualdad |
+| `test_*_dao.py` | Cada DAO: CRUD, `CHECK`, llaves foráneas, duplicados, filas dañadas, ataques en las búsquedas, datos inválidos que no llegan a la BD, y que los filtros estén **en el SQL** (se revisa el SQL que recibe SQLite) |
 | `test_conexion.py` | `commit`, `rollback`, `PRAGMA foreign_keys`, ruta absoluta, revisión de integridad (base sana, una página dañada a propósito y un archivo que no es base de datos) |
 | `test_utilidades.py` | Entradas por teclado (simuladas con `unittest.mock`), datos de demostración y `main()` (sin `.env` no abre la BD) |
 | `test_configuracion.py` | Lectura del `.env` con fail-fast: falta o vacía, clave inválida (sin mostrarla), comuna, inmutable, plantilla `.env.example` sin clave |
@@ -1521,17 +1772,24 @@ Desde la carpeta del proyecto (en Windows se usa `py`; en otros sistemas,
 py main.py
 ```
 
-La base de datos `database/clinica_vetcare.db` se crea sola la primera vez,
-con los catálogos de especies y especialidades cargados. El proyecto se
-entrega **sin** el archivo `.db`: al abrirlo por primera vez la base queda
-vacía, y los datos de la demostración se cargan con la opción 9.
-
-**Para probar rápido:** en el menú principal elija **9. Cargar datos de
-demostración** (2 propietarios, 2 veterinarios, 4 mascotas, 3 medicamentos y
-3 consultas en distintos estados).
+La **base de datos poblada** (`database/clinica_vetcare.db`) se entrega
+aparte; no está en el repositorio porque `.gitignore` excluye los `.db`.
+Contiene los catálogos de especies y especialidades
+y los datos de demostración (2 propietarios, 2 veterinarios, 4 mascotas,
+3 medicamentos y 6 consultas). Las consultas quedan en **los 4 estados**:
+dos agendadas, una **en atención** con receta (para completarla en vivo), una
+**completada** y cobrada (la ficha de Ana muestra $25.000 facturados y el
+stock de Amoxicilina bajó de 20 a 18), una **cancelada** y una agendada en el
+próximo feriado de fecha fija que **no** es irrenunciable (por ejemplo el
+21 de mayo), para el menú 3 "Agenda en feriados". Son datos **ficticios**;
+los RUT tienen dígito verificador válido pero no corresponden a personas
+reales.
 
 **Para empezar de cero:** cierre el programa y borre
-`database/clinica_vetcare.db`; al abrirlo de nuevo se crea vacía.
+`database/clinica_vetcare.db`; al abrirlo de nuevo se crea vacía, solo con
+los catálogos. Los datos de demostración se vuelven a cargar con la opción
+**9. Cargar datos de demostración** (solo en una base vacía: pasan por los
+mismos servicios y validaciones que un usuario, no es una puerta trasera).
 
 ### Menús
 
@@ -1558,7 +1816,7 @@ Agendar ──► Iniciar atención (diagnóstico) ──► Receta (medicamento
 ### Ejecutar las pruebas
 
 ```bash
-py -m unittest -v                              # todas (693, ~50 s)
+py -m unittest -v                              # todas (720, ~50 s)
 py -m unittest tests.test_seguridad_sqli -v    # solo la auditoría SQLi
 py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes en consola)
 ```
@@ -1576,7 +1834,8 @@ py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes
 1. **Separación de código y datos (OWASP A03):** ningún dato del usuario se
    pega en un SQL; siempre `?`. Un test lee el código de los DAO y lo vigila.
 2. **IDs automáticos:** los asigna la base de datos (`AUTOINCREMENT`); el
-   usuario nunca los escribe y un ID borrado no se reutiliza.
+   usuario nunca los escribe y un ID borrado no se reutiliza. Todo objeto del
+   dominio nace ya guardado, con su ID (no existen objetos "sin ID todavía").
 3. **RUT chileno** con dígito verificador (módulo 11), guardado siempre como
    `12345678-5` (acepta puntos, sin guion o K minúscula; rechaza espacios).
    Único por rol: no hay dos propietarios ni dos veterinarios con el mismo RUT.
@@ -1584,7 +1843,8 @@ py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes
    **Comuna** del propietario obligatoria (con ella se consulta su clima):
    una de las 346 comunas de Chile, guardada con su nombre oficial
    ("los angeles" → "Los Ángeles"). **Email** opcional, formato
-   `nombre@dominio.cl`, guardado en minúsculas.
+   `nombre@dominio.cl`, guardado en minúsculas (sin email se guarda vacío,
+   nunca `NULL`).
 5. **Mascotas:** el dueño y la especie deben existir; fecha de nacimiento no
    futura; un dueño no puede tener dos mascotas con el mismo nombre y la
    misma especie. El nombre se guarda de una sola forma (`"ÑOÑO"` → `"Ñoño"`).
@@ -1633,21 +1893,103 @@ py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes
 18. **Auditoría de conectividad:** cada revisión va siempre a internet (nunca
     responde con lo guardado) y revisa todas las piezas aunque alguna falle.
 
+### Encapsulamiento y reutilización
+
+**Técnicas de encapsulamiento** (cómo se protege el acceso a los datos):
+
+- **Atributos privados `self.__x`:** Python les cambia el nombre por dentro
+  (*name mangling*), así que `medicamento.__precio` desde afuera da error.
+  Ningún dato se toca directamente.
+- **`@property` para leer y setter que valida para escribir:** el constructor
+  asigna con `self.precio = precio`, así que también pasa por el setter. Un
+  dato inválido nunca llega a guardarse en el objeto; el modelo lanza
+  `DatosInvalidosError`.
+- **Sin setter a propósito:** el ID, el estado de la consulta, el detalle y
+  el precio cobrado solo cambian con **métodos que aplican la regla**
+  (`cambiar_estado`, `registrar_detalle`, el despacho al completar). Así no se
+  puede, por ejemplo, saltar de AGENDADA a COMPLETADA sin pasar por la
+  máquina de estados.
+- **Listas protegidas:** las properties que entregan listas (`mascotas`,
+  `consultas`, `recetas`...) devuelven una **copia**; agregar o quitar solo
+  se hace con el método del dueño, que revisa repetidos y tipos.
+- **Métodos internos `_x`:** de uso interno (`_despachar`,
+  `_agregar_receta_interna`); el público revisa la condición y luego lo
+  llama.
+- **Objetos de valor inmutables:** `Divisa`, `Clima` y `Feriado` no tienen
+  setters, y los resultados de los servicios son `@dataclass(frozen=True)`.
+- **Datos sensibles:** la clave de la API vive en `Configuracion` con
+  `repr=False` (al imprimir el objeto no aparece) y nunca en el código.
+
+**Cómo se evita la duplicación de código:**
+
+- **Herencia + abstracción:** `Persona` (abstracta) reúne RUT, nombre,
+  apellido y teléfono con sus validaciones; `Propietario` y `Veterinario` las
+  heredan y cada uno implementa `obtener_rol()`.
+- **Clases base por capa:** `BaseDAO` (traducir errores de SQLite, armar
+  objetos, revisar IDs) y `BaseService` (validar datos, buscar o lanzar) los
+  usan todos los DAO y servicios.
+- **Reglas en un solo lugar:** `utils/validaciones.py` (formato de RUT,
+  teléfono, textos, topes...) la usan todos los modelos; `utils/mensajes.py`
+  guarda los textos que se repetían.
+- **Una sola pieza para internet:** `ClienteHTTP` (https, timeout,
+  reintentos, tope de tamaño) lo usan los tres clientes de APIs.
+
 ### Decisiones de diseño (y por qué)
 
 - **Persona abstracta + herencia** (Propietario, Veterinario): sin código
   repetido y cada rol obligado a implementar `obtener_rol()`.
-- **Validaciones centralizadas** en `models/validaciones.py`; las reglas que
-  cruzan objetos, en el servicio; `utils/` solo convierte lo escrito. Cada
-  pregunta se responde en un solo lugar.
+- **Validaciones centralizadas** en `utils/validaciones.py` (las usan los
+  modelos); las reglas que cruzan objetos, en los servicios; las pantallas
+  solo convierten lo escrito. Cada pregunta se responde en un solo lugar. Se
+  movió de `models/` a `utils/` junto con `comunas.py` y los textos repetidos
+  (`mensajes.py`), porque no son clases del dominio sino herramientas que
+  usan varias capas.
 - **Consulta como raíz del agregado** y **un DAO por agregado**
   (`ConsultaDAO` guarda la consulta, su detalle y su receta en una
   transacción): con tres DAO separados, cada uno sería una transacción
   aparte y una consulta podría quedar COMPLETADA sin sus precios.
 - **Máquina de estados como tabla** de transiciones permitidas.
-- **Igualdad por ID** en una clase base `Entidad`: con la BD cada lectura es
-  un objeto nuevo (una "fotocopia"); se compara con `==`, nunca con `is`.
-- **El servicio no guarda nada en memoria:** la BD es la única fuente de
+- **Comparar por ID a la vista, sin clase base de igualdad:** con la BD cada
+  lectura es un objeto nuevo (una "fotocopia"). Antes una clase `Entidad`
+  redefinía `__eq__` y `__hash__` para todos los modelos; se quitó porque
+  escondía la comparación (un `==` que en realidad comparaba IDs) y no
+  resolvía nada que la BD no resolviera ya. Ahora quien compara lo hace a la
+  vista (`e.id_especie == especie.id_especie`) y los conteos los hace la BD
+  (`COUNT`). Los vínculos entre registros se resuelven en la BD: tablas
+  intermedias (`VETERINARIO_ESPECIALIDAD`, `VETERINARIO_ESPECIE`) y consultas
+  con `JOIN`. Un test revisa que ningún modelo redefina la igualdad.
+- **Dominio sin `None`:** el ID es obligatorio en el constructor (el objeto
+  lo arma el DAO después del `INSERT`), el detalle de una consulta es una
+  lista de 0 o 1, el email vacío es `""` y la receta sin cobrar tiene precio
+  `0` y `despachada=False`. Así ningún método tiene que preguntar "¿y si es
+  `None`?", y la base de datos tampoco guarda `NULL` en los datos.
+- **Excepción de dominio:** si a un constructor **o a un método** de un
+  modelo le llega un `None` o un tipo equivocado, lanza `DatosInvalidosError`
+  (nuestra), nunca un `ValueError`, `AttributeError` o `TypeError` de Python
+  ni un `False` en silencio (por ejemplo, `puede_cambiar_a("X")` o
+  `tiene_especialidad(None)`). Lo vigilan
+  `test_none_o_tipo_invalido_lanzan_excepcion_de_dominio` y
+  `test_metodos_del_dominio_rechazan_none_o_tipo_invalido`. Hereda también de `ValueError` para no romper los `except
+  ValueError` que ya existían (por ejemplo, el del DAO que marca una fila
+  dañada).
+- **Servicios separados por tema** (antes un solo `ClinicaService` de 1.200
+  líneas con los 7 DAO): cada servicio tiene una responsabilidad y solo puede
+  tocar las tablas de su tema (mínimo privilegio: Farmacia no puede leer
+  propietarios). Los catálogos van en su propio servicio porque los usan
+  tanto Veterinarios como Mascotas. `BaseService` evita repetir los
+  ayudantes.
+- **La base de datos filtra, Python no:** para saber qué veterinarios
+  atienden una especie, cuántas recetas tiene un medicamento o qué consultas
+  caen en feriado se usa `WHERE`, `JOIN` y `COUNT`, en vez de traer todas las
+  filas y recorrerlas. Traer listados completos solo se hace cuando la
+  pantalla los muestra completos.
+- **`@contextmanager` solo en `ConexionDB`:** la transacción (commit,
+  rollback, close) se escribe una vez; cada método del DAO la usa con `with`
+  y traduce sus errores en su propio `try/except`, a la vista.
+- **Anotaciones de tipos modernas** (`list[int]`, `X | None`): la
+  documentación de Python marca `typing.List`, `Optional`... como alias
+  obsoletos desde 3.9 (PEP 585) y 3.10 (PEP 604).
+- **Los servicios no guardan nada en memoria:** la BD es la única fuente de
   verdad; dos ventanas abiertas ven los cambios de la otra en la siguiente
   operación.
 - **Defensa en profundidad:** cada regla importante se revisa en el modelo o
@@ -1656,15 +1998,15 @@ py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes
 - **Tests con los DAO reales y una BD temporal** (no con DAO falsos): si un
   DAO falso se portara distinto al real, el test pasaría y el programa
   fallaría.
-- **Datos de demostración por el servicio**, no con SQL directo: pasan por
+- **Datos de demostración por los servicios**, no con SQL directo: pasan por
   las mismas validaciones que un usuario.
 - **Carpeta `clientes/` aparte de `services/`**: "hablar con internet"
   (URL, JSON, reintentos) y "decidir qué hacer" (respaldo, a quién alertar)
   son responsabilidades distintas. Si mañana cambia la API del clima, solo
   cambia `WeatherApiCliente`; las reglas y las pantallas quedan iguales.
-- **Servicios aparte para el dólar y el clima** (no dentro de
-  `ClinicaService`): responsabilidad única; además `ClinicaService` no tiene
-  que saber que existe internet.
+- **Servicios aparte para el dólar y el clima** (no dentro de los servicios
+  de la clínica): responsabilidad única; además las reglas de la clínica no
+  tienen que saber que existe internet.
 - **`Divisa` y `Clima` como objetos de valor inmutables** (sin ID ni
   setters): se validan una sola vez al crearse y nadie los altera después.
 - **`Decimal` en vez de `float`** para el dólar, los montos en USD y las
@@ -1679,8 +2021,8 @@ py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes
   son de raza braquicéfala...") en vez de afirmarlo.
 - **Comunas como catálogo en el código**, no como tabla: son datos fijos que
   casi nunca cambian, y también los necesitan la configuración y el clima,
-  que no usan la base de datos. Se aceptan las 346
-  y no solo las cercanas a la clínica: los clientes pueden venir de otras
+  que no usan la base de datos. Se aceptan las 346 y no solo las cercanas a
+  la clínica: los clientes pueden venir de otras
   comunas, y la sucursal se puede cambiar en el `.env` sin tocar el código.
 - **API 3 = feriados** (del catálogo oficial), elegida tras probar también
   Farmacias de Turno MINSAL (datos sucios: farmacias con fechas de meses
@@ -1692,7 +2034,7 @@ py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes
 - **La regla del feriado en el servicio** (`confirmar_feriado`), aunque la
   pregunta la hace la pantalla: la regla no depende de que cada pantalla se
   acuerde de preguntar.
-- **`FeriadoService` inyectado en `ClinicaService`** (igual que los DAO): en
+- **`FeriadoService` inyectado en `ConsultaService`** (igual que los DAO): en
   los tests se reemplaza por uno simulado, sin internet, con los feriados que
   cada prueba necesita.
 - **Feriados en memoria, sin tabla:** cambian muy poco y se piden una vez por
@@ -1753,22 +2095,136 @@ py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes
 
 ## 11. Soporte de Inteligencia Artificial
 
-Se usó un asistente de IA (Claude Code) como apoyo en dos tareas:
+### 11.1 Cómo se integró
 
-- **Estructurar el proyecto:** ordenar las capas, las clases y los archivos
-  según Clean Architecture y el patrón DAO.
-- **Encontrar y corregir errores:** cada corrección se comprobó con tests
-  automáticos (`unittest`), con pruebas de mutación (romper el código a
-  propósito y ver que un test falle) y con sesiones de prueba del programa.
+El estudiante dirigió el proyecto: definió qué hacer, tomó las decisiones y
+revisó cada resultado. La IA (Claude Code) trabajó como un revisor que
+sugiere, en dos etapas:
 
-La auditoría de seguridad de la carpeta `audit/` se hizo con dos prompts de
-la clase:
+1. **Modelos, DAO y excepciones:** el estudiante escribió el código y la IA lo
+   **revisó y corrigió**: señalaba errores, reglas mal ubicadas o riesgos de
+   seguridad y proponía la corrección. El estudiante decidía qué cambiar.
+2. **El resto (servicios, pantallas, APIs, tests y correcciones):** el estudiante
+   planteaba la tarea y pedía primero la lógica, sin código. Ante cada
+   decisión de diseño, la IA entregaba 2 o 3 caminos con una recomendación y
+   **el estudiante elegía** (las decisiones de la sección 9 salieron así).
+   Con la decisión tomada, la IA escribía el cambio y lo explicaba por
+   partes; el estudiante lo revisaba y lo probaba antes de aceptarlo.
 
-- **Prompt especializado para SAST avanzado** (Semana 13): auditoría del
-  consumo de las APIs (timeouts, fuga de credenciales y errores
-  transitorios).
-- **Prompt de auditoría estática de código (SAST) con formato estricto:**
-  auditoría de todo el código contra el OWASP Top 10 y CWE.
+En ambas etapas nada se daba por terminado sin pasar los controles de 11.2.
+El detalle por carpeta está en [11.8](#118-qué-partes-se-apoyaron-en-ia).
 
-Cada hallazgo se verificó a mano antes de aceptarlo o corregirlo (Anexo D de
-[`audit/informe_auditoria_ia.md`](audit/informe_auditoria_ia.md)).
+### 11.2 Cómo se validó cada sugerencia
+
+| Control | Qué detecta |
+| :--- | :--- |
+| **Probar antes de afirmar** | Cada afirmación sobre SQLite, Python o una API se comprobó con un script pequeño antes de usarla en el código (casos en 11.4). |
+| **Tests automáticos** (`unittest`, 720) | Que el programa hace lo que debe y que los errores se rechazan. |
+| **Pruebas de mutación** | Se rompía el código a propósito en una copia (por ejemplo, quitar una regla) y se revisaba que algún test fallara. Si ningún test fallaba, faltaba un test y se agregaba. |
+| **Sesiones simuladas** | El programa real se ejecutaba con respuestas escritas en un archivo, para revisar las pantallas completas, incluso con las APIs caídas. |
+| **Pylance y Black** | Errores de tipos y formato del código. |
+| **Revisión humana** | El estudiante revisaba cada cambio y marcaba la verificación de la auditoría (Anexo D del informe). |
+
+### 11.3 Sugerencias descartadas
+
+| Sugerencia o idea | Por qué se descartó | Qué se hizo |
+| :--- | :--- | :--- |
+| Un "superadministrador" oculto para hacer pruebas | Sería una puerta trasera con una credencial en el código (CWE-798) | Pruebas con tests y datos de demostración (opción 9) |
+| `limpiar_pantalla` con `shell=True` (así venía en el tutorial) | Abre la puerta a la inyección de comandos (CWE-78) | `subprocess.run` con una lista de argumentos |
+| `INSERT OR IGNORE` para cargar los catálogos | Se probó que se salta **en silencio** una fila que rompe un `CHECK` | `ON CONFLICT (id) DO NOTHING`, que solo ignora el ID repetido |
+| Tests del servicio con DAO "falsos" | Habría que mantener 7 clases que se porten igual que las reales; si una difiere, el test pasa y el programa falla | Tests con los DAO reales y una BD temporal |
+| Un archivo DAO inseguro para mostrar la inyección SQL | Ningún código inseguro dentro del proyecto | La comparación f-string vs. `?` va solo como texto (sección 2) y los ataques se hacen contra los DAO reales |
+
+### 11.4 Supuestos que resultaron falsos al probarlos
+
+Estos casos muestran por qué no se aceptó nada sin probarlo:
+
+- **Fechas de las APIs:** cortar el texto con `[:10]` dejaba pasar fechas
+  con basura al final, y `datetime.fromisoformat` acepta `"20261225"` y
+  `"2026-W52-5"`. Se exige primero el formato `AAAA-MM-DD` con una expresión
+  regular.
+- **Decimales:** un texto como `"1034,97"` no lanza `ValueError` sino
+  `InvalidOperation`, y además pasaba el `CHECK` de la BD (SQLite lo lee como
+  1034). Se atrapa esa excepción al leer.
+- **WeatherAPI no avisa cuando no encuentra un lugar:** devuelve otro
+  (`"Hualpen"` dio un lugar en Honduras y `"Ñuñoa"` uno en Colombia). Por eso
+  se revisa que la respuesta sea de Chile y de la misma comuna, y las
+  comunas se eligen de un catálogo oficial.
+- **SQLite:** `lower()` y `NOCASE` no entienden la ñ ni las tildes, y un
+  `CHECK` no puede usar `date('now')`. Esas reglas quedaron en el modelo.
+- **Dos ventanas abiertas:** se demostró que dos despachos del mismo stock
+  podían perder una resta ("actualización perdida"). El stock se descuenta en
+  SQL con `stock = stock - ? WHERE stock >= ?`.
+
+### 11.5 IA en la auditoría de seguridad
+
+La auditoría de [`audit/informe_auditoria_ia.md`](audit/informe_auditoria_ia.md)
+se hizo con los dos prompts de la clase, copiados tal cual en su Anexo A:
+
+- **Prompt especializado para SAST avanzado** (Semana 13): consumo de las
+  APIs (timeouts, fuga de credenciales y errores transitorios).
+- **Prompt de auditoría estática (SAST) con formato estricto:** todo el
+  código contra el OWASP Top 10:2021 y CWE.
+
+Se entregó el código **real** del proyecto, no un archivo vulnerable de
+ejemplo. La IA encontró 7 hallazgos (ninguno crítico ni alto) y cada uno se
+trató así:
+
+- **Comprobado antes de aceptarlo.** El #7 (el `timeout` de `requests` vale
+  para cada lectura, no para la respuesta completa) se demostró con un
+  servidor de prueba que enviaba la respuesta de a poco: con `timeout=1`
+  tardó 4 segundos sin error. El #4 se confirmó leyendo el código de
+  `requests` (sigue redirecciones por defecto).
+- **Corregidos con tests:** #3 (tope de 1 MB), #4 (https también después de
+  redirigir) y #7 (plazo total de 10 s), en `ClienteHTTP`.
+- **Resuelto:** #6, con `pip-audit` (sin vulnerabilidades conocidas).
+- **Aceptados con justificación:** #1 (sin login), #2 (sin registro de
+  operaciones) y #5 (`.db` sin cifrar). Son mejoras futuras (sección 10): el
+  registro necesita saber **quién** hizo el cambio, y eso llega con los
+  usuarios.
+- **Re-auditoría (09-12):** después de las últimas correcciones se
+  repitió el prompt 2 sobre el código que cambió. No hubo vulnerabilidades
+  nuevas; el estado de los 7 hallazgos se mantuvo.
+
+El mismo método sirvió para revisar el **ejemplo "seguro" de la clase**: un
+script mostró que el mensaje de `ConnectionError` de `requests` incluye la
+URL completa con `?key=...`, así que imprimirlo filtra la clave de la API
+(CWE-532/209). Por eso `ClienteHTTP` nunca muestra los mensajes de
+`requests`, y un test lo vigila
+(`test_la_clave_no_aparece_en_los_mensajes_de_error`).
+
+### 11.6 Errores encontrados gracias a la verificación
+
+- Un ID escrito como texto cerraba el programa, y `True` o `1.0` traían el
+  registro 1. Lo encontraron los tests de seguridad (`test_seguridad_sqli`);
+  se arregló en `BaseDAO._es_id_posible`.
+- Al modificar una receta, el cambio se hacía en el objeto recibido y no en
+  la línea guardada en la consulta. Apareció al reorganizar los modelos y se
+  corrigió con `DetalleConsulta._receta_propia`.
+- Las pruebas de mutación mostraron tests que faltaban; por ejemplo, el
+  dólar guardado como `float` en vez de texto no hacía fallar ningún test
+  (se agregó uno con 17 decimales).
+
+### 11.7 Correcciones posteriores
+
+En una revisión posterior se corrigieron puntos que la IA había dado por
+buenos: la clase `Entidad` (igualdad por ID) no aportaba con una BD, el
+dominio tenía valores `None`, un solo servicio concentraba todo,
+`@contextmanager` estaba en la base de los DAO y se usaban alias antiguos de
+`typing`. Cada corrección
+se volvió a verificar con los controles de 11.2 (sección 9). La lección: la
+IA acelera el trabajo, pero el criterio final es humano.
+
+### 11.8 Qué partes se apoyaron en IA
+
+| Carpeta | Origen | Qué se corrigió, adaptó o descartó |
+|---|---|---|
+| `models/` | **Escrito por el estudiante**, revisado y corregido con IA | Validaciones reunidas en `utils/validaciones.py`; RUT y teléfono solo con dígitos ASCII; textos sin caracteres invisibles (CWE-150); topes de largo y valor; se **quitó** la clase `Entidad` y los `None` del dominio; `DatosInvalidosError` como excepción de dominio |
+| `dao/` | **Escrito por el estudiante** (base: tutorial de clases), revisado y corregido con IA | Un ID escrito como texto cerraba el programa (`_es_id_posible`); `LIKE ? ESCAPE`; `ON CONFLICT DO NOTHING` en vez de `INSERT OR IGNORE`; stock restado en el SQL (dos ventanas); filtros y conteos en la BD (`JOIN`, `COUNT`, `json_each`); se **descartó** `@contextmanager` en los DAO |
+| `exceptions/` | **Escrito por el estudiante** | Se agregaron `PersistenciaError`, `ReferenciaIntegridadError`, `ServicioExternoError` y `ConfiguracionError` al sumar la BD y las APIs; `DatosInvalidosError` pasó a ser la excepción de dominio (hereda también de `ValueError`) |
+| `database/conexion.py` | Tutorial de clases, ajustado con IA | Ruta absoluta; `rollback` también con Ctrl+C; se **quitó** el tipo `Iterator` (igual al ejemplo de clases) |
+| `services/` | Generado preliminarmente por IA, con las reglas y decisiones del estudiante | Se separó el servicio único en 6 servicios por tema; las reglas de negocio las definió el estudiante (exóticos, stock al completar, feriados) |
+| `screens/`, `utils/` | Generado preliminarmente por IA, con decisiones del estudiante | Se **descartó** `shell=True` al limpiar la pantalla (CWE-78); textos repetidos movidos a `utils/mensajes.py` |
+| `clientes/`, `config/` (APIs) | Generado preliminarmente por IA, con decisiones del estudiante | Fecha con `[:10]` y `fromisoformat` dejaban pasar datos malos; WeatherAPI devolvía otro país; la clave no puede aparecer en mensajes de error; hallazgos #3, #4 y #7 de la auditoría |
+| `tests/` | Generado preliminarmente por IA | El estudiante comprobó con pruebas de mutación que detectan errores; se agregaron los tests que faltaban |
+| `audit/` | Generado por IA con los prompts de clase | Cada hallazgo lo verificó el estudiante a mano (Anexo D del informe) |

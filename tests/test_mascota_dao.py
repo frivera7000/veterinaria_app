@@ -14,13 +14,14 @@ from pathlib import Path
 from dao import EspecieDAO, MascotaDAO, PropietarioDAO
 from database import ConexionDB
 from exceptions import (
+    DatosInvalidosError,
     ElementoDuplicadoError,
     ElementoNoEncontradoError,
     PersistenciaError,
     ReferenciaIntegridadError,
 )
 from models import Mascota, Propietario
-from services import ClinicaService
+from services import CatalogoService
 
 PERRO, GATO, CONEJO = 1, 2, 3
 NACIMIENTO = date(2015, 3, 15)
@@ -32,14 +33,14 @@ class BaseMascotaDAO(unittest.TestCase):
         self.conexion = ConexionDB(Path(self.carpeta.name) / "prueba.db")
         # Padres antes que hijos
         self.especies = EspecieDAO(self.conexion)
-        self.especies.cargar_catalogo(ClinicaService.crear_catalogo_especies())
+        self.especies.cargar_catalogo(CatalogoService.crear_catalogo_especies())
         self.propietarios = PropietarioDAO(self.conexion)
-        self.ana = Propietario("12345678-5", "Ana", "Pérez", "912345678", "Los Ángeles")
-        self.pedro = Propietario(
+        self.ana = self.propietarios.insertar(
+            "12345678-5", "Ana", "Pérez", "912345678", "Los Ángeles"
+        )
+        self.pedro = self.propietarios.insertar(
             "11111111-1", "Pedro", "Díaz", "998877665", "Los Ángeles"
         )
-        self.propietarios.insertar(self.ana)
-        self.propietarios.insertar(self.pedro)
         self.dao = MascotaDAO(self.conexion)
 
     def tearDown(self) -> None:
@@ -52,13 +53,12 @@ class BaseMascotaDAO(unittest.TestCase):
         return valor
 
     def guardar(self, nombre="Firulais", id_especie=PERRO, dueno=None, nacio=None):
-        mascota = Mascota(
+        return self.dao.insertar(
+            self.id_de(dueno or self.ana),
             nombre,
             nacio or NACIMIENTO,
             self.especies.obtener_por_id_estricto(id_especie),
         )
-        self.dao.insertar(mascota, self.id_de(dueno or self.ana))
-        return mascota
 
     def ejecutar_sql(self, sql: str, datos=()) -> None:
         """SQL directo: simula a alguien que escribe sin pasar por el programa."""
@@ -133,12 +133,9 @@ class TestInsertar(BaseMascotaDAO):
         self.guardar("Ñoño", GATO)
         for repetido in ("Ñoño", "ñoño", "ÑOÑO", "  ñoño "):
             with self.subTest(nombre=repetido):
-                nueva = Mascota(
-                    repetido, NACIMIENTO, self.especies.obtener_por_id_estricto(GATO)
-                )
+                gato = self.especies.obtener_por_id_estricto(GATO)
                 with self.assertRaises(ElementoDuplicadoError):
-                    self.dao.insertar(nueva, self.id_de(self.ana))
-                self.assertIsNone(nueva.id_mascota)
+                    self.dao.insertar(self.id_de(self.ana), repetido, NACIMIENTO, gato)
         self.assertEqual(len(self.dao.listar_todas()), 1)
 
     def test_mismo_nombre_con_otra_especie_u_otro_dueno_es_valido(self) -> None:
@@ -148,16 +145,18 @@ class TestInsertar(BaseMascotaDAO):
         self.assertEqual(len(self.dao.listar_todas()), 3)
 
     def test_dueno_inexistente(self) -> None:
-        mascota = Mascota("Luna", NACIMIENTO, self.especies.obtener_por_id_estricto(1))
+        perro = self.especies.obtener_por_id_estricto(1)
         with self.assertRaises(ReferenciaIntegridadError):
-            self.dao.insertar(mascota, 99)
-        self.assertIsNone(mascota.id_mascota)
+            self.dao.insertar(99, "Luna", NACIMIENTO, perro)
         self.assertEqual(self.dao.listar_todas(), [])
 
-    def test_no_inserta_dos_veces_el_mismo_objeto(self) -> None:
-        mascota = self.guardar()
-        with self.assertRaises(PersistenciaError):
-            self.dao.insertar(mascota, self.id_de(self.ana))
+    def test_datos_invalidos_no_llegan_a_la_bd(self) -> None:
+        perro = self.especies.obtener_por_id_estricto(1)
+        with self.assertRaises(DatosInvalidosError):
+            self.dao.insertar(self.id_de(self.ana), "12345", NACIMIENTO, perro)
+        with self.assertRaises(DatosInvalidosError):  # sin ID no existe una mascota
+            Mascota(None, "Luna", NACIMIENTO, perro)  # type: ignore[arg-type]
+        self.assertEqual(self.dao.listar_todas(), [])
 
 
 # ======================================================================
@@ -286,13 +285,8 @@ class TestActualizarYEliminar(BaseMascotaDAO):
 
     def test_actualizar_inexistente(self) -> None:
         perro = self.especies.obtener_por_id_estricto(PERRO)
-        for mascota in (
-            Mascota("Luna", NACIMIENTO, perro, 99),
-            Mascota("Luna", NACIMIENTO, perro),  # sin guardar
-        ):
-            with self.subTest(id=mascota.id_mascota):
-                with self.assertRaises(ElementoNoEncontradoError):
-                    self.dao.actualizar(mascota)
+        with self.assertRaises(ElementoNoEncontradoError):
+            self.dao.actualizar(Mascota(99, "Luna", NACIMIENTO, perro))
 
     def test_eliminar(self) -> None:
         firulais = self.guardar("Firulais")

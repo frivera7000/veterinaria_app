@@ -4,7 +4,7 @@ from utils.validaciones import (
     EDAD_GERIATRICA_MAXIMA,
     validar_booleano,
     validar_entero_positivo,
-    validar_id_nuevo,
+    validar_id,
     validar_nombre_en_mayusculas,
 )
 
@@ -14,29 +14,21 @@ class Especie:
 
     def __init__(
         self,
+        id_especie: int,
         nombre_especie: str,
         es_exotica: bool,
         edad_geriatrica: int,
-        id_especie: int | None = None,
     ) -> None:
-        """Crea la especie (el ID lo pasan el catálogo o el DAO)."""
+        """Crea la especie; el ID (del catálogo o del DAO) es obligatorio."""
+        self.__id_especie = validar_id(id_especie, "ID de la especie")
         self.nombre_especie = nombre_especie
         self.es_exotica = es_exotica
         self.edad_geriatrica = edad_geriatrica
-        self.__id_especie: int | None = None
-        if id_especie is not None:
-            self.asignar_id(id_especie)
 
     @property
-    def id_especie(self) -> int | None:
-        """ID del catálogo."""
+    def id_especie(self) -> int:
+        """ID del catálogo (sin setter: no cambia)."""
         return self.__id_especie
-
-    def asignar_id(self, valor: int) -> None:
-        """Asigna el ID una sola vez."""
-        self.__id_especie = validar_id_nuevo(
-            self.__id_especie, valor, "ID de la especie"
-        )
 
     @property
     def nombre_especie(self) -> str:

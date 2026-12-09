@@ -1,5 +1,6 @@
 """
-Pruebas automatizadas del servicio VetCare (ClinicaService).
+Pruebas automatizadas de los servicios de la clínica (propietarios,
+veterinarios, catálogos, mascotas, farmacia y consultas).
 
 Cómo ejecutarlas (desde la carpeta del proyecto):
     py -m unittest -v
@@ -25,7 +26,7 @@ from models import (
     Veterinario,
 )
 from database import ConexionDB
-from main import armar_servicio
+from main import armar_servicios
 from utils.validaciones import (
     CANTIDAD_RECETA_MAXIMA,
     EDAD_GERIATRICA_MAXIMA,
@@ -35,11 +36,12 @@ from utils.validaciones import (
     LARGO_TEXTO_CORTO,
     LARGO_TEXTO_LARGO,
     PRECIO_MAXIMO,
+    SIN_COBRAR,
     STOCK_MAXIMO,
     VALOR_BASE_MAXIMO,
 )
 from clientes import FeriadosCliente
-from services import ClinicaService, FeriadoService
+from services import FarmaciaService, FeriadoService, ServiciosClinica
 from tests.test_feriado_service import crear_feriado_service
 from exceptions import (
     DatosInvalidosError,
@@ -48,6 +50,7 @@ from exceptions import (
     StockInsuficienteError,
     OperacionInvalidaError,
     ServicioExternoError,
+    VetCareError,
 )
 
 # RUTs válidos (con dígito verificador correcto) para usar en las pruebas
@@ -58,10 +61,10 @@ RUT_3 = "87654321-4"
 
 def crear_servicio(
     test: unittest.TestCase, feriados: FeriadoService | None = None
-) -> ClinicaService:
-    """Un servicio con su propia BD temporal, NUEVA y vacía (solo catálogos).
+) -> ServiciosClinica:
+    """Los servicios con su propia BD temporal, NUEVA y vacía (solo catálogos).
 
-    Se arma igual que en el programa (armar_servicio de main.py), con los DAO
+    Se arma igual que en el programa (armar_servicios de main.py), con los DAO
     reales: así los tests prueban también los CHECK, las FK y las
     transacciones. addCleanup borra la carpeta al terminar el test, aunque
     falle (la BD real database/clinica_vetcare.db nunca se toca).
@@ -69,7 +72,7 @@ def crear_servicio(
     carpeta = tempfile.TemporaryDirectory()
     test.addCleanup(carpeta.cleanup)
     # Sin feriados por defecto: TestAgendarEnFeriado pasa los suyos
-    return armar_servicio(
+    return armar_servicios(
         ConexionDB(Path(carpeta.name) / "prueba.db"),
         feriados or crear_feriado_service(),
     )
@@ -97,7 +100,7 @@ class TestPropietarios(unittest.TestCase):
             "comuna": "Los Ángeles",
         }
         datos.update(cambios)
-        return self.servicio.registrar_propietario(**datos)
+        return self.servicio.propietarios.registrar_propietario(**datos)
 
     # ---------- Registro correcto ----------
 
@@ -105,7 +108,9 @@ class TestPropietarios(unittest.TestCase):
         p = self.registrar()
         self.assertEqual(p.id_propietario, 1)  # el sistema le dio el ID
         self.assertEqual(p.nombre_completo, "Ana Pérez")
-        self.assertEqual(ids(self.servicio.listar_propietarios()), ids([p]))
+        self.assertEqual(
+            ids(self.servicio.propietarios.listar_propietarios()), ids([p])
+        )
 
     def test_ids_son_correlativos(self) -> None:
         p1 = self.registrar(rut=RUT_1)
@@ -124,7 +129,7 @@ class TestPropietarios(unittest.TestCase):
         for escrito, esperado in casos:
             with self.subTest(rut=escrito):
                 servicio = crear_servicio(self)  # nuevo en cada caso: sin duplicados
-                p = servicio.registrar_propietario(
+                p = servicio.propietarios.registrar_propietario(
                     escrito, "Ana", "Pérez", "912345678", "Los Ángeles"
                 )
                 self.assertEqual(p.rut, esperado)
@@ -196,7 +201,7 @@ class TestPropietarios(unittest.TestCase):
         for escrita, esperada in casos:
             with self.subTest(comuna=escrita):
                 servicio = crear_servicio(self)
-                p = servicio.registrar_propietario(
+                p = servicio.propietarios.registrar_propietario(
                     RUT_1, "Ana", "Pérez", "912345678", escrita
                 )
                 self.assertEqual(p.comuna, esperada)
@@ -220,29 +225,33 @@ class TestPropietarios(unittest.TestCase):
             with self.subTest(comuna=comuna):
                 with self.assertRaises(DatosInvalidosError):
                     self.registrar(comuna=comuna)
-        self.assertEqual(self.servicio.listar_propietarios(), [])
+        self.assertEqual(self.servicio.propietarios.listar_propietarios(), [])
 
     def test_email_es_opcional_y_queda_en_minusculas(self) -> None:
-        self.assertIsNone(self.registrar(rut=RUT_1).email)  # sin email
-        p = self.registrar(rut=RUT_2, email="  Ana.Perez@GMAIL.com ")
-        self.assertEqual(p.email, "ana.perez@gmail.com")
-        leido = self.servicio.buscar_propietario_por_id(p.id_propietario)
+        sin_email = self.registrar(rut=RUT_1)
+        self.assertEqual(sin_email.email, "")  # "" = sin correo, nunca None
+        self.assertIs(sin_email.tiene_email(), False)
+        p = self.registrar(rut=RUT_2, email="  Ana.Perez@EXAMPLE.com ")
+        self.assertEqual(p.email, "ana.perez@example.com")
+        self.assertIs(p.tiene_email(), True)
+        leido = self.servicio.propietarios.buscar_propietario_por_id(p.id_propietario)
         assert leido is not None
-        self.assertEqual(leido.email, "ana.perez@gmail.com")  # quedó GUARDADO
+        self.assertEqual(leido.email, "ana.perez@example.com")  # quedó GUARDADO
 
     def test_email_invalido(self) -> None:
         casos = [
-            "",  # vacío: para "sin email" se pasa None
+            None,  # el dominio no acepta None: "sin email" es ""
+            "   ",  # solo espacios no es "sin email"
             "ana",
             "ana@",
-            "@gmail.com",
-            "ana@gmail",  # sin terminación
-            "ana@gmail.c",  # terminación de 1 letra
-            "ana..perez@gmail.com",  # puntos seguidos
-            ".ana@gmail.com",
-            "ana perez@gmail.com",
-            "ñandú@gmail.com",  # no ASCII
-            "ana@-gmail.com",
+            "@example.com",
+            "ana@example",  # sin terminación
+            "ana@example.c",  # terminación de 1 letra
+            "ana..perez@example.com",  # puntos seguidos
+            ".ana@example.com",
+            "ana perez@example.com",
+            "ñandú@example.com",  # no ASCII
+            "ana@-example.com",
             "ana@x.cl'--",
             123,
             "a" * 250 + "@x.cl",  # pasa el tope de 254
@@ -251,7 +260,7 @@ class TestPropietarios(unittest.TestCase):
             with self.subTest(email=email):
                 with self.assertRaises(DatosInvalidosError):
                     self.registrar(email=email)
-        self.assertEqual(self.servicio.listar_propietarios(), [])
+        self.assertEqual(self.servicio.propietarios.listar_propietarios(), [])
 
     # ---------- Duplicados ----------
 
@@ -268,7 +277,7 @@ class TestPropietarios(unittest.TestCase):
     def test_registro_fallido_no_guarda_ni_gasta_id(self) -> None:
         with self.assertRaises(DatosInvalidosError):
             self.registrar(telefono="123")
-        self.assertEqual(self.servicio.listar_propietarios(), [])
+        self.assertEqual(self.servicio.propietarios.listar_propietarios(), [])
         # El siguiente registro válido recibe el ID 1 (el fallido no lo gastó)
         self.assertEqual(self.registrar().id_propietario, 1)
 
@@ -278,16 +287,19 @@ class TestPropietarios(unittest.TestCase):
         p = self.registrar(rut="12345678-5")
         # Con la BD cada lectura es un objeto nuevo: "el mismo" = mismo ID
         self.assertEqual(
-            ids(self.servicio.buscar_propietario_por_rut("12.345.678-5")), ids(p)
+            ids(self.servicio.propietarios.buscar_propietario_por_rut("12.345.678-5")),
+            ids(p),
         )
-        self.assertIsNone(self.servicio.buscar_propietario_por_rut(RUT_2))
+        self.assertIsNone(self.servicio.propietarios.buscar_propietario_por_rut(RUT_2))
         # Un RUT mal escrito no lanza error: simplemente no existe
-        self.assertIsNone(self.servicio.buscar_propietario_por_rut("abc"))
+        self.assertIsNone(self.servicio.propietarios.buscar_propietario_por_rut("abc"))
 
     def test_buscar_por_id(self) -> None:
         p = self.registrar()
-        self.assertEqual(ids(self.servicio.buscar_propietario_por_id(1)), ids(p))
-        self.assertIsNone(self.servicio.buscar_propietario_por_id(99))
+        self.assertEqual(
+            ids(self.servicio.propietarios.buscar_propietario_por_id(1)), ids(p)
+        )
+        self.assertIsNone(self.servicio.propietarios.buscar_propietario_por_id(99))
 
     # ---------- Editar (todos los datos, incluido el RUT) ----------
 
@@ -302,7 +314,7 @@ class TestPropietarios(unittest.TestCase):
             "comuna": "Los Ángeles",
         }
         datos.update(cambios)
-        return self.servicio.actualizar_propietario(**datos)
+        return self.servicio.propietarios.actualizar_propietario(**datos)
 
     def test_editar_todos_los_datos(self) -> None:
         self.registrar()
@@ -313,13 +325,15 @@ class TestPropietarios(unittest.TestCase):
             telefono="987654321",
         )
         self.assertEqual(p.rut, "11111111-1")  # normalizado por el modelo
-        leido = self.servicio.buscar_propietario_por_id(1)  # quedó GUARDADO
+        leido = self.servicio.propietarios.buscar_propietario_por_id(
+            1
+        )  # quedó GUARDADO
         assert leido is not None
         self.assertEqual(
             (leido.rut, leido.nombre_completo, leido.telefono),
             ("11111111-1", "Ana María Rojas", "987654321"),
         )
-        self.assertIsNone(self.servicio.buscar_propietario_por_rut(RUT_1))
+        self.assertIsNone(self.servicio.propietarios.buscar_propietario_por_rut(RUT_1))
 
     def test_editar_sin_cambiar_el_rut_no_es_duplicado(self) -> None:
         # Su propio RUT "ya existe", pero es el suyo: se puede guardar igual
@@ -332,7 +346,7 @@ class TestPropietarios(unittest.TestCase):
         with self.assertRaises(ElementoDuplicadoError) as error:
             self.editar(rut="11.111.111-1")
         self.assertIn(RUT_2, str(error.exception))
-        leido = self.servicio.buscar_propietario_por_id(1)
+        leido = self.servicio.propietarios.buscar_propietario_por_id(1)
         self.assertEqual(leido.rut, RUT_1)  # no se guardó nada
 
     def test_editar_con_datos_invalidos_no_cambia_nada(self) -> None:
@@ -349,21 +363,21 @@ class TestPropietarios(unittest.TestCase):
                 with self.assertRaises(DatosInvalidosError):
                     # El nombre cambia ANTES del dato malo: tampoco se guarda
                     self.editar(apellido="Rojas", **cambio)
-                leido = self.servicio.buscar_propietario_por_id(1)
+                leido = self.servicio.propietarios.buscar_propietario_por_id(1)
                 self.assertEqual(leido.nombre_completo, "Ana Pérez")
 
     def test_editar_comuna_y_poner_o_quitar_email(self) -> None:
         self.registrar()
-        p = self.editar(comuna="nacimiento", email="Ana@Gmail.com")
-        self.assertEqual((p.comuna, p.email), ("Nacimiento", "ana@gmail.com"))
-        self.editar(comuna="Nacimiento", email=None)  # None = quitar el email
-        leido = self.servicio.buscar_propietario_por_id(1)
+        p = self.editar(comuna="nacimiento", email="Ana@Example.com")
+        self.assertEqual((p.comuna, p.email), ("Nacimiento", "ana@example.com"))
+        self.editar(comuna="Nacimiento", email="")  # "" = quitar el email
+        leido = self.servicio.propietarios.buscar_propietario_por_id(1)
         assert leido is not None
-        self.assertEqual((leido.comuna, leido.email), ("Nacimiento", None))
+        self.assertEqual((leido.comuna, leido.email), ("Nacimiento", ""))
 
     def test_editar_no_pierde_las_mascotas(self) -> None:
         self.registrar()
-        self.servicio.registrar_mascota("Luna", hace_anios(2), 1, 1)
+        self.servicio.mascotas.registrar_mascota("Luna", hace_anios(2), 1, 1)
         p = self.editar(rut=RUT_3)
         self.assertEqual([m.nombre for m in p.mascotas], ["Luna"])
 
@@ -375,38 +389,40 @@ class TestPropietarios(unittest.TestCase):
 
     def test_eliminar_sin_mascotas(self) -> None:
         self.registrar()
-        borrado = self.servicio.eliminar_propietario(1)
+        borrado = self.servicio.propietarios.eliminar_propietario(1)
         self.assertEqual(borrado.nombre_completo, "Ana Pérez")  # para el aviso
-        self.assertEqual(self.servicio.listar_propietarios(), [])
+        self.assertEqual(self.servicio.propietarios.listar_propietarios(), [])
 
     def test_no_se_elimina_con_mascotas(self) -> None:
         self.registrar()
-        self.servicio.registrar_mascota("Luna", hace_anios(2), 1, 1)
+        self.servicio.mascotas.registrar_mascota("Luna", hace_anios(2), 1, 1)
         with self.assertRaises(OperacionInvalidaError) as error:
-            self.servicio.eliminar_propietario(1)
+            self.servicio.propietarios.eliminar_propietario(1)
         # El servicio pregunta antes y dice cuáles (la FK es la 2a barrera)
         self.assertIn("Luna", str(error.exception))
-        self.assertIsNotNone(self.servicio.buscar_propietario_por_id(1))
+        self.assertIsNotNone(self.servicio.propietarios.buscar_propietario_por_id(1))
 
     def test_eliminar_inexistente(self) -> None:
         with self.assertRaises(ElementoNoEncontradoError):
-            self.servicio.eliminar_propietario(99)
+            self.servicio.propietarios.eliminar_propietario(99)
 
     def test_id_eliminado_no_se_reutiliza(self) -> None:
         self.registrar(rut=RUT_1)
-        self.servicio.eliminar_propietario(1)
+        self.servicio.propietarios.eliminar_propietario(1)
         self.assertEqual(self.registrar(rut=RUT_2).id_propietario, 2)
 
     # ---------- Encapsulamiento ----------
 
     def test_listar_devuelve_copia(self) -> None:
         self.registrar()
-        lista = self.servicio.listar_propietarios()
+        lista = self.servicio.propietarios.listar_propietarios()
         lista.clear()  # se borra la copia...
-        self.assertEqual(len(self.servicio.listar_propietarios()), 1)  # ...no la real
+        self.assertEqual(
+            len(self.servicio.propietarios.listar_propietarios()), 1
+        )  # ...no la real
 
 
-# IDs fijos de los catálogos precargados en ClinicaService (para no usar
+# IDs fijos de los catálogos precargados por CatalogoService (para no usar
 # "números mágicos" sueltos en los tests)
 ESPECIE_PERRO = 1  # tradicional
 ESPECIE_GATO = 2  # tradicional
@@ -425,7 +441,7 @@ class TestCatalogos(unittest.TestCase):
         self.servicio = crear_servicio(self)
 
     def test_catalogo_de_especies(self) -> None:
-        especies = self.servicio.listar_especies()
+        especies = self.servicio.catalogo.listar_especies()
         self.assertEqual(len(especies), 11)
         self.assertEqual([e.id_especie for e in especies], list(range(1, 12)))
         # Solo perro y gato son tradicionales; el resto son exóticas
@@ -438,7 +454,7 @@ class TestCatalogos(unittest.TestCase):
                 self.assertTrue(especie.nombre_especie.isascii())
 
     def test_catalogo_de_especialidades(self) -> None:
-        especialidades = self.servicio.listar_especialidades()
+        especialidades = self.servicio.catalogo.listar_especialidades()
         self.assertEqual(len(especialidades), 6)
         # Solo UNA especialidad está habilitada para exóticos
         habilitadas = [e.id_especialidad for e in especialidades if e.atiende_exoticos]
@@ -449,18 +465,18 @@ class TestCatalogos(unittest.TestCase):
                 self.assertTrue(nombre == nombre.upper() and nombre.isascii())
 
     def test_buscar_en_catalogos(self) -> None:
-        perro = self.servicio.buscar_especie_por_id(ESPECIE_PERRO)
+        perro = self.servicio.catalogo.buscar_especie_por_id(ESPECIE_PERRO)
         self.assertIsNotNone(perro)
         assert perro is not None  # (solo para que Pylance sepa que no es None)
         self.assertEqual(perro.nombre_especie, "PERRO")
-        self.assertIsNone(self.servicio.buscar_especie_por_id(99))
-        self.assertIsNone(self.servicio.buscar_especialidad_por_id(99))
+        self.assertIsNone(self.servicio.catalogo.buscar_especie_por_id(99))
+        self.assertIsNone(self.servicio.catalogo.buscar_especialidad_por_id(99))
 
     def test_listar_catalogos_devuelve_copia(self) -> None:
-        self.servicio.listar_especies().clear()
-        self.servicio.listar_especialidades().clear()
-        self.assertEqual(len(self.servicio.listar_especies()), 11)
-        self.assertEqual(len(self.servicio.listar_especialidades()), 6)
+        self.servicio.catalogo.listar_especies().clear()
+        self.servicio.catalogo.listar_especialidades().clear()
+        self.assertEqual(len(self.servicio.catalogo.listar_especies()), 11)
+        self.assertEqual(len(self.servicio.catalogo.listar_especialidades()), 6)
 
 
 # ======================================================================
@@ -481,7 +497,7 @@ class TestVeterinarios(unittest.TestCase):
             "ids_especialidades": [ESPECIALIDAD_GENERAL],
         }
         datos.update(cambios)
-        return self.servicio.registrar_veterinario(**datos)
+        return self.servicio.veterinarios.registrar_veterinario(**datos)
 
     def test_registrar_veterinario_valido(self) -> None:
         v = self.registrar(ids_especialidades=[ESPECIALIDAD_EXOTICOS])
@@ -491,7 +507,9 @@ class TestVeterinarios(unittest.TestCase):
         self.assertEqual(len(v.especialidades), 1)
         self.assertEqual(
             ids(v.especialidades[0]),
-            ids(self.servicio.buscar_especialidad_por_id(ESPECIALIDAD_EXOTICOS)),
+            ids(
+                self.servicio.catalogo.buscar_especialidad_por_id(ESPECIALIDAD_EXOTICOS)
+            ),
         )
         self.assertEqual(v.especies, [])  # nace sin especies asignadas
 
@@ -518,7 +536,7 @@ class TestVeterinarios(unittest.TestCase):
             with self.subTest(caso=caso):
                 with self.assertRaises(DatosInvalidosError):
                     self.registrar(ids_especialidades=ids)
-        self.assertEqual(self.servicio.listar_veterinarios(), [])
+        self.assertEqual(self.servicio.veterinarios.listar_veterinarios(), [])
 
     def test_especialidades_no_se_pueden_vaciar_desde_afuera(self) -> None:
         v = self.registrar()
@@ -532,7 +550,7 @@ class TestVeterinarios(unittest.TestCase):
                 with self.subTest(campo=campo, valor=repr(vacio)):
                     with self.assertRaises(DatosInvalidosError):
                         self.registrar(**{campo: vacio})
-        self.assertEqual(self.servicio.listar_veterinarios(), [])
+        self.assertEqual(self.servicio.veterinarios.listar_veterinarios(), [])
 
     def test_especialidad_inexistente(self) -> None:
         # Aunque la primera exista, si UNA no existe no se registra nada
@@ -540,7 +558,7 @@ class TestVeterinarios(unittest.TestCase):
             with self.subTest(ids=ids):
                 with self.assertRaises(ElementoNoEncontradoError):
                     self.registrar(ids_especialidades=ids)
-        self.assertEqual(self.servicio.listar_veterinarios(), [])
+        self.assertEqual(self.servicio.veterinarios.listar_veterinarios(), [])
 
     def test_rut_duplicado(self) -> None:
         self.registrar(rut="11111111-1")
@@ -550,7 +568,7 @@ class TestVeterinarios(unittest.TestCase):
 
     def test_mismo_rut_como_propietario_y_veterinario(self) -> None:
         # Decisión de diseño: son ROLES distintos, se registran por separado
-        self.servicio.registrar_propietario(
+        self.servicio.propietarios.registrar_propietario(
             RUT_2, "Carlos", "Soto", "987654321", "Los Ángeles"
         )
         v = self.registrar(rut=RUT_2)
@@ -563,12 +581,15 @@ class TestVeterinarios(unittest.TestCase):
 
     def test_buscar_veterinario(self) -> None:
         v = self.registrar(rut=RUT_2)
-        self.assertEqual(ids(self.servicio.buscar_veterinario_por_id(1)), ids(v))
         self.assertEqual(
-            ids(self.servicio.buscar_veterinario_por_rut("11.111.111-1")), ids(v)
+            ids(self.servicio.veterinarios.buscar_veterinario_por_id(1)), ids(v)
         )
-        self.assertIsNone(self.servicio.buscar_veterinario_por_id(99))
-        self.assertIsNone(self.servicio.buscar_veterinario_por_rut("abc"))
+        self.assertEqual(
+            ids(self.servicio.veterinarios.buscar_veterinario_por_rut("11.111.111-1")),
+            ids(v),
+        )
+        self.assertIsNone(self.servicio.veterinarios.buscar_veterinario_por_id(99))
+        self.assertIsNone(self.servicio.veterinarios.buscar_veterinario_por_rut("abc"))
 
 
 # ======================================================================
@@ -579,10 +600,10 @@ class TestAsignarEspecies(unittest.TestCase):
     def setUp(self) -> None:
         self.servicio = crear_servicio(self)
         # Un veterinario general (NO exóticos) y uno de exóticos
-        self.vet_general = self.servicio.registrar_veterinario(
+        self.vet_general = self.servicio.veterinarios.registrar_veterinario(
             RUT_1, "Ana", "Rojas", "911111111", [ESPECIALIDAD_GENERAL]
         )
-        self.vet_exoticos = self.servicio.registrar_veterinario(
+        self.vet_exoticos = self.servicio.veterinarios.registrar_veterinario(
             RUT_2, "Luis", "Mora", "922222222", [ESPECIALIDAD_EXOTICOS]
         )
 
@@ -591,27 +612,49 @@ class TestAsignarEspecies(unittest.TestCase):
 
         El objeto del setUp es una lectura vieja: no se entera de los cambios.
         """
-        leido = self.servicio.buscar_veterinario_por_id(veterinario.id_veterinario)
+        leido = self.servicio.veterinarios.buscar_veterinario_por_id(
+            veterinario.id_veterinario
+        )
         assert leido is not None
         return leido
 
+    def test_listar_los_que_atienden_una_especie(self) -> None:
+        # Para agendar: la pantalla muestra solo a estos (los filtra la BD)
+        general, exoticos = self.vet_general, self.vet_exoticos
+        atienden = self.servicio.veterinarios.listar_veterinarios_que_atienden
+        self.assertEqual(atienden(ESPECIE_PERRO), [])
+        for vet, especie in (
+            (general, ESPECIE_PERRO),
+            (exoticos, ESPECIE_PERRO),
+            (exoticos, ESPECIE_CONEJO),
+        ):
+            self.servicio.veterinarios.asignar_especie_a_veterinario(
+                vet.id_veterinario, especie
+            )
+        self.assertEqual(
+            ids(atienden(ESPECIE_PERRO)),
+            [general.id_veterinario, exoticos.id_veterinario],
+        )
+        self.assertEqual(ids(atienden(ESPECIE_CONEJO)), [exoticos.id_veterinario])
+        self.assertEqual(atienden(99), [])
+
     def test_especie_tradicional_a_veterinario_general(self) -> None:
-        self.servicio.asignar_especie_a_veterinario(
+        self.servicio.veterinarios.asignar_especie_a_veterinario(
             self.vet_general.id_veterinario, ESPECIE_PERRO
         )
-        perro = self.servicio.buscar_especie_por_id(ESPECIE_PERRO)
+        perro = self.servicio.catalogo.buscar_especie_por_id(ESPECIE_PERRO)
         assert perro is not None
         self.assertTrue(self.leer(self.vet_general).puede_atender_especie(perro))
 
     def test_especie_exotica_a_veterinario_general_se_rechaza(self) -> None:
         with self.assertRaises(OperacionInvalidaError):
-            self.servicio.asignar_especie_a_veterinario(
+            self.servicio.veterinarios.asignar_especie_a_veterinario(
                 self.vet_general.id_veterinario, ESPECIE_CONEJO
             )
         self.assertEqual(self.leer(self.vet_general).especies, [])  # no quedó
 
     def test_especie_exotica_a_veterinario_de_exoticos(self) -> None:
-        self.servicio.asignar_especie_a_veterinario(
+        self.servicio.veterinarios.asignar_especie_a_veterinario(
             self.vet_exoticos.id_veterinario, ESPECIE_CONEJO
         )
         self.assertEqual(
@@ -620,7 +663,7 @@ class TestAsignarEspecies(unittest.TestCase):
         )
 
     def test_vet_de_exoticos_tambien_puede_atender_tradicionales(self) -> None:
-        self.servicio.asignar_especie_a_veterinario(
+        self.servicio.veterinarios.asignar_especie_a_veterinario(
             self.vet_exoticos.id_veterinario, ESPECIE_GATO
         )
         self.assertEqual(len(self.leer(self.vet_exoticos).especies), 1)
@@ -628,28 +671,30 @@ class TestAsignarEspecies(unittest.TestCase):
     def test_devuelve_el_veterinario_actualizado(self) -> None:
         # La pantalla muestra el objeto que DEVUELVE el servicio: debe traer
         # el cambio (no la lectura vieja de antes)
-        vet = self.servicio.asignar_especie_a_veterinario(
+        vet = self.servicio.veterinarios.asignar_especie_a_veterinario(
             self.vet_general.id_veterinario, ESPECIE_PERRO
         )
         self.assertEqual([e.id_especie for e in vet.especies], [ESPECIE_PERRO])
 
     def test_especie_repetida(self) -> None:
         id_vet = self.vet_general.id_veterinario
-        self.servicio.asignar_especie_a_veterinario(id_vet, ESPECIE_PERRO)
+        self.servicio.veterinarios.asignar_especie_a_veterinario(id_vet, ESPECIE_PERRO)
         with self.assertRaises(ElementoDuplicadoError):
-            self.servicio.asignar_especie_a_veterinario(id_vet, ESPECIE_PERRO)
+            self.servicio.veterinarios.asignar_especie_a_veterinario(
+                id_vet, ESPECIE_PERRO
+            )
         self.assertEqual(len(self.leer(self.vet_general).especies), 1)  # sin duplicar
 
     def test_veterinario_o_especie_inexistente(self) -> None:
         with self.assertRaises(ElementoNoEncontradoError):
-            self.servicio.asignar_especie_a_veterinario(99, ESPECIE_PERRO)
+            self.servicio.veterinarios.asignar_especie_a_veterinario(99, ESPECIE_PERRO)
         with self.assertRaises(ElementoNoEncontradoError):
-            self.servicio.asignar_especie_a_veterinario(
+            self.servicio.veterinarios.asignar_especie_a_veterinario(
                 self.vet_general.id_veterinario, 99
             )
 
     def test_con_varias_especialidades_basta_una_de_exoticos(self) -> None:
-        vet = self.servicio.registrar_veterinario(
+        vet = self.servicio.veterinarios.registrar_veterinario(
             RUT_3,
             "Luisa",
             "Mora",
@@ -657,7 +702,9 @@ class TestAsignarEspecies(unittest.TestCase):
             [ESPECIALIDAD_GENERAL, ESPECIALIDAD_EXOTICOS],
         )
         assert vet.id_veterinario is not None
-        self.servicio.asignar_especie_a_veterinario(vet.id_veterinario, ESPECIE_CONEJO)
+        self.servicio.veterinarios.asignar_especie_a_veterinario(
+            vet.id_veterinario, ESPECIE_CONEJO
+        )
         self.assertTrue(self.leer(vet).tiene_especies_exoticas())
 
 
@@ -668,7 +715,7 @@ class TestEspecialidadesDeVeterinario(unittest.TestCase):
 
     def setUp(self) -> None:
         self.servicio = crear_servicio(self)
-        self.vet = self.servicio.registrar_veterinario(
+        self.vet = self.servicio.veterinarios.registrar_veterinario(
             RUT_1, "Ana", "Rojas", "911111111", [ESPECIALIDAD_GENERAL]
         )
         assert self.vet.id_veterinario is not None
@@ -676,7 +723,7 @@ class TestEspecialidadesDeVeterinario(unittest.TestCase):
 
     def leer_vet(self) -> Veterinario:
         """El veterinario como quedó GUARDADO (self.vet es una lectura vieja)."""
-        vet = self.servicio.buscar_veterinario_por_id(self.id_vet)
+        vet = self.servicio.veterinarios.buscar_veterinario_por_id(self.id_vet)
         assert vet is not None
         return vet
 
@@ -684,7 +731,7 @@ class TestEspecialidadesDeVeterinario(unittest.TestCase):
         return [e.id_especialidad for e in self.leer_vet().especialidades]
 
     def test_agregar_especialidad(self) -> None:
-        self.servicio.agregar_especialidad_a_veterinario(
+        self.servicio.veterinarios.agregar_especialidad_a_veterinario(
             self.id_vet, ESPECIALIDAD_CIRUGIA
         )
         self.assertEqual(
@@ -694,73 +741,85 @@ class TestEspecialidadesDeVeterinario(unittest.TestCase):
     def test_corregir_la_especialidad_y_despues_asignar_exotica(self) -> None:
         # 1. Falla: es solo de Medicina General
         with self.assertRaises(OperacionInvalidaError):
-            self.servicio.asignar_especie_a_veterinario(self.id_vet, ESPECIE_CONEJO)
+            self.servicio.veterinarios.asignar_especie_a_veterinario(
+                self.id_vet, ESPECIE_CONEJO
+            )
         # 2. Se le agrega la especialidad de exóticos...
-        self.servicio.agregar_especialidad_a_veterinario(
+        self.servicio.veterinarios.agregar_especialidad_a_veterinario(
             self.id_vet, ESPECIALIDAD_EXOTICOS
         )
         # 3. ...y ahora sí puede atender al conejo
-        self.servicio.asignar_especie_a_veterinario(self.id_vet, ESPECIE_CONEJO)
+        self.servicio.veterinarios.asignar_especie_a_veterinario(
+            self.id_vet, ESPECIE_CONEJO
+        )
         self.assertEqual(
             [e.id_especie for e in self.leer_vet().especies], [ESPECIE_CONEJO]
         )
 
     def test_agregar_repetida_o_inexistente(self) -> None:
         with self.assertRaises(ElementoDuplicadoError):
-            self.servicio.agregar_especialidad_a_veterinario(
+            self.servicio.veterinarios.agregar_especialidad_a_veterinario(
                 self.id_vet, ESPECIALIDAD_GENERAL
             )
         with self.assertRaises(ElementoNoEncontradoError):
-            self.servicio.agregar_especialidad_a_veterinario(self.id_vet, 99)
+            self.servicio.veterinarios.agregar_especialidad_a_veterinario(
+                self.id_vet, 99
+            )
         with self.assertRaises(ElementoNoEncontradoError):
-            self.servicio.agregar_especialidad_a_veterinario(99, ESPECIALIDAD_CIRUGIA)
+            self.servicio.veterinarios.agregar_especialidad_a_veterinario(
+                99, ESPECIALIDAD_CIRUGIA
+            )
         self.assertEqual(self.ids_especialidades(), [ESPECIALIDAD_GENERAL])
 
     def test_quitar_especialidad(self) -> None:
-        self.servicio.agregar_especialidad_a_veterinario(
+        self.servicio.veterinarios.agregar_especialidad_a_veterinario(
             self.id_vet, ESPECIALIDAD_CIRUGIA
         )
-        self.servicio.quitar_especialidad_a_veterinario(
+        self.servicio.veterinarios.quitar_especialidad_a_veterinario(
             self.id_vet, ESPECIALIDAD_GENERAL
         )
         self.assertEqual(self.ids_especialidades(), [ESPECIALIDAD_CIRUGIA])
 
     def test_no_se_puede_quitar_la_unica(self) -> None:
         with self.assertRaises(OperacionInvalidaError):
-            self.servicio.quitar_especialidad_a_veterinario(
+            self.servicio.veterinarios.quitar_especialidad_a_veterinario(
                 self.id_vet, ESPECIALIDAD_GENERAL
             )
         self.assertEqual(self.ids_especialidades(), [ESPECIALIDAD_GENERAL])
 
     def test_quitar_una_que_no_tiene(self) -> None:
         with self.assertRaises(ElementoNoEncontradoError):
-            self.servicio.quitar_especialidad_a_veterinario(
+            self.servicio.veterinarios.quitar_especialidad_a_veterinario(
                 self.id_vet, ESPECIALIDAD_CIRUGIA
             )
 
     def test_no_se_puede_quitar_la_que_habilita_sus_exoticos(self) -> None:
-        self.servicio.agregar_especialidad_a_veterinario(
+        self.servicio.veterinarios.agregar_especialidad_a_veterinario(
             self.id_vet, ESPECIALIDAD_EXOTICOS
         )
-        self.servicio.asignar_especie_a_veterinario(self.id_vet, ESPECIE_CONEJO)
+        self.servicio.veterinarios.asignar_especie_a_veterinario(
+            self.id_vet, ESPECIE_CONEJO
+        )
         # Quitar Exóticos dejaría al conejo atendido por alguien no habilitado
         with self.assertRaises(OperacionInvalidaError):
-            self.servicio.quitar_especialidad_a_veterinario(
+            self.servicio.veterinarios.quitar_especialidad_a_veterinario(
                 self.id_vet, ESPECIALIDAD_EXOTICOS
             )
         self.assertIn(ESPECIALIDAD_EXOTICOS, self.ids_especialidades())
         # Quitar OTRA (Medicina General) sí se puede: la de exóticos queda
-        self.servicio.quitar_especialidad_a_veterinario(
+        self.servicio.veterinarios.quitar_especialidad_a_veterinario(
             self.id_vet, ESPECIALIDAD_GENERAL
         )
         self.assertEqual(self.ids_especialidades(), [ESPECIALIDAD_EXOTICOS])
 
     def test_sin_especies_exoticas_si_se_puede_quitar_exoticos(self) -> None:
-        self.servicio.agregar_especialidad_a_veterinario(
+        self.servicio.veterinarios.agregar_especialidad_a_veterinario(
             self.id_vet, ESPECIALIDAD_EXOTICOS
         )
-        self.servicio.asignar_especie_a_veterinario(self.id_vet, ESPECIE_PERRO)
-        self.servicio.quitar_especialidad_a_veterinario(
+        self.servicio.veterinarios.asignar_especie_a_veterinario(
+            self.id_vet, ESPECIE_PERRO
+        )
+        self.servicio.veterinarios.quitar_especialidad_a_veterinario(
             self.id_vet, ESPECIALIDAD_EXOTICOS
         )
         self.assertEqual(self.ids_especialidades(), [ESPECIALIDAD_GENERAL])
@@ -768,9 +827,9 @@ class TestEspecialidadesDeVeterinario(unittest.TestCase):
     def test_el_modelo_tambien_protege_la_lista(self) -> None:
         # Aunque alguien se salte el servicio, el modelo no deja vaciar la lista
         general = self.vet.especialidades[0]
-        with self.assertRaises(ValueError):
+        with self.assertRaises(DatosInvalidosError):
             self.vet.quitar_especialidad(general)
-        with self.assertRaises(ValueError):
+        with self.assertRaises(DatosInvalidosError):
             self.vet.agregar_especialidad("CIRUGIA")  # type: ignore[arg-type]
 
 
@@ -793,10 +852,10 @@ class TestMascotas(unittest.TestCase):
     def setUp(self) -> None:
         self.servicio = crear_servicio(self)
         # Dos dueños para probar que la regla de duplicados es POR dueño
-        self.dueno = self.servicio.registrar_propietario(
+        self.dueno = self.servicio.propietarios.registrar_propietario(
             RUT_1, "Ana", "Pérez", "912345678", "Los Ángeles"
         )
-        self.otro_dueno = self.servicio.registrar_propietario(
+        self.otro_dueno = self.servicio.propietarios.registrar_propietario(
             RUT_2, "Pedro", "Díaz", "998877665", "Los Ángeles"
         )
 
@@ -809,12 +868,14 @@ class TestMascotas(unittest.TestCase):
             "id_propietario": self.dueno.id_propietario,
         }
         datos.update(cambios)
-        return self.servicio.registrar_mascota(**datos)
+        return self.servicio.mascotas.registrar_mascota(**datos)
 
     def mascotas_de(self, dueno: Propietario) -> list:
         """Las mascotas del dueño como quedaron GUARDADAS (self.dueno es una
         lectura vieja: no se entera de las mascotas que se registran después)."""
-        leido = self.servicio.buscar_propietario_por_id(dueno.id_propietario)
+        leido = self.servicio.propietarios.buscar_propietario_por_id(
+            dueno.id_propietario
+        )
         assert leido is not None
         return leido.mascotas
 
@@ -827,7 +888,7 @@ class TestMascotas(unittest.TestCase):
         self.assertEqual(m.consultas, [])  # nace sin consultas
         # Quedó guardada con su dueño
         self.assertEqual(ids(self.mascotas_de(self.dueno)), ids([m]))
-        self.assertEqual(ids(self.servicio.listar_mascotas()), ids([m]))
+        self.assertEqual(ids(self.servicio.mascotas.listar_mascotas()), ids([m]))
 
     def test_nombre_con_numeros_y_letras_es_valido(self) -> None:
         self.assertEqual(self.registrar(nombre="Firulais 2").nombre, "Firulais 2")
@@ -846,10 +907,10 @@ class TestMascotas(unittest.TestCase):
         for escrito, esperado in casos.items():
             with self.subTest(nombre=escrito):
                 servicio = crear_servicio(self)  # nuevo: sin duplicados entre casos
-                dueno = servicio.registrar_propietario(
+                dueno = servicio.propietarios.registrar_propietario(
                     RUT_1, "Ana", "Pérez", "912345678", "Los Ángeles"
                 )
-                m = servicio.registrar_mascota(
+                m = servicio.mascotas.registrar_mascota(
                     escrito, hace_anios(3), ESPECIE_PERRO, dueno.id_propietario
                 )
                 self.assertEqual(m.nombre, esperado)
@@ -882,7 +943,7 @@ class TestMascotas(unittest.TestCase):
             self.registrar(id_propietario=99)
         with self.assertRaises(ElementoNoEncontradoError):
             self.registrar(id_especie=99)
-        self.assertEqual(self.servicio.listar_mascotas(), [])
+        self.assertEqual(self.servicio.mascotas.listar_mascotas(), [])
 
     # ---------- Duplicados: mismo dueño + misma especie + mismo nombre ----------
 
@@ -920,7 +981,7 @@ class TestMascotas(unittest.TestCase):
     def test_registro_fallido_no_guarda_ni_enlaza_ni_gasta_id(self) -> None:
         with self.assertRaises(DatosInvalidosError):
             self.registrar(nombre="")
-        self.assertEqual(self.servicio.listar_mascotas(), [])
+        self.assertEqual(self.servicio.mascotas.listar_mascotas(), [])
         self.assertEqual(self.mascotas_de(self.dueno), [])  # el dueño tampoco
         self.assertEqual(self.registrar().id_mascota, 1)
 
@@ -946,8 +1007,8 @@ class TestMascotas(unittest.TestCase):
 
     def test_buscar_mascota_por_id(self) -> None:
         m = self.registrar()
-        self.assertEqual(ids(self.servicio.buscar_mascota_por_id(1)), ids(m))
-        self.assertIsNone(self.servicio.buscar_mascota_por_id(99))
+        self.assertEqual(ids(self.servicio.mascotas.buscar_mascota_por_id(1)), ids(m))
+        self.assertIsNone(self.servicio.mascotas.buscar_mascota_por_id(99))
 
 
 # ======================================================================
@@ -962,11 +1023,13 @@ class TestMedicamentos(unittest.TestCase):
         """Registra un medicamento con datos válidos por defecto."""
         datos = {"nombre_comercial": "Amoxicilina", "precio": 5000, "stock": 10}
         datos.update(cambios)
-        return self.servicio.registrar_medicamento(**datos)
+        return self.servicio.farmacia.registrar_medicamento(**datos)
 
     def leer(self, medicamento: Medicamento) -> Medicamento:
         """El medicamento como quedó GUARDADO en la BD."""
-        leido = self.servicio.buscar_medicamento_por_id(medicamento.id_medicamento)
+        leido = self.servicio.farmacia.buscar_medicamento_por_id(
+            medicamento.id_medicamento
+        )
         assert leido is not None
         return leido
 
@@ -977,7 +1040,7 @@ class TestMedicamentos(unittest.TestCase):
         self.assertEqual(m.id_medicamento, 1)
         self.assertEqual(m.nombre_comercial, "AMOXICILINA")
         self.assertEqual((m.precio, m.stock), (5000, 10))
-        self.assertEqual(ids(self.servicio.listar_medicamentos()), ids([m]))
+        self.assertEqual(ids(self.servicio.farmacia.listar_medicamentos()), ids([m]))
 
     def test_stock_inicial_cero_es_valido(self) -> None:
         # Se puede registrar un medicamento que todavía no llega a bodega
@@ -990,7 +1053,9 @@ class TestMedicamentos(unittest.TestCase):
     def test_nombre_se_guarda_siempre_en_mayusculas(self) -> None:
         for escrito in ("paracetamol", "Paracetamol", "PARACETAMOL", "pArAcEtAmOl"):
             with self.subTest(nombre=escrito):
-                m = crear_servicio(self).registrar_medicamento(escrito, 5000, 10)
+                m = crear_servicio(self).farmacia.registrar_medicamento(
+                    escrito, 5000, 10
+                )
                 self.assertEqual(m.nombre_comercial, "PARACETAMOL")
 
     def test_nombre_junta_los_espacios_repetidos(self) -> None:
@@ -1025,7 +1090,7 @@ class TestMedicamentos(unittest.TestCase):
                     self.registrar(nombre_comercial=nombre)
                 self.assertIn("tildes", str(error.exception))
         # Ningún rechazo dejó datos a medias ni gastó un ID
-        self.assertEqual(self.servicio.listar_medicamentos(), [])
+        self.assertEqual(self.servicio.farmacia.listar_medicamentos(), [])
         self.assertEqual(self.registrar().id_medicamento, 1)
 
     def test_nombre_invalido(self) -> None:
@@ -1047,7 +1112,7 @@ class TestMedicamentos(unittest.TestCase):
             with self.subTest(stock=stock):
                 with self.assertRaises(DatosInvalidosError):
                     self.registrar(stock=stock)
-        self.assertEqual(self.servicio.listar_medicamentos(), [])
+        self.assertEqual(self.servicio.farmacia.listar_medicamentos(), [])
 
     # ---------- Duplicados (por nombre, sin importar mayúsculas) ----------
 
@@ -1057,7 +1122,7 @@ class TestMedicamentos(unittest.TestCase):
             with self.subTest(nombre=repetido):
                 with self.assertRaises(ElementoDuplicadoError):
                     self.registrar(nombre_comercial=repetido)
-        self.assertEqual(len(self.servicio.listar_medicamentos()), 1)
+        self.assertEqual(len(self.servicio.farmacia.listar_medicamentos()), 1)
 
     def test_nombre_duplicado_sin_importar_espacios(self) -> None:
         self.registrar(nombre_comercial="Amoxicilina 500mg")
@@ -1071,12 +1136,12 @@ class TestMedicamentos(unittest.TestCase):
                     self.registrar(nombre_comercial=repetido)
                 # El mensaje nombra al que YA existe, para poder encontrarlo
                 self.assertIn("'AMOXICILINA 500MG'", str(error.exception))
-        self.assertEqual(len(self.servicio.listar_medicamentos()), 1)
+        self.assertEqual(len(self.servicio.farmacia.listar_medicamentos()), 1)
 
     def test_otra_dosis_no_es_duplicado(self) -> None:
         for nombre in ("Amoxicilina 500mg", "Amoxicilina 250mg", "Amoxicilina"):
             self.registrar(nombre_comercial=nombre)
-        self.assertEqual(len(self.servicio.listar_medicamentos()), 3)
+        self.assertEqual(len(self.servicio.farmacia.listar_medicamentos()), 3)
 
     def test_registro_fallido_no_gasta_id(self) -> None:
         with self.assertRaises(DatosInvalidosError):
@@ -1087,19 +1152,24 @@ class TestMedicamentos(unittest.TestCase):
 
     def test_buscar_medicamento(self) -> None:
         m = self.registrar(nombre_comercial="Amoxicilina")
-        self.assertEqual(ids(self.servicio.buscar_medicamento_por_id(1)), ids(m))
         self.assertEqual(
-            ids(self.servicio.buscar_medicamento_por_nombre("amoxicilina")), ids(m)
+            ids(self.servicio.farmacia.buscar_medicamento_por_id(1)), ids(m)
         )
-        self.assertIsNone(self.servicio.buscar_medicamento_por_id(99))
-        self.assertIsNone(self.servicio.buscar_medicamento_por_nombre("Otro"))
-        self.assertIsNone(self.servicio.buscar_medicamento_por_nombre(None))
+        self.assertEqual(
+            ids(self.servicio.farmacia.buscar_medicamento_por_nombre("amoxicilina")),
+            ids(m),
+        )
+        self.assertIsNone(self.servicio.farmacia.buscar_medicamento_por_id(99))
+        self.assertIsNone(self.servicio.farmacia.buscar_medicamento_por_nombre("Otro"))
+        self.assertIsNone(self.servicio.farmacia.buscar_medicamento_por_nombre(None))
 
     # ---------- Actualizar precio ----------
 
     def test_actualizar_precio(self) -> None:
         m = self.registrar(precio=5000)
-        devuelto = self.servicio.actualizar_precio_medicamento(m.id_medicamento, 6500)
+        devuelto = self.servicio.farmacia.actualizar_precio_medicamento(
+            m.id_medicamento, 6500
+        )
         self.assertEqual(devuelto.precio, 6500)  # lo que muestra la pantalla
         self.assertEqual(self.leer(m).precio, 6500)  # lo que quedó guardado
 
@@ -1108,20 +1178,20 @@ class TestMedicamentos(unittest.TestCase):
         for precio in (0, -1, 99.9, True):
             with self.subTest(precio=precio):
                 with self.assertRaises(DatosInvalidosError):
-                    self.servicio.actualizar_precio_medicamento(
+                    self.servicio.farmacia.actualizar_precio_medicamento(
                         m.id_medicamento, precio
                     )
         self.assertEqual(self.leer(m).precio, 5000)  # sigue el precio anterior
 
     def test_actualizar_precio_medicamento_inexistente(self) -> None:
         with self.assertRaises(ElementoNoEncontradoError):
-            self.servicio.actualizar_precio_medicamento(99, 6500)
+            self.servicio.farmacia.actualizar_precio_medicamento(99, 6500)
 
     # ---------- Reponer stock (la ÚNICA forma de subir el stock) ----------
 
     def test_reponer_stock_suma(self) -> None:
         m = self.registrar(stock=10)
-        devuelto = self.servicio.reponer_stock_medicamento(m.id_medicamento, 5)
+        devuelto = self.servicio.farmacia.reponer_stock_medicamento(m.id_medicamento, 5)
         self.assertEqual(devuelto.stock, 15)
         self.assertEqual(self.leer(m).stock, 15)
 
@@ -1132,14 +1202,14 @@ class TestMedicamentos(unittest.TestCase):
         for cantidad in (0, -5, 2.5, "5", True):
             with self.subTest(cantidad=cantidad):
                 with self.assertRaises(DatosInvalidosError):
-                    self.servicio.reponer_stock_medicamento(
+                    self.servicio.farmacia.reponer_stock_medicamento(
                         m.id_medicamento, cantidad
                     )
         self.assertEqual(self.leer(m).stock, 10)
 
     def test_reponer_stock_medicamento_inexistente(self) -> None:
         with self.assertRaises(ElementoNoEncontradoError):
-            self.servicio.reponer_stock_medicamento(99, 5)
+            self.servicio.farmacia.reponer_stock_medicamento(99, 5)
 
     def test_servicio_no_tiene_metodo_para_descontar_stock(self) -> None:
         # Decisión de diseño: el stock SOLO baja al completar una consulta
@@ -1158,24 +1228,28 @@ class BaseConsultas(unittest.TestCase):
 
     def setUp(self) -> None:
         self.servicio = crear_servicio(self, self.crear_feriados())
-        self.dueno = self.servicio.registrar_propietario(
+        self.dueno = self.servicio.propietarios.registrar_propietario(
             RUT_1, "Ana", "Pérez", "912345678", "Los Ángeles"
         )
         # Veterinario general que atiende PERROS (no exóticos)
-        self.vet = self.servicio.registrar_veterinario(
+        self.vet = self.servicio.veterinarios.registrar_veterinario(
             RUT_2, "Carlos", "Soto", "987654321", [ESPECIALIDAD_GENERAL]
         )
-        self.servicio.asignar_especie_a_veterinario(
+        self.servicio.veterinarios.asignar_especie_a_veterinario(
             self.vet.id_veterinario, ESPECIE_PERRO
         )
-        self.perro = self.servicio.registrar_mascota(
+        self.perro = self.servicio.mascotas.registrar_mascota(
             "Firulais", hace_anios(3), ESPECIE_PERRO, self.dueno.id_propietario
         )
-        self.conejo = self.servicio.registrar_mascota(
+        self.conejo = self.servicio.mascotas.registrar_mascota(
             "Tambor", hace_anios(1), ESPECIE_CONEJO, self.dueno.id_propietario
         )
-        self.amoxicilina = self.servicio.registrar_medicamento("Amoxicilina", 5000, 10)
-        self.meloxicam = self.servicio.registrar_medicamento("Meloxicam", 3000, 4)
+        self.amoxicilina = self.servicio.farmacia.registrar_medicamento(
+            "Amoxicilina", 5000, 10
+        )
+        self.meloxicam = self.servicio.farmacia.registrar_medicamento(
+            "Meloxicam", 3000, 4
+        )
 
     def crear_feriados(self) -> FeriadoService:
         """Sin feriados (TestAgendarEnFeriado lo cambia por unos simulados)."""
@@ -1191,12 +1265,12 @@ class BaseConsultas(unittest.TestCase):
             "valor_base": 20000,
         }
         datos.update(cambios)
-        return self.servicio.agendar_consulta(**datos)
+        return self.servicio.consultas.agendar_consulta(**datos)
 
     def consulta_en_atencion(self):
         """Agenda una consulta y le registra el detalle -> queda EN_ATENCION."""
         consulta = self.agendar()
-        self.servicio.agregar_detalle_consulta(
+        self.servicio.consultas.agregar_detalle_consulta(
             consulta.id_consulta, "Otitis leve", "Limpieza y antibiótico"
         )
         return self.leer(consulta)
@@ -1206,7 +1280,7 @@ class BaseConsultas(unittest.TestCase):
     # "fotocopia" vieja). Para revisar el resultado hay que leer de nuevo.
 
     def leer(self, consulta: Consulta) -> Consulta:
-        leida = self.servicio.buscar_consulta_por_id(consulta.id_consulta)
+        leida = self.servicio.consultas.buscar_consulta_por_id(consulta.id_consulta)
         assert leida is not None
         return leida
 
@@ -1222,7 +1296,9 @@ class BaseConsultas(unittest.TestCase):
         raise AssertionError("La receta ya no está en la consulta")
 
     def stock(self, medicamento: Medicamento) -> int:
-        leido = self.servicio.buscar_medicamento_por_id(medicamento.id_medicamento)
+        leido = self.servicio.farmacia.buscar_medicamento_por_id(
+            medicamento.id_medicamento
+        )
         assert leido is not None
         return leido.stock
 
@@ -1231,7 +1307,7 @@ class BaseConsultas(unittest.TestCase):
         return self.stock(self.amoxicilina), self.stock(self.meloxicam)
 
     def consultas_de(self, mascota: Mascota) -> list:
-        leida = self.servicio.buscar_mascota_por_id(mascota.id_mascota)
+        leida = self.servicio.mascotas.buscar_mascota_por_id(mascota.id_mascota)
         assert leida is not None
         return leida.consultas
 
@@ -1241,7 +1317,7 @@ class BaseConsultas(unittest.TestCase):
         """Agrega una receta (por defecto 2 Amoxicilinas) a la consulta."""
         if medicamento is None:
             medicamento = self.amoxicilina
-        return self.servicio.agregar_receta_a_consulta(
+        return self.servicio.consultas.agregar_receta_a_consulta(
             consulta.id_consulta, medicamento.id_medicamento, cantidad, instrucciones
         )
 
@@ -1255,13 +1331,15 @@ class TestAgendarConsulta(BaseConsultas):
         c = self.agendar()
         self.assertEqual(c.id_consulta, 1)
         self.assertEqual(self.leer(c).estado, EstadoConsulta.AGENDADA)  # nace AGENDADA
-        self.assertIsNone(c.detalle)  # todavía sin detalle clínico
+        self.assertIs(c.tiene_detalle(), False)  # todavía sin detalle clínico
+        with self.assertRaises(DatosInvalidosError):
+            c.detalle  # nunca devuelve None: avisa que no hay
         self.assertEqual(ids(c.veterinario), ids(self.vet))
         # Quedó enlazada a la mascota y guardada en el servicio
         self.assertEqual(ids(self.consultas_de(self.perro)), ids([c]))
-        self.assertEqual(ids(self.servicio.listar_consultas()), ids([c]))
+        self.assertEqual(ids(self.servicio.consultas.listar_consultas()), ids([c]))
         # La lista de mascotas también trae el historial de cada una
-        mascotas = {m.nombre: m for m in self.servicio.listar_mascotas()}
+        mascotas = {m.nombre: m for m in self.servicio.mascotas.listar_mascotas()}
         self.assertEqual(ids(mascotas["Firulais"].consultas), ids([c]))
         self.assertEqual(mascotas["Tambor"].consultas, [])
 
@@ -1309,13 +1387,13 @@ class TestAgendarConsulta(BaseConsultas):
         with self.assertRaises(OperacionInvalidaError):
             self.agendar(id_mascota=self.conejo.id_mascota)
         self.assertEqual(self.consultas_de(self.conejo), [])
-        self.assertEqual(self.servicio.listar_consultas(), [])
+        self.assertEqual(self.servicio.consultas.listar_consultas(), [])
         self.assertEqual(self.agendar().id_consulta, 1)  # no gastó ID
 
     def test_buscar_consulta_por_id(self) -> None:
         c = self.agendar()
-        self.assertEqual(ids(self.servicio.buscar_consulta_por_id(1)), ids(c))
-        self.assertIsNone(self.servicio.buscar_consulta_por_id(99))
+        self.assertEqual(ids(self.servicio.consultas.buscar_consulta_por_id(1)), ids(c))
+        self.assertIsNone(self.servicio.consultas.buscar_consulta_por_id(99))
 
 
 # ======================================================================
@@ -1369,7 +1447,7 @@ class TestAgendarEnFeriado(BaseConsultas):
         self.assertIn("Feriado de prueba", mensaje)
         self.assertIn(EN_10_DIAS.strftime("%d-%m-%Y"), mensaje)
         self.assertIn("Confirme", mensaje)
-        self.assertEqual(self.servicio.listar_consultas(), [])
+        self.assertEqual(self.servicio.consultas.listar_consultas(), [])
         self.assertEqual(self.agendar().id_consulta, 1)  # no gastó ID
 
     def test_feriado_confirmado_se_agenda(self) -> None:
@@ -1388,7 +1466,7 @@ class TestAgendarEnFeriado(BaseConsultas):
         self.agendar(fecha_consulta=EN_10_DIAS - timedelta(days=1))
         # Confirmar en un día normal no cambia nada
         self.agendar(fecha_consulta=date.today(), confirmar_feriado=True)
-        self.assertEqual(len(self.servicio.listar_consultas()), 2)
+        self.assertEqual(len(self.servicio.consultas.listar_consultas()), 2)
 
     def test_confirmar_solo_acepta_true(self) -> None:
         # "s" o 1 no son una confirmación (la pantalla manda True)
@@ -1416,11 +1494,11 @@ class TestAgendarEnFeriado(BaseConsultas):
             )
 
     def test_consultar_feriado_para_la_pantalla(self) -> None:
-        feriado = self.servicio.consultar_feriado(EN_20_DIAS)
+        feriado = self.servicio.consultas.consultar_feriado(EN_20_DIAS)
         assert feriado is not None
         self.assertEqual(feriado.nombre, "Feriado irrenunciable")
         self.assertIs(feriado.irrenunciable, True)
-        self.assertIsNone(self.servicio.consultar_feriado(date.today()))
+        self.assertIsNone(self.servicio.consultas.consultar_feriado(date.today()))
 
     # --- Opción 3 del menú: revisar la agenda contra los feriados ---
 
@@ -1428,7 +1506,7 @@ class TestAgendarEnFeriado(BaseConsultas):
         irrenunciable = self.agendar(fecha_consulta=EN_20_DIAS, confirmar_feriado=True)
         self.agendar(fecha_consulta=date.today())  # día normal: no sale
         normal = self.agendar(fecha_consulta=EN_10_DIAS, confirmar_feriado=True)
-        revision = self.servicio.revisar_consultas_en_feriados()
+        revision = self.servicio.consultas.revisar_consultas_en_feriados()
         # Ordenadas por fecha, no por orden de agendado
         self.assertEqual(
             ids([(c, f.nombre) for c, f in revision.en_feriado]),
@@ -1444,23 +1522,23 @@ class TestAgendarEnFeriado(BaseConsultas):
     def test_revisar_mismo_dia_ordena_por_numero(self) -> None:
         primera = self.agendar(fecha_consulta=EN_10_DIAS, confirmar_feriado=True)
         segunda = self.agendar(fecha_consulta=EN_10_DIAS, confirmar_feriado=True)
-        revision = self.servicio.revisar_consultas_en_feriados()
+        revision = self.servicio.consultas.revisar_consultas_en_feriados()
         self.assertEqual(
             ids([c for c, _ in revision.en_feriado]), ids([primera, segunda])
         )
 
     def test_revisar_ignora_canceladas_y_en_atencion(self) -> None:
         cancelada = self.agendar(fecha_consulta=EN_10_DIAS, confirmar_feriado=True)
-        self.servicio.cancelar_consulta(cancelada.id_consulta)
+        self.servicio.consultas.cancelar_consulta(cancelada.id_consulta)
         en_atencion = self.agendar(fecha_consulta=EN_20_DIAS, confirmar_feriado=True)
-        self.servicio.agregar_detalle_consulta(
+        self.servicio.consultas.agregar_detalle_consulta(
             en_atencion.id_consulta, "Otitis leve", "Limpieza"
         )
-        revision = self.servicio.revisar_consultas_en_feriados()
+        revision = self.servicio.consultas.revisar_consultas_en_feriados()
         self.assertEqual(revision.en_feriado, ())
 
     def test_revisar_sin_consultas_no_sale_a_internet(self) -> None:
-        revision = self.servicio.revisar_consultas_en_feriados()
+        revision = self.servicio.consultas.revisar_consultas_en_feriados()
         self.assertEqual((revision.en_feriado, revision.sin_verificar), ((), ()))
         self.cliente_feriados.obtener_feriados.assert_not_called()
 
@@ -1470,7 +1548,7 @@ class TestAgendarEnFeriado(BaseConsultas):
             "Sin conexión."
         )
         consulta = self.agendar(fecha_consulta=EN_10_DIAS)
-        revision = self.servicio.revisar_consultas_en_feriados()
+        revision = self.servicio.consultas.revisar_consultas_en_feriados()
         self.assertEqual(revision.en_feriado, ())
         self.assertEqual(ids(revision.sin_verificar), ids((consulta,)))
 
@@ -1478,7 +1556,7 @@ class TestAgendarEnFeriado(BaseConsultas):
         # 2150: fuera del rango de la API -> solo ESA queda sin verificar
         lejana = self.agendar(fecha_consulta=date(2150, 1, 2))
         en_feriado = self.agendar(fecha_consulta=EN_10_DIAS, confirmar_feriado=True)
-        revision = self.servicio.revisar_consultas_en_feriados()
+        revision = self.servicio.consultas.revisar_consultas_en_feriados()
         self.assertEqual(ids([c for c, _ in revision.en_feriado]), ids([en_feriado]))
         self.assertEqual(ids(revision.sin_verificar), ids((lejana,)))
 
@@ -1488,7 +1566,7 @@ class TestAgendarEnFeriado(BaseConsultas):
             "Sin conexión."
         )
         with self.assertRaises(ServicioExternoError):
-            self.servicio.consultar_feriado(EN_10_DIAS)
+            self.servicio.consultas.consultar_feriado(EN_10_DIAS)
 
 
 # ======================================================================
@@ -1498,7 +1576,7 @@ class TestDetalleConsulta(BaseConsultas):
 
     def test_registrar_detalle_inicia_la_atencion(self) -> None:
         c = self.agendar()
-        d = self.servicio.agregar_detalle_consulta(
+        d = self.servicio.consultas.agregar_detalle_consulta(
             c.id_consulta, "Otitis leve", "Limpieza"
         )
         self.assertEqual(d.id_detalle, 1)
@@ -1510,16 +1588,20 @@ class TestDetalleConsulta(BaseConsultas):
         c = self.consulta_en_atencion()
         detalle_original = c.detalle
         with self.assertRaises(ElementoDuplicadoError):
-            self.servicio.agregar_detalle_consulta(c.id_consulta, "Otro", "Otro")
+            self.servicio.consultas.agregar_detalle_consulta(
+                c.id_consulta, "Otro", "Otro"
+            )
         self.assertEqual(
             ids(self.leer(c).detalle), ids(detalle_original)
         )  # no se reemplazó
 
     def test_no_se_registra_detalle_en_consulta_cancelada(self) -> None:
         c = self.agendar()
-        self.servicio.cancelar_consulta(c.id_consulta)
+        self.servicio.consultas.cancelar_consulta(c.id_consulta)
         with self.assertRaises(OperacionInvalidaError):
-            self.servicio.agregar_detalle_consulta(c.id_consulta, "Otitis", "Limpieza")
+            self.servicio.consultas.agregar_detalle_consulta(
+                c.id_consulta, "Otitis", "Limpieza"
+            )
 
     def test_datos_en_blanco_no_cambian_la_consulta(self) -> None:
         c = self.agendar()
@@ -1527,15 +1609,15 @@ class TestDetalleConsulta(BaseConsultas):
         for diagnostico, tratamiento in casos:
             with self.subTest(diagnostico=diagnostico, tratamiento=tratamiento):
                 with self.assertRaises(DatosInvalidosError):
-                    self.servicio.agregar_detalle_consulta(
+                    self.servicio.consultas.agregar_detalle_consulta(
                         c.id_consulta, diagnostico, tratamiento
                     )
-        self.assertIsNone(self.leer(c).detalle)
+        self.assertIs(self.leer(c).tiene_detalle(), False)
         self.assertEqual(self.leer(c).estado, EstadoConsulta.AGENDADA)  # sigue igual
 
     def test_consulta_inexistente(self) -> None:
         with self.assertRaises(ElementoNoEncontradoError):
-            self.servicio.agregar_detalle_consulta(99, "Otitis", "Limpieza")
+            self.servicio.consultas.agregar_detalle_consulta(99, "Otitis", "Limpieza")
 
 
 # ======================================================================
@@ -1571,9 +1653,9 @@ class TestRecetas(BaseConsultas):
 
     def test_no_se_receta_en_consulta_completada_o_cancelada(self) -> None:
         completada = self.consulta_en_atencion()
-        self.servicio.finalizar_consulta(completada.id_consulta)
+        self.servicio.consultas.finalizar_consulta(completada.id_consulta)
         cancelada = self.consulta_en_atencion()
-        self.servicio.cancelar_consulta(cancelada.id_consulta)
+        self.servicio.consultas.cancelar_consulta(cancelada.id_consulta)
         for c in (completada, cancelada):
             with self.subTest(estado=self.leer(c).estado.value):
                 with self.assertRaises(OperacionInvalidaError):
@@ -1581,8 +1663,11 @@ class TestRecetas(BaseConsultas):
 
     def test_medicamento_inexistente(self) -> None:
         c = self.consulta_en_atencion()
-        with self.assertRaises(ElementoNoEncontradoError):
-            self.servicio.agregar_receta_a_consulta(c.id_consulta, 99, 1, "1 c/12h")
+        with self.assertRaises(ElementoNoEncontradoError) as error:
+            self.servicio.consultas.agregar_receta_a_consulta(
+                c.id_consulta, 99, 1, "1 c/12h"
+            )
+        self.assertIn("El medicamento con ID 99", str(error.exception))
 
     def test_datos_invalidos_no_agregan_receta(self) -> None:
         c = self.consulta_en_atencion()
@@ -1605,7 +1690,7 @@ class TestRecetas(BaseConsultas):
     def test_modificar_receta(self) -> None:
         c = self.consulta_en_atencion()
         r = self.recetar(c, cantidad=2, instrucciones="1 c/12h")
-        self.servicio.modificar_receta_de_consulta(
+        self.servicio.consultas.modificar_receta_de_consulta(
             c.id_consulta, r.id_receta_medica, 4, "1 c/8h"
         )
         guardada = self.receta(c, r)
@@ -1619,7 +1704,7 @@ class TestRecetas(BaseConsultas):
         for cantidad, instrucciones in [(0, "1 c/8h"), (5, ""), (5, "   ")]:
             with self.subTest(cantidad=cantidad, instrucciones=instrucciones):
                 with self.assertRaises(DatosInvalidosError):
-                    self.servicio.modificar_receta_de_consulta(
+                    self.servicio.consultas.modificar_receta_de_consulta(
                         c.id_consulta, r.id_receta_medica, cantidad, instrucciones
                     )
         guardada = self.receta(c, r)
@@ -1631,7 +1716,7 @@ class TestRecetas(BaseConsultas):
         c2 = self.consulta_en_atencion()
         receta_de_c1 = self.recetar(c1, cantidad=2)
         with self.assertRaises(ElementoNoEncontradoError):
-            self.servicio.modificar_receta_de_consulta(
+            self.servicio.consultas.modificar_receta_de_consulta(
                 c2.id_consulta, receta_de_c1.id_receta_medica, 9, "x"
             )
         self.assertEqual(self.receta(c1, receta_de_c1).cantidad, 2)
@@ -1639,9 +1724,9 @@ class TestRecetas(BaseConsultas):
     def test_no_se_modifica_receta_en_consulta_completada(self) -> None:
         c = self.consulta_en_atencion()
         r = self.recetar(c, cantidad=2)
-        self.servicio.finalizar_consulta(c.id_consulta)
+        self.servicio.consultas.finalizar_consulta(c.id_consulta)
         with self.assertRaises(OperacionInvalidaError):
-            self.servicio.modificar_receta_de_consulta(
+            self.servicio.consultas.modificar_receta_de_consulta(
                 c.id_consulta, r.id_receta_medica, 9, "x"
             )
         self.assertEqual(self.receta(c, r).cantidad, 2)
@@ -1652,7 +1737,9 @@ class TestRecetas(BaseConsultas):
         c = self.consulta_en_atencion()
         r1 = self.recetar(c, self.amoxicilina)
         r2 = self.recetar(c, self.meloxicam)
-        self.servicio.anular_receta_de_consulta(c.id_consulta, r1.id_receta_medica)
+        self.servicio.consultas.anular_receta_de_consulta(
+            c.id_consulta, r1.id_receta_medica
+        )
         self.assertEqual(ids(self.recetas_de(c)), ids([r2]))
 
     def test_no_se_anula_receta_de_otra_consulta_ni_inexistente(self) -> None:
@@ -1660,19 +1747,21 @@ class TestRecetas(BaseConsultas):
         c2 = self.consulta_en_atencion()
         receta_de_c1 = self.recetar(c1)
         with self.assertRaises(ElementoNoEncontradoError):
-            self.servicio.anular_receta_de_consulta(
+            self.servicio.consultas.anular_receta_de_consulta(
                 c2.id_consulta, receta_de_c1.id_receta_medica
             )
         with self.assertRaises(ElementoNoEncontradoError):
-            self.servicio.anular_receta_de_consulta(c1.id_consulta, 99)
+            self.servicio.consultas.anular_receta_de_consulta(c1.id_consulta, 99)
         self.assertEqual(ids(self.recetas_de(c1)), ids([receta_de_c1]))
 
     def test_no_se_anula_receta_en_consulta_completada(self) -> None:
         c = self.consulta_en_atencion()
         r = self.recetar(c)
-        self.servicio.finalizar_consulta(c.id_consulta)
+        self.servicio.consultas.finalizar_consulta(c.id_consulta)
         with self.assertRaises(OperacionInvalidaError):
-            self.servicio.anular_receta_de_consulta(c.id_consulta, r.id_receta_medica)
+            self.servicio.consultas.anular_receta_de_consulta(
+                c.id_consulta, r.id_receta_medica
+            )
 
     # ---------- IDs de receta ----------
 
@@ -1680,7 +1769,9 @@ class TestRecetas(BaseConsultas):
         c = self.consulta_en_atencion()
         r1 = self.recetar(c)
         self.assertEqual(r1.id_receta_medica, 1)  # ya tiene ID, sin completar
-        self.servicio.anular_receta_de_consulta(c.id_consulta, r1.id_receta_medica)
+        self.servicio.consultas.anular_receta_de_consulta(
+            c.id_consulta, r1.id_receta_medica
+        )
         # Como el AUTOINCREMENT de una BD: el 1 anulado no se vuelve a usar
         self.assertEqual(self.recetar(c).id_receta_medica, 2)
 
@@ -1696,9 +1787,9 @@ class TestEstadosConsulta(BaseConsultas):
             return self.agendar()
         consulta = self.consulta_en_atencion()
         if estado == EstadoConsulta.COMPLETADA:
-            self.servicio.finalizar_consulta(consulta.id_consulta)
+            self.servicio.consultas.finalizar_consulta(consulta.id_consulta)
         elif estado == EstadoConsulta.CANCELADA:
-            self.servicio.cancelar_consulta(consulta.id_consulta)
+            self.servicio.consultas.cancelar_consulta(consulta.id_consulta)
         return self.leer(consulta)
 
     def test_tabla_completa_de_transiciones(self) -> None:
@@ -1722,25 +1813,30 @@ class TestEstadosConsulta(BaseConsultas):
         # Sin detalle no puede empezar la atención; con detalle sí
         consulta = self.agendar()
         self.assertFalse(consulta.puede_cambiar_a(EstadoConsulta.EN_ATENCION))
-        self.servicio.agregar_detalle_consulta(consulta.id_consulta, "Otitis", "x")
+        self.servicio.consultas.agregar_detalle_consulta(
+            consulta.id_consulta, "Otitis", "x"
+        )
         self.assertEqual(self.leer(consulta).estado, EstadoConsulta.EN_ATENCION)
 
     def test_no_se_completa_una_consulta_agendada(self) -> None:
         c = self.agendar()
         with self.assertRaises(OperacionInvalidaError):
-            self.servicio.finalizar_consulta(c.id_consulta)
+            self.servicio.consultas.finalizar_consulta(c.id_consulta)
         self.assertEqual(self.leer(c).estado, EstadoConsulta.AGENDADA)
 
     def test_cancelar_desde_agendada_o_en_atencion(self) -> None:
         for estado in (EstadoConsulta.AGENDADA, EstadoConsulta.EN_ATENCION):
             with self.subTest(desde=estado.value):
                 c = self.crear_en_estado(estado)
-                self.servicio.cancelar_consulta(c.id_consulta)
+                self.servicio.consultas.cancelar_consulta(c.id_consulta)
                 self.assertEqual(self.leer(c).estado, EstadoConsulta.CANCELADA)
 
     def test_estados_finales_no_cambian(self) -> None:
         # COMPLETADA y CANCELADA son finales: ni completar ni cancelar de nuevo
-        acciones = (self.servicio.finalizar_consulta, self.servicio.cancelar_consulta)
+        acciones = (
+            self.servicio.consultas.finalizar_consulta,
+            self.servicio.consultas.cancelar_consulta,
+        )
         for estado in (EstadoConsulta.COMPLETADA, EstadoConsulta.CANCELADA):
             c = self.crear_en_estado(estado)
             for accion in acciones:
@@ -1750,7 +1846,10 @@ class TestEstadosConsulta(BaseConsultas):
                     self.assertEqual(self.leer(c).estado, estado)  # no cambió
 
     def test_consulta_inexistente(self) -> None:
-        acciones = (self.servicio.finalizar_consulta, self.servicio.cancelar_consulta)
+        acciones = (
+            self.servicio.consultas.finalizar_consulta,
+            self.servicio.consultas.cancelar_consulta,
+        )
         for accion in acciones:
             with self.subTest(accion=accion.__name__):
                 with self.assertRaises(ElementoNoEncontradoError):
@@ -1760,26 +1859,69 @@ class TestEstadosConsulta(BaseConsultas):
 # ======================================================================
 # 6b. COMPLETAR CONSULTA (único momento en que baja el stock)
 # ======================================================================
+class TestTablasDeConsultas(BaseConsultas):
+    """Lo que usan las tablas de consultas: la BD filtra por estado y trae
+    dueño y mascota SOLO de las consultas que se muestran."""
+
+    def test_listar_consultas_filtra_por_estado(self) -> None:
+        agendada = self.agendar()
+        en_atencion = self.consulta_en_atencion()
+        cancelada = self.agendar()
+        self.servicio.consultas.cancelar_consulta(cancelada.id_consulta)
+        listar = self.servicio.consultas.listar_consultas
+        self.assertEqual(ids(listar()), ids([agendada, en_atencion, cancelada]))
+        self.assertEqual(ids(listar(EstadoConsulta.AGENDADA)), ids([agendada]))
+        self.assertEqual(
+            ids(listar(EstadoConsulta.EN_ATENCION, EstadoConsulta.CANCELADA)),
+            ids([en_atencion, cancelada]),
+        )
+        self.assertEqual(listar(EstadoConsulta.COMPLETADA), [])
+
+    def test_duenos_y_mascotas_solo_de_las_consultas_pedidas(self) -> None:
+        pedro = self.servicio.propietarios.registrar_propietario(
+            RUT_3, "Pedro", "Rojas", "987654321", "Talca"
+        )
+        rocky = self.servicio.mascotas.registrar_mascota(
+            "Rocky", hace_anios(2), ESPECIE_PERRO, pedro.id_propietario
+        )
+        de_firulais = self.agendar()
+        de_rocky = self.agendar(id_mascota=rocky.id_mascota)
+
+        fichas = self.servicio.consultas.duenos_y_mascotas_de([de_rocky])
+        self.assertEqual(list(fichas), [de_rocky.id_consulta])  # Firulais no
+        dueno, mascota = fichas[de_rocky.id_consulta]
+        self.assertEqual(dueno.nombre_completo, "Pedro Rojas")
+        self.assertEqual(mascota.nombre, "Rocky")
+
+        # Cada consulta con SU dueño (no el mismo para todas)
+        ambas = self.servicio.consultas.duenos_y_mascotas_de([de_firulais, de_rocky])
+        self.assertEqual(
+            [ambas[c.id_consulta][0].nombre_completo for c in (de_firulais, de_rocky)],
+            ["Ana Pérez", "Pedro Rojas"],
+        )
+        self.assertEqual(self.servicio.consultas.duenos_y_mascotas_de([]), {})
+
+
 class TestCompletarConsulta(BaseConsultas):
 
     def test_completar_descuenta_stock(self) -> None:
         c = self.consulta_en_atencion()
         self.recetar(c, self.amoxicilina, cantidad=3)
         self.recetar(c, self.meloxicam, cantidad=1)
-        self.servicio.finalizar_consulta(c.id_consulta)
+        self.servicio.consultas.finalizar_consulta(c.id_consulta)
         self.assertEqual(self.leer(c).estado, EstadoConsulta.COMPLETADA)
         self.assertEqual(self.stocks(), (7, 3))
 
     def test_completar_sin_recetas(self) -> None:
         c = self.consulta_en_atencion()
-        self.servicio.finalizar_consulta(c.id_consulta)
+        self.servicio.consultas.finalizar_consulta(c.id_consulta)
         self.assertEqual(self.leer(c).estado, EstadoConsulta.COMPLETADA)
         self.assertEqual(self.stock(self.amoxicilina), 10)
 
     def test_stock_exacto_alcanza(self) -> None:
         c = self.consulta_en_atencion()
         self.recetar(c, self.amoxicilina, cantidad=10)  # hay justo 10
-        self.servicio.finalizar_consulta(c.id_consulta)
+        self.servicio.consultas.finalizar_consulta(c.id_consulta)
         self.assertEqual(self.stock(self.amoxicilina), 0)
 
     def test_sin_stock_no_completa_ni_descuenta_nada(self) -> None:
@@ -1787,7 +1929,7 @@ class TestCompletarConsulta(BaseConsultas):
         self.recetar(c, self.amoxicilina, cantidad=50)  # hay 10 -> falta
         self.recetar(c, self.meloxicam, cantidad=2)  # hay 4  -> alcanza
         with self.assertRaises(StockInsuficienteError) as error:
-            self.servicio.finalizar_consulta(c.id_consulta)
+            self.servicio.consultas.finalizar_consulta(c.id_consulta)
         # El mensaje dice QUÉ falta, cuánto se pide y cuánto hay
         self.assertIn("AMOXICILINA (se piden 50, hay 10)", str(error.exception))
         self.assertNotIn("MELOXICAM", str(error.exception))
@@ -1799,11 +1941,13 @@ class TestCompletarConsulta(BaseConsultas):
         c = self.consulta_en_atencion()
         r = self.recetar(c, cantidad=50)
         with self.assertRaises(StockInsuficienteError):
-            self.servicio.finalizar_consulta(c.id_consulta)
+            self.servicio.consultas.finalizar_consulta(c.id_consulta)
         self.assertEqual(ids(self.recetas_de(c)), ids([r]))
         self.assertEqual(r.id_receta_medica, 1)
-        # El precio se congela recién al cobrar
-        self.assertIsNone(self.receta(c, r).precio_cobrado)
+        # El precio se congela recién al cobrar (antes no existe)
+        self.assertIs(self.receta(c, r).fue_despachada, False)
+        with self.assertRaises(DatosInvalidosError):
+            self.receta(c, r).precio_cobrado
 
     def test_stock_se_suma_por_medicamento(self) -> None:
         # Dos recetas de 3 Meloxicam: cada una alcanza (hay 4), pero JUNTAS piden 6
@@ -1811,7 +1955,7 @@ class TestCompletarConsulta(BaseConsultas):
         self.recetar(c, self.meloxicam, cantidad=3)
         self.recetar(c, self.meloxicam, cantidad=3)
         with self.assertRaises(StockInsuficienteError) as error:
-            self.servicio.finalizar_consulta(c.id_consulta)
+            self.servicio.consultas.finalizar_consulta(c.id_consulta)
         self.assertIn("MELOXICAM (se piden 6, hay 4)", str(error.exception))
         self.assertEqual(self.stock(self.meloxicam), 4)
 
@@ -1819,34 +1963,36 @@ class TestCompletarConsulta(BaseConsultas):
         c = self.consulta_en_atencion()
         self.recetar(c, cantidad=50)
         with self.assertRaises(StockInsuficienteError):
-            self.servicio.finalizar_consulta(c.id_consulta)
-        self.servicio.reponer_stock_medicamento(self.amoxicilina.id_medicamento, 40)
-        self.servicio.finalizar_consulta(c.id_consulta)
+            self.servicio.consultas.finalizar_consulta(c.id_consulta)
+        self.servicio.farmacia.reponer_stock_medicamento(
+            self.amoxicilina.id_medicamento, 40
+        )
+        self.servicio.consultas.finalizar_consulta(c.id_consulta)
         self.assertEqual(self.stock(self.amoxicilina), 0)
 
     def test_corregir_receta_y_reintentar(self) -> None:
         c = self.consulta_en_atencion()
         r = self.recetar(c, cantidad=50)
         with self.assertRaises(StockInsuficienteError):
-            self.servicio.finalizar_consulta(c.id_consulta)
-        self.servicio.modificar_receta_de_consulta(
+            self.servicio.consultas.finalizar_consulta(c.id_consulta)
+        self.servicio.consultas.modificar_receta_de_consulta(
             c.id_consulta, r.id_receta_medica, 5, "1 c/12h"
         )
-        self.servicio.finalizar_consulta(c.id_consulta)
+        self.servicio.consultas.finalizar_consulta(c.id_consulta)
         self.assertEqual(self.stock(self.amoxicilina), 5)
 
     def test_completar_dos_veces_no_descuenta_doble(self) -> None:
         c = self.consulta_en_atencion()
         self.recetar(c, cantidad=3)
-        self.servicio.finalizar_consulta(c.id_consulta)
+        self.servicio.consultas.finalizar_consulta(c.id_consulta)
         with self.assertRaises(OperacionInvalidaError):
-            self.servicio.finalizar_consulta(c.id_consulta)
+            self.servicio.consultas.finalizar_consulta(c.id_consulta)
         self.assertEqual(self.stock(self.amoxicilina), 7)  # se descontó UNA vez
 
     def test_cancelar_no_toca_stock(self) -> None:
         c = self.consulta_en_atencion()
         self.recetar(c, cantidad=3)
-        self.servicio.cancelar_consulta(c.id_consulta)
+        self.servicio.consultas.cancelar_consulta(c.id_consulta)
         self.assertEqual(self.stock(self.amoxicilina), 10)
 
 
@@ -1856,7 +2002,7 @@ class TestCompletarConsulta(BaseConsultas):
 class TestFacturacion(BaseConsultas):
 
     def subir_precio_amoxicilina(self, nuevo_precio: int) -> None:
-        self.servicio.actualizar_precio_medicamento(
+        self.servicio.farmacia.actualizar_precio_medicamento(
             self.amoxicilina.id_medicamento, nuevo_precio
         )
 
@@ -1865,11 +2011,15 @@ class TestFacturacion(BaseConsultas):
         c = self.consulta_en_atencion()
         self.recetar(c, self.amoxicilina, cantidad=2)
         self.recetar(c, self.meloxicam, cantidad=1)
-        self.assertEqual(self.servicio.calcular_costo_consulta(c.id_consulta), 33000)
+        self.assertEqual(
+            self.servicio.consultas.calcular_costo_consulta(c.id_consulta), 33000
+        )
 
     def test_costo_sin_recetas_es_el_valor_base(self) -> None:
         c = self.agendar(valor_base=15000)
-        self.assertEqual(self.servicio.calcular_costo_consulta(c.id_consulta), 15000)
+        self.assertEqual(
+            self.servicio.consultas.calcular_costo_consulta(c.id_consulta), 15000
+        )
         self.assertEqual(self.leer(c).calcular_costo_medicamentos(), 0)
 
     def test_desglose_atencion_mas_medicamentos(self) -> None:
@@ -1884,28 +2034,32 @@ class TestFacturacion(BaseConsultas):
 
     def test_costo_consulta_inexistente(self) -> None:
         with self.assertRaises(ElementoNoEncontradoError):
-            self.servicio.calcular_costo_consulta(99)
+            self.servicio.consultas.calcular_costo_consulta(99)
 
     def test_antes_de_completar_el_costo_usa_el_precio_actual(self) -> None:
         # Mientras está EN_ATENCION el costo es un presupuesto
         c = self.consulta_en_atencion()
         self.recetar(c, self.amoxicilina, cantidad=2)
         self.subir_precio_amoxicilina(6000)
-        self.assertEqual(self.servicio.calcular_costo_consulta(c.id_consulta), 32000)
+        self.assertEqual(
+            self.servicio.consultas.calcular_costo_consulta(c.id_consulta), 32000
+        )
 
     def test_precio_queda_congelado_al_completar(self) -> None:
         c = self.consulta_en_atencion()
         r = self.recetar(c, self.amoxicilina, cantidad=2)
-        self.servicio.finalizar_consulta(c.id_consulta)
+        self.servicio.consultas.finalizar_consulta(c.id_consulta)
         self.assertTrue(self.receta(c, r).fue_despachada)
         self.assertEqual(self.receta(c, r).precio_cobrado, 5000)
         # Subir el precio DESPUÉS no cambia lo que ya se cobró
         self.subir_precio_amoxicilina(9000)
-        self.assertEqual(self.servicio.calcular_costo_consulta(c.id_consulta), 30000)
+        self.assertEqual(
+            self.servicio.consultas.calcular_costo_consulta(c.id_consulta), 30000
+        )
 
     def test_historial_suma_solo_consultas_completadas(self) -> None:
         # Segunda mascota del mismo dueño (otro perro, para que Carlos la atienda)
-        rex = self.servicio.registrar_mascota(
+        rex = self.servicio.mascotas.registrar_mascota(
             "Rex", hace_anios(5), ESPECIE_PERRO, self.dueno.id_propietario
         )
         completada_1 = self.agendar(valor_base=20000)  # Firulais
@@ -1914,36 +2068,45 @@ class TestFacturacion(BaseConsultas):
         self.agendar(valor_base=50000)  # queda AGENDADA: no se cobra
 
         for c in (completada_1, completada_2):
-            self.servicio.agregar_detalle_consulta(c.id_consulta, "Control", "Nada")
+            self.servicio.consultas.agregar_detalle_consulta(
+                c.id_consulta, "Control", "Nada"
+            )
         self.recetar(completada_1, self.amoxicilina, cantidad=1)  # + 5.000
         for c in (completada_1, completada_2):
-            self.servicio.finalizar_consulta(c.id_consulta)
-        self.servicio.cancelar_consulta(cancelada.id_consulta)
+            self.servicio.consultas.finalizar_consulta(c.id_consulta)
+        self.servicio.consultas.cancelar_consulta(cancelada.id_consulta)
 
         # 25.000 (Firulais) + 10.000 (Rex) = 35.000
-        total = self.servicio.obtener_historial_facturacion(self.dueno.id_propietario)
+        total = self.servicio.propietarios.obtener_historial_facturacion(
+            self.dueno.id_propietario
+        )
         self.assertEqual(total, 35000)
 
     def test_historial_no_cambia_si_sube_el_precio(self) -> None:
         c = self.consulta_en_atencion()
         self.recetar(c, self.amoxicilina, cantidad=2)
-        self.servicio.finalizar_consulta(c.id_consulta)
+        self.servicio.consultas.finalizar_consulta(c.id_consulta)
         id_dueno = self.dueno.id_propietario
-        antes = self.servicio.obtener_historial_facturacion(id_dueno)
+        antes = self.servicio.propietarios.obtener_historial_facturacion(id_dueno)
         self.subir_precio_amoxicilina(9000)
-        self.assertEqual(self.servicio.obtener_historial_facturacion(id_dueno), antes)
+        self.assertEqual(
+            self.servicio.propietarios.obtener_historial_facturacion(id_dueno), antes
+        )
 
     def test_historial_de_dueno_sin_consultas_es_cero(self) -> None:
-        nuevo = self.servicio.registrar_propietario(
+        nuevo = self.servicio.propietarios.registrar_propietario(
             RUT_3, "Rosa", "Vega", "933333333", "Los Ángeles"
         )
         self.assertEqual(
-            self.servicio.obtener_historial_facturacion(nuevo.id_propietario), 0
+            self.servicio.propietarios.obtener_historial_facturacion(
+                nuevo.id_propietario
+            ),
+            0,
         )
 
     def test_historial_de_propietario_inexistente(self) -> None:
         with self.assertRaises(ElementoNoEncontradoError):
-            self.servicio.obtener_historial_facturacion(99)
+            self.servicio.propietarios.obtener_historial_facturacion(99)
 
 
 # ======================================================================
@@ -1960,20 +2123,20 @@ class TestReconstruirConsulta(BaseConsultas):
         super().setUp()
         # Como lo leería el DAO HOY: la farmacia subió el precio a 6.000 y quedan 8.
         # La receta se cobró a 5.000 el día que se completó la consulta.
-        self.med_leido = Medicamento("AMOXICILINA", 6000, 8, id_medicamento=1)
+        self.med_leido = Medicamento(1, "AMOXICILINA", 6000, 8)
 
-    def receta_leida(self, precio_cobrado=None):
-        return RecetaMedica(
-            2, "1 c/12h", self.med_leido, precio_cobrado, id_receta_medica=1
-        )
+    def receta_leida(self, precio_cobrado=SIN_COBRAR):
+        return RecetaMedica(1, 2, "1 c/12h", self.med_leido, precio_cobrado)
 
     def consulta_leida(self, estado, detalle=None):
+        detalles = () if detalle is None else (detalle,)
         return Consulta(
-            date(2026, 11, 23), "Control", 10000, self.vet, detalle, estado, 1
+            1, date(2026, 11, 23), "Control", 10000, self.vet, detalles, estado
         )
 
     def test_completada_se_lee_sin_volver_a_cobrar(self) -> None:
-        detalle = DetalleConsulta("Otitis", "Antibiótico", [self.receta_leida(5000)])
+        recetas = [self.receta_leida(5000)]
+        detalle = DetalleConsulta(1, "Otitis", "Antibiótico", recetas)
         c = self.consulta_leida(EstadoConsulta.COMPLETADA, detalle)
         self.assertEqual(c.estado, EstadoConsulta.COMPLETADA)
         self.assertEqual(self.med_leido.stock, 8)  # NO se descontó otra vez
@@ -1983,16 +2146,16 @@ class TestReconstruirConsulta(BaseConsultas):
         self.assertFalse(c.puede_cambiar_a(EstadoConsulta.COMPLETADA))
 
     def test_completada_se_lee_aunque_hoy_no_haya_stock(self) -> None:
-        sin_stock = Medicamento("AMOXICILINA", 6000, 0, id_medicamento=1)
-        receta = RecetaMedica(2, "1 c/12h", sin_stock, 5000, id_receta_medica=1)
+        sin_stock = Medicamento(1, "AMOXICILINA", 6000, 0)
+        receta = RecetaMedica(1, 2, "1 c/12h", sin_stock, 5000)
         c = self.consulta_leida(
-            EstadoConsulta.COMPLETADA, DetalleConsulta("Otitis", "Nada", [receta])
+            EstadoConsulta.COMPLETADA, DetalleConsulta(1, "Otitis", "Nada", [receta])
         )
         self.assertEqual(c.estado, EstadoConsulta.COMPLETADA)
         self.assertEqual(sin_stock.stock, 0)
 
     def test_en_atencion_leida_sigue_editable(self) -> None:
-        detalle = DetalleConsulta("Otitis", "Nada", [self.receta_leida()])
+        detalle = DetalleConsulta(1, "Otitis", "Nada", [self.receta_leida()])
         c = self.consulta_leida(EstadoConsulta.EN_ATENCION, detalle)
         self.assertTrue(c.puede_modificar_recetas())
         # Completarla DESPUÉS de leerla sí despacha (una vez, con el precio de hoy)
@@ -2008,44 +2171,54 @@ class TestReconstruirConsulta(BaseConsultas):
             (
                 "cancelada con receta sin cobrar",
                 EstadoConsulta.CANCELADA,
-                DetalleConsulta("Otitis", "Nada", [self.receta_leida()]),
+                DetalleConsulta(1, "Otitis", "Nada", [self.receta_leida()]),
             ),
             (
                 "completada sin recetas",
                 EstadoConsulta.COMPLETADA,
-                DetalleConsulta("Sano", "Nada"),
+                DetalleConsulta(1, "Sano", "Nada"),
             ),
         ]
         for nombre, estado, detalle in casos:
             with self.subTest(nombre):
                 c = self.consulta_leida(estado, detalle)
                 self.assertEqual(c.estado, estado)
-                self.assertIs(c.detalle, detalle)
+                self.assertIs(c.tiene_detalle(), detalle is not None)
+                if detalle is not None:
+                    self.assertIs(c.detalle, detalle)
 
     def test_combinaciones_imposibles_se_rechazan(self) -> None:
         def detalle_con(precio_cobrado):
             receta = self.receta_leida(precio_cobrado)
-            return DetalleConsulta("Otitis", "Nada", [receta])
+            return DetalleConsulta(1, "Otitis", "Nada", [receta])
 
         casos = [
             ("estado como texto", "COMPLETADA", None),
             ("detalle que no es detalle", EstadoConsulta.CANCELADA, "Otitis"),
-            ("agendada con detalle", EstadoConsulta.AGENDADA, detalle_con(None)),
+            ("agendada con detalle", EstadoConsulta.AGENDADA, detalle_con(0)),
             ("en atención sin detalle", EstadoConsulta.EN_ATENCION, None),
             ("completada sin detalle", EstadoConsulta.COMPLETADA, None),
-            ("completada sin cobrar", EstadoConsulta.COMPLETADA, detalle_con(None)),
+            ("completada sin cobrar", EstadoConsulta.COMPLETADA, detalle_con(0)),
             ("en atención ya cobrada", EstadoConsulta.EN_ATENCION, detalle_con(5000)),
             ("cancelada ya cobrada", EstadoConsulta.CANCELADA, detalle_con(5000)),
         ]
+        # 0..1: dos detalles, o una lista en vez de tupla, tampoco
+        dos = (detalle_con(0), detalle_con(0))
+        malos = ((dos, EstadoConsulta.CANCELADA), ([], EstadoConsulta.AGENDADA))
+        for detalles, estado in malos:
+            with self.subTest(detalles=detalles):
+                with self.assertRaises(DatosInvalidosError):
+                    Consulta(1, date.today(), "Control", 1, self.vet, detalles, estado)
         for nombre, estado, detalle in casos:
             with self.subTest(nombre):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     self.consulta_leida(estado, detalle)
 
     def test_precio_cobrado_invalido(self) -> None:
-        for precio in (0, -5000, True, "5000", 5000.0):
+        # 0 = SIN_COBRAR (válido); None y False ya no significan "sin cobrar"
+        for precio in (None, False, 0.0, -5000, True, "5000", 5000.0):
             with self.subTest(precio=precio):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     self.receta_leida(precio)
 
     def test_receta_leida_no_toca_el_medicamento(self) -> None:
@@ -2056,20 +2229,82 @@ class TestReconstruirConsulta(BaseConsultas):
 
     def test_detalle_guarda_su_propia_lista_de_recetas(self) -> None:
         lista = [self.receta_leida()]
-        detalle = DetalleConsulta("Otitis", "Nada", lista)
+        detalle = DetalleConsulta(1, "Otitis", "Nada", lista)
         lista.append(self.receta_leida())  # cambiar la lista de afuera...
         self.assertEqual(len(detalle.recetas), 1)  # ...no cambia la del detalle
 
     def test_detalle_rechaza_algo_que_no_es_receta(self) -> None:
-        with self.assertRaises(ValueError):
-            DetalleConsulta("Otitis", "Nada", ["2 Amoxicilinas"])  # type: ignore
+        with self.assertRaises(DatosInvalidosError):
+            DetalleConsulta(1, "Otitis", "Nada", ["2 Amoxicilinas"])  # type: ignore
+
+    def test_sin_id_no_existen(self) -> None:
+        # El ID es obligatorio: los arma el DAO, ya guardados
+        detalle = DetalleConsulta(1, "Otitis", "Nada")
+        hoy = date.today()
+        for id_malo in (None, 0, True, "1"):
+            with self.subTest(id=id_malo):
+                with self.assertRaises(DatosInvalidosError):
+                    Consulta(id_malo, hoy, "Control", 1, self.vet)  # type: ignore
+                with self.assertRaises(DatosInvalidosError):
+                    DetalleConsulta(id_malo, "Otitis", "Nada")  # type: ignore
+                with self.assertRaises(DatosInvalidosError):
+                    RecetaMedica(id_malo, 2, "1 c/12h", self.med_leido)  # type: ignore
+        self.assertEqual(detalle.id_detalle, 1)
+
+    def test_none_o_tipo_invalido_lanzan_excepcion_de_dominio(self) -> None:
+        # El dominio lanza NUESTRA excepción (no un ValueError de Python)
+        casos = {
+            "medicamento sin nombre": lambda: Medicamento(1, None, 100, 1),
+            "precio como texto": lambda: Medicamento(1, "X", "100", 1),
+            "consulta sin veterinario": lambda: Consulta(
+                1, date.today(), "Control", 1, None
+            ),
+            "receta sin medicamento": lambda: RecetaMedica(1, 2, "1 c/12h", None),
+            "estado que no existe": lambda: Consulta(
+                1, date.today(), "Control", 1, self.vet, estado="X"
+            ),
+        }
+        for caso, crear in casos.items():
+            with self.subTest(caso=caso):
+                with self.assertRaises(DatosInvalidosError) as ctx:
+                    crear()  # type: ignore
+                self.assertIs(type(ctx.exception), DatosInvalidosError)
+                self.assertIsInstance(ctx.exception, VetCareError)
+
+    def test_metodos_del_dominio_rechazan_none_o_tipo_invalido(self) -> None:
+        # Los MÉTODOS también: antes respondían False en silencio o se caían
+        # con AttributeError / TypeError
+        consulta = self.consulta_en_atencion()
+        self.recetar(consulta)
+        c = self.leer(consulta)
+        vet = c.veterinario
+        med = self.amoxicilina
+        mascota = Mascota(1, "Firulais", date(2020, 1, 1), vet.especies[0])
+        dueno = Propietario(1, RUT_1, "Ana", "Pérez", "912345678", "Nacimiento")
+        metodos = {
+            "Consulta.puede_cambiar_a": c.puede_cambiar_a,
+            "Consulta.anular_receta": c.anular_receta,
+            "Consulta.modificar_receta": lambda x: c.modificar_receta(x, 1, "a"),
+            "DetalleConsulta(recetas)": lambda x: DetalleConsulta(1, "a", "b", x),
+            "Mascota.agregar_consulta": mascota.agregar_consulta,
+            "Propietario.asociar_mascota": dueno.asociar_mascota,
+            "Medicamento.hay_stock_suficiente": med.hay_stock_suficiente,
+            "Veterinario.tiene_especialidad": vet.tiene_especialidad,
+            "Veterinario.quitar_especialidad": vet.quitar_especialidad,
+            "Veterinario.puede_atender_especie": vet.puede_atender_especie,
+        }
+        for nombre, metodo in metodos.items():
+            for malo in (None, object(), 1.5):
+                with self.subTest(metodo=nombre, valor=malo):
+                    with self.assertRaises(DatosInvalidosError):
+                        metodo(malo)  # type: ignore
 
     def test_el_servicio_nunca_crea_consultas_ya_avanzadas(self) -> None:
         # Lo que crea el SERVICIO nace como siempre: AGENDADA, sin detalle,
         # y las recetas sin cobrar. Solo completar las cobra.
         c = self.agendar()
         self.assertEqual(c.estado, EstadoConsulta.AGENDADA)
-        self.assertIsNone(c.detalle)
+        self.assertIs(c.tiene_detalle(), False)
         c = self.consulta_en_atencion()
         r = self.recetar(c)
         self.assertFalse(r.fue_despachada)
@@ -2090,10 +2325,12 @@ class TestEditarVeterinario(BaseConsultas):
             "telefono": "987654321",
         }
         datos.update(cambios)
-        return self.servicio.actualizar_veterinario(**datos)
+        return self.servicio.veterinarios.actualizar_veterinario(**datos)
 
     def leer_vet(self) -> Veterinario:
-        leido = self.servicio.buscar_veterinario_por_id(self.vet.id_veterinario)
+        leido = self.servicio.veterinarios.buscar_veterinario_por_id(
+            self.vet.id_veterinario
+        )
         assert leido is not None
         return leido
 
@@ -2109,7 +2346,7 @@ class TestEditarVeterinario(BaseConsultas):
         self.assertEqual([e.id_especie for e in v.especies], [ESPECIE_PERRO])
 
     def test_rut_de_otro_veterinario_es_duplicado(self) -> None:
-        self.servicio.registrar_veterinario(
+        self.servicio.veterinarios.registrar_veterinario(
             RUT_3, "Luisa", "Mora", "933333333", [ESPECIALIDAD_GENERAL]
         )
         with self.assertRaises(ElementoDuplicadoError) as error:
@@ -2139,29 +2376,33 @@ class TestEditarVeterinario(BaseConsultas):
 class TestEliminarVeterinario(BaseConsultas):
 
     def test_eliminar_sin_consultas(self) -> None:
-        luisa = self.servicio.registrar_veterinario(
+        luisa = self.servicio.veterinarios.registrar_veterinario(
             RUT_3, "Luisa", "Mora", "933333333", [ESPECIALIDAD_EXOTICOS]
         )
-        self.servicio.asignar_especie_a_veterinario(
+        self.servicio.veterinarios.asignar_especie_a_veterinario(
             luisa.id_veterinario, ESPECIE_CONEJO
         )
-        borrada = self.servicio.eliminar_veterinario(luisa.id_veterinario)
+        borrada = self.servicio.veterinarios.eliminar_veterinario(luisa.id_veterinario)
         self.assertEqual(borrada.nombre_completo, "Luisa Mora")
-        self.assertEqual(ids(self.servicio.listar_veterinarios()), ids([self.vet]))
+        self.assertEqual(
+            ids(self.servicio.veterinarios.listar_veterinarios()), ids([self.vet])
+        )
 
     def test_no_se_elimina_con_consultas_ni_canceladas(self) -> None:
         c = self.agendar()
-        self.servicio.cancelar_consulta(c.id_consulta)
+        self.servicio.consultas.cancelar_consulta(c.id_consulta)
         with self.assertRaises(OperacionInvalidaError) as error:
-            self.servicio.eliminar_veterinario(self.vet.id_veterinario)
+            self.servicio.veterinarios.eliminar_veterinario(self.vet.id_veterinario)
         self.assertIn("1 consulta", str(error.exception))
         self.assertIsNotNone(
-            self.servicio.buscar_veterinario_por_id(self.vet.id_veterinario)
+            self.servicio.veterinarios.buscar_veterinario_por_id(
+                self.vet.id_veterinario
+            )
         )
 
     def test_eliminar_inexistente(self) -> None:
         with self.assertRaises(ElementoNoEncontradoError):
-            self.servicio.eliminar_veterinario(99)
+            self.servicio.veterinarios.eliminar_veterinario(99)
 
 
 class TestEditarMascota(BaseConsultas):
@@ -2177,10 +2418,10 @@ class TestEditarMascota(BaseConsultas):
             "id_especie": mascota.especie.id_especie,
         }
         datos.update(cambios)
-        return self.servicio.actualizar_mascota(**datos)
+        return self.servicio.mascotas.actualizar_mascota(**datos)
 
     def leer_mascota(self, mascota: Mascota) -> Mascota:
-        leida = self.servicio.buscar_mascota_por_id(mascota.id_mascota)
+        leida = self.servicio.mascotas.buscar_mascota_por_id(mascota.id_mascota)
         assert leida is not None
         return leida
 
@@ -2207,7 +2448,7 @@ class TestEditarMascota(BaseConsultas):
         self.assertEqual((m.nombre, m.especie.id_especie), ("Firulais", ESPECIE_PERRO))
 
     def test_nombre_repetido_mismo_dueno_y_especie(self) -> None:
-        self.servicio.registrar_mascota(
+        self.servicio.mascotas.registrar_mascota(
             "Rex", hace_anios(2), ESPECIE_PERRO, self.dueno.id_propietario
         )
         with self.assertRaises(ElementoDuplicadoError) as error:
@@ -2219,7 +2460,7 @@ class TestEditarMascota(BaseConsultas):
     def test_cambiar_solo_la_especie_a_una_repetida(self) -> None:
         # Mismo nombre, otra especie: el servicio debe revisarlo (no solo el
         # UNIQUE de la BD, que da un mensaje genérico)
-        self.servicio.registrar_mascota(
+        self.servicio.mascotas.registrar_mascota(
             "Tambor", hace_anios(2), ESPECIE_PERRO, self.dueno.id_propietario
         )
         with self.assertRaises(ElementoDuplicadoError) as error:
@@ -2235,10 +2476,10 @@ class TestEditarMascota(BaseConsultas):
         # Tambor (conejo) puede llamarse Firulais: otra especie
         self.assertEqual(self.editar(self.conejo, nombre="Firulais").nombre, "Firulais")
         # Otro dueño con un perro "Bobby": Firulais también puede llamarse Bobby
-        pedro = self.servicio.registrar_propietario(
+        pedro = self.servicio.propietarios.registrar_propietario(
             RUT_3, "Pedro", "Lagos", "955555555", "Los Ángeles"
         )
-        self.servicio.registrar_mascota(
+        self.servicio.mascotas.registrar_mascota(
             "Bobby", hace_anios(2), ESPECIE_PERRO, pedro.id_propietario
         )
         self.assertEqual(self.editar(nombre="Bobby").nombre, "Bobby")
@@ -2257,7 +2498,9 @@ class TestEditarMascota(BaseConsultas):
 
     def test_mascota_o_especie_inexistente(self) -> None:
         with self.assertRaises(ElementoNoEncontradoError):
-            self.servicio.actualizar_mascota(99, "Rex", hace_anios(1), ESPECIE_PERRO)
+            self.servicio.mascotas.actualizar_mascota(
+                99, "Rex", hace_anios(1), ESPECIE_PERRO
+            )
         with self.assertRaises(ElementoNoEncontradoError):
             self.editar(id_especie=99)
 
@@ -2265,81 +2508,89 @@ class TestEditarMascota(BaseConsultas):
 class TestEliminarMascota(BaseConsultas):
 
     def test_eliminar_sin_consultas(self) -> None:
-        borrada = self.servicio.eliminar_mascota(self.conejo.id_mascota)
+        borrada = self.servicio.mascotas.eliminar_mascota(self.conejo.id_mascota)
         self.assertEqual(borrada.nombre, "Tambor")
-        ana = self.servicio.buscar_propietario_por_id(self.dueno.id_propietario)
+        ana = self.servicio.propietarios.buscar_propietario_por_id(
+            self.dueno.id_propietario
+        )
         self.assertEqual([m.nombre for m in ana.mascotas], ["Firulais"])
 
     def test_no_se_elimina_con_consultas(self) -> None:
         self.agendar()
         with self.assertRaises(OperacionInvalidaError) as error:
-            self.servicio.eliminar_mascota(self.perro.id_mascota)
+            self.servicio.mascotas.eliminar_mascota(self.perro.id_mascota)
         self.assertIn("Firulais", str(error.exception))
-        sigue = self.servicio.buscar_mascota_por_id(self.perro.id_mascota)
+        sigue = self.servicio.mascotas.buscar_mascota_por_id(self.perro.id_mascota)
         self.assertIsNotNone(sigue)
 
     def test_sin_mascotas_ya_se_puede_eliminar_al_dueno(self) -> None:
-        self.servicio.eliminar_mascota(self.perro.id_mascota)
-        self.servicio.eliminar_mascota(self.conejo.id_mascota)
-        self.servicio.eliminar_propietario(self.dueno.id_propietario)
-        self.assertEqual(self.servicio.listar_propietarios(), [])
+        self.servicio.mascotas.eliminar_mascota(self.perro.id_mascota)
+        self.servicio.mascotas.eliminar_mascota(self.conejo.id_mascota)
+        self.servicio.propietarios.eliminar_propietario(self.dueno.id_propietario)
+        self.assertEqual(self.servicio.propietarios.listar_propietarios(), [])
 
     def test_eliminar_inexistente(self) -> None:
         with self.assertRaises(ElementoNoEncontradoError):
-            self.servicio.eliminar_mascota(99)
+            self.servicio.mascotas.eliminar_mascota(99)
 
 
 class TestEliminarMedicamento(BaseConsultas):
 
     def test_eliminar_sin_recetas(self) -> None:
-        borrado = self.servicio.eliminar_medicamento(self.meloxicam.id_medicamento)
+        borrado = self.servicio.farmacia.eliminar_medicamento(
+            self.meloxicam.id_medicamento
+        )
         self.assertEqual(borrado.nombre_comercial, "MELOXICAM")
         self.assertEqual(
-            ids(self.servicio.listar_medicamentos()), ids([self.amoxicilina])
+            ids(self.servicio.farmacia.listar_medicamentos()), ids([self.amoxicilina])
         )
 
     def test_no_se_elimina_si_esta_recetado(self) -> None:
         c = self.consulta_en_atencion()
         receta = self.recetar(c)
         with self.assertRaises(OperacionInvalidaError) as error:
-            self.servicio.eliminar_medicamento(self.amoxicilina.id_medicamento)
+            self.servicio.farmacia.eliminar_medicamento(self.amoxicilina.id_medicamento)
         self.assertIn("1 receta", str(error.exception))
         # Si se anula la receta (antes de cobrar), ya se puede eliminar
-        self.servicio.anular_receta_de_consulta(c.id_consulta, receta.id_receta_medica)
-        self.servicio.eliminar_medicamento(self.amoxicilina.id_medicamento)
+        self.servicio.consultas.anular_receta_de_consulta(
+            c.id_consulta, receta.id_receta_medica
+        )
+        self.servicio.farmacia.eliminar_medicamento(self.amoxicilina.id_medicamento)
         self.assertEqual(
-            ids(self.servicio.listar_medicamentos()), ids([self.meloxicam])
+            ids(self.servicio.farmacia.listar_medicamentos()), ids([self.meloxicam])
         )
 
     def test_no_se_elimina_si_ya_se_cobro(self) -> None:
         c = self.consulta_en_atencion()
         self.recetar(c)
-        self.servicio.finalizar_consulta(c.id_consulta)
+        self.servicio.consultas.finalizar_consulta(c.id_consulta)
         with self.assertRaises(OperacionInvalidaError):
-            self.servicio.eliminar_medicamento(self.amoxicilina.id_medicamento)
+            self.servicio.farmacia.eliminar_medicamento(self.amoxicilina.id_medicamento)
 
     def test_eliminar_inexistente(self) -> None:
         with self.assertRaises(ElementoNoEncontradoError):
-            self.servicio.eliminar_medicamento(99)
+            self.servicio.farmacia.eliminar_medicamento(99)
 
 
 class TestEditarEdadGeriatrica(BaseConsultas):
 
     def es_geriatrico_firulais(self) -> bool:
-        leido = self.servicio.buscar_mascota_por_id(self.perro.id_mascota)
+        leido = self.servicio.mascotas.buscar_mascota_por_id(self.perro.id_mascota)
         assert leido is not None
         return leido.es_paciente_geriatrico()
 
     def test_cambiar_edad_cambia_quien_es_geriatrico(self) -> None:
         # Firulais tiene 3 años; PERRO es geriátrico desde los 7
         self.assertFalse(self.es_geriatrico_firulais())
-        especie = self.servicio.actualizar_edad_geriatrica_especie(ESPECIE_PERRO, 3)
+        especie = self.servicio.catalogo.actualizar_edad_geriatrica_especie(
+            ESPECIE_PERRO, 3
+        )
         self.assertEqual(especie.edad_geriatrica, 3)
         self.assertTrue(self.es_geriatrico_firulais())
 
     def test_nombre_y_exotica_no_cambian(self) -> None:
-        self.servicio.actualizar_edad_geriatrica_especie(ESPECIE_CONEJO, 6)
-        e = self.servicio.buscar_especie_por_id(ESPECIE_CONEJO)
+        self.servicio.catalogo.actualizar_edad_geriatrica_especie(ESPECIE_CONEJO, 6)
+        e = self.servicio.catalogo.buscar_especie_por_id(ESPECIE_CONEJO)
         assert e is not None
         self.assertEqual(
             (e.nombre_especie, e.es_exotica, e.edad_geriatrica), ("CONEJO", True, 6)
@@ -2349,16 +2600,16 @@ class TestEditarEdadGeriatrica(BaseConsultas):
         for edad in (0, -1, "8", 2.5, True):
             with self.subTest(edad=edad):
                 with self.assertRaises(DatosInvalidosError):
-                    self.servicio.actualizar_edad_geriatrica_especie(
+                    self.servicio.catalogo.actualizar_edad_geriatrica_especie(
                         ESPECIE_PERRO, edad
                     )
-        perro = self.servicio.buscar_especie_por_id(ESPECIE_PERRO)
+        perro = self.servicio.catalogo.buscar_especie_por_id(ESPECIE_PERRO)
         assert perro is not None
         self.assertEqual(perro.edad_geriatrica, 7)
 
     def test_especie_inexistente(self) -> None:
         with self.assertRaises(ElementoNoEncontradoError):
-            self.servicio.actualizar_edad_geriatrica_especie(99, 5)
+            self.servicio.catalogo.actualizar_edad_geriatrica_especie(99, 5)
 
 
 # ======================================================================
@@ -2376,13 +2627,13 @@ class TestTextosYTopes(BaseConsultas):
         c = self.consulta_en_atencion()
         id_dueno = self.dueno.id_propietario
         intentos = {
-            "nombre persona": lambda: s.registrar_propietario(
+            "nombre persona": lambda: s.propietarios.registrar_propietario(
                 RUT_3, "Ana\x1b[2J", "Pérez", "912345678", "Los Ángeles"
             ),
-            "nombre mascota": lambda: s.registrar_mascota(
+            "nombre mascota": lambda: s.mascotas.registrar_mascota(
                 "Luna\x1b[2J", hace_anios(1), ESPECIE_PERRO, id_dueno
             ),
-            "medicamento con tabulador": lambda: s.registrar_medicamento(
+            "medicamento con tabulador": lambda: s.farmacia.registrar_medicamento(
                 "Amoxi\tcilina", 1000, 1
             ),
             "motivo": lambda: self.agendar(motivo=TEXTO_CON_ESCAPE),
@@ -2397,7 +2648,9 @@ class TestTextosYTopes(BaseConsultas):
         # Diagnóstico (necesita una consulta AGENDADA nueva)
         otra = self.agendar()
         with self.assertRaises(DatosInvalidosError):
-            s.agregar_detalle_consulta(otra.id_consulta, TEXTO_CON_ESCAPE, "Reposo")
+            s.consultas.agregar_detalle_consulta(
+                otra.id_consulta, TEXTO_CON_ESCAPE, "Reposo"
+            )
 
     def test_largo_maximo_justo_si_y_uno_mas_no(self) -> None:
         s = self.servicio
@@ -2406,19 +2659,19 @@ class TestTextosYTopes(BaseConsultas):
         casos = {
             "nombre persona": (
                 LARGO_NOMBRE_PERSONA,
-                lambda t: s.actualizar_propietario(
+                lambda t: s.propietarios.actualizar_propietario(
                     id_dueno, RUT_1, "A" * t, "Pérez", "912345678", "Los Ángeles"
                 ),
             ),
             "nombre mascota": (
                 LARGO_NOMBRE_MASCOTA,
-                lambda t: s.actualizar_mascota(
+                lambda t: s.mascotas.actualizar_mascota(
                     self.perro.id_mascota, "A" * t, hace_anios(3), ESPECIE_PERRO
                 ),
             ),
             "nombre medicamento": (
                 LARGO_NOMBRE_CATALOGO,
-                lambda t: s.registrar_medicamento("A" * t, 1000, 1),
+                lambda t: s.farmacia.registrar_medicamento("A" * t, 1000, 1),
             ),
             "motivo": (
                 LARGO_TEXTO_CORTO,
@@ -2439,10 +2692,10 @@ class TestTextosYTopes(BaseConsultas):
     def test_diagnostico_y_tratamiento_aceptan_textos_largos(self) -> None:
         otra = self.agendar()
         largo = "a" * LARGO_TEXTO_LARGO
-        self.servicio.agregar_detalle_consulta(otra.id_consulta, largo, largo)
+        self.servicio.consultas.agregar_detalle_consulta(otra.id_consulta, largo, largo)
         tercera = self.agendar()
         with self.assertRaises(DatosInvalidosError):
-            self.servicio.agregar_detalle_consulta(
+            self.servicio.consultas.agregar_detalle_consulta(
                 tercera.id_consulta, largo + "a", "Reposo"
             )
 
@@ -2453,15 +2706,15 @@ class TestTextosYTopes(BaseConsultas):
         casos = {
             "precio al registrar": (
                 PRECIO_MAXIMO,
-                lambda n: s.registrar_medicamento(f"Caro {n}", n, 1),
+                lambda n: s.farmacia.registrar_medicamento(f"Caro {n}", n, 1),
             ),
             "precio al actualizar": (
                 PRECIO_MAXIMO,
-                lambda n: s.actualizar_precio_medicamento(id_amoxi, n),
+                lambda n: s.farmacia.actualizar_precio_medicamento(id_amoxi, n),
             ),
             "stock inicial": (
                 STOCK_MAXIMO,
-                lambda n: s.registrar_medicamento(f"Mucho {n}", 1000, n),
+                lambda n: s.farmacia.registrar_medicamento(f"Mucho {n}", 1000, n),
             ),
             "cantidad en la receta": (
                 CANTIDAD_RECETA_MAXIMA,
@@ -2470,7 +2723,9 @@ class TestTextosYTopes(BaseConsultas):
             "valor base": (VALOR_BASE_MAXIMO, lambda n: self.agendar(valor_base=n)),
             "edad geriátrica": (
                 EDAD_GERIATRICA_MAXIMA,
-                lambda n: s.actualizar_edad_geriatrica_especie(ESPECIE_GATO, n),
+                lambda n: s.catalogo.actualizar_edad_geriatrica_especie(
+                    ESPECIE_GATO, n
+                ),
             ),
         }
         for caso, (maximo, intento) in casos.items():
@@ -2485,16 +2740,18 @@ class TestTextosYTopes(BaseConsultas):
         id_amoxi = self.amoxicilina.id_medicamento  # stock 10
         s = self.servicio
         self.assertEqual(
-            s.reponer_stock_medicamento(id_amoxi, STOCK_MAXIMO - 10).stock,
+            s.farmacia.reponer_stock_medicamento(id_amoxi, STOCK_MAXIMO - 10).stock,
             STOCK_MAXIMO,
         )
         with self.assertRaises(OperacionInvalidaError) as error:
-            s.reponer_stock_medicamento(id_amoxi, 1)
+            s.farmacia.reponer_stock_medicamento(id_amoxi, 1)
         self.assertIn("quedaría en", str(error.exception))
         self.assertEqual(self.stock(self.amoxicilina), STOCK_MAXIMO)
         # Una sola reposición más grande que el máximo: es un dato inválido
         with self.assertRaises(DatosInvalidosError):
-            s.reponer_stock_medicamento(self.meloxicam.id_medicamento, STOCK_MAXIMO + 1)
+            s.farmacia.reponer_stock_medicamento(
+                self.meloxicam.id_medicamento, STOCK_MAXIMO + 1
+            )
 
     def test_nombre_de_medicamento_solo_con_simbolos_permitidos(self) -> None:
         validos = {
@@ -2507,7 +2764,7 @@ class TestTextosYTopes(BaseConsultas):
         }
         for escrito, guardado in validos.items():
             with self.subTest(valido=escrito):
-                m = self.servicio.registrar_medicamento(escrito, 1000, 1)
+                m = self.servicio.farmacia.registrar_medicamento(escrito, 1000, 1)
                 self.assertEqual(m.nombre_comercial, guardado)
         invalidos = (
             "X'); DROP TABLE MEDICAMENTO; --",
@@ -2521,7 +2778,7 @@ class TestTextosYTopes(BaseConsultas):
         for escrito in invalidos:
             with self.subTest(invalido=escrito):
                 with self.assertRaises(DatosInvalidosError) as error:
-                    self.servicio.registrar_medicamento(escrito, 1000, 1)
+                    self.servicio.farmacia.registrar_medicamento(escrito, 1000, 1)
                 self.assertIn("no permitido", str(error.exception))
 
 
@@ -2533,32 +2790,36 @@ class TestNombreDeMedicamento(BaseConsultas):
 
     def test_revisar_nombre_apenas_se_escribe(self) -> None:
         s = self.servicio
-        limpio = s.revisar_nombre_medicamento("  ibuprofeno  400mg")
+        limpio = s.farmacia.revisar_nombre_medicamento("  ibuprofeno  400mg")
         self.assertEqual(limpio, "IBUPROFENO 400MG")  # como quedaría guardado
         with self.assertRaises(DatosInvalidosError):
-            s.revisar_nombre_medicamento("Ácido")  # tilde
+            s.farmacia.revisar_nombre_medicamento("Ácido")  # tilde
         with self.assertRaises(DatosInvalidosError):
-            s.revisar_nombre_medicamento("Amoxi;cilina")  # símbolo
+            s.farmacia.revisar_nombre_medicamento("Amoxi;cilina")  # símbolo
         with self.assertRaises(ElementoDuplicadoError):
-            s.revisar_nombre_medicamento("amoxicilina")  # ya existe
+            s.farmacia.revisar_nombre_medicamento("amoxicilina")  # ya existe
         # Solo REVISA: no registró nada
-        self.assertEqual(len(s.listar_medicamentos()), 2)
+        self.assertEqual(len(s.farmacia.listar_medicamentos()), 2)
 
     def test_sugiere_parecidos_pero_no_iguales_ni_distintos(self) -> None:
         s = self.servicio
-        parecidos = s.buscar_medicamentos_parecidos("AMOXISILINA")
+        parecidos = s.farmacia.buscar_medicamentos_parecidos("AMOXISILINA")
         self.assertEqual([m.nombre_comercial for m in parecidos], ["AMOXICILINA"])
         self.assertEqual(
-            [m.nombre_comercial for m in s.buscar_medicamentos_parecidos("MELOXICAN")],
+            [
+                m.nombre_comercial
+                for m in s.farmacia.buscar_medicamentos_parecidos("MELOXICAN")
+            ],
             ["MELOXICAM"],
         )
         # Nada parecido, o el MISMO nombre (eso es duplicado, no "parecido")
-        self.assertEqual(s.buscar_medicamentos_parecidos("IBUPROFENO"), [])
-        self.assertEqual(s.buscar_medicamentos_parecidos("AMOXI CILINA"), [])
-        self.assertEqual(s.buscar_medicamentos_parecidos(None), [])  # type: ignore
+        self.assertEqual(s.farmacia.buscar_medicamentos_parecidos("IBUPROFENO"), [])
+        self.assertEqual(s.farmacia.buscar_medicamentos_parecidos("AMOXI CILINA"), [])
+        sin_texto = s.farmacia.buscar_medicamentos_parecidos(None)  # type: ignore
+        self.assertEqual(sin_texto, [])
 
     def test_avisa_unidades_desconocidas(self) -> None:
-        u = ClinicaService.unidades_desconocidas
+        u = FarmaciaService.unidades_desconocidas
         self.assertEqual(u("AMOXICILINA 500M"), ["500M"])
         self.assertEqual(u("SUERO 10X 5MLS"), ["10X", "5MLS"])
         for bien in (
@@ -2574,12 +2835,14 @@ class TestNombreDeMedicamento(BaseConsultas):
                 self.assertEqual(u(bien), [])
 
     def test_corregir_nombre_sin_recetas(self) -> None:
-        malo = self.servicio.registrar_medicamento("Amoxisilina 250mg", 4000, 7)
-        corregido = self.servicio.corregir_nombre_medicamento(
+        malo = self.servicio.farmacia.registrar_medicamento(
+            "Amoxisilina 250mg", 4000, 7
+        )
+        corregido = self.servicio.farmacia.corregir_nombre_medicamento(
             malo.id_medicamento, "amoxicilina 250mg"
         )
         self.assertEqual(corregido.nombre_comercial, "AMOXICILINA 250MG")
-        leido = self.servicio.buscar_medicamento_por_id(malo.id_medicamento)
+        leido = self.servicio.farmacia.buscar_medicamento_por_id(malo.id_medicamento)
         assert leido is not None
         # Quedó guardado, y el precio y el stock no se tocaron
         self.assertEqual(
@@ -2591,35 +2854,39 @@ class TestNombreDeMedicamento(BaseConsultas):
         c = self.consulta_en_atencion()
         self.recetar(c, self.amoxicilina)
         with self.assertRaises(OperacionInvalidaError) as error:
-            self.servicio.corregir_nombre_medicamento(
+            self.servicio.farmacia.corregir_nombre_medicamento(
                 self.amoxicilina.id_medicamento, "Ibuprofeno"
             )
         self.assertIn("1 receta", str(error.exception))
-        leido = self.servicio.buscar_medicamento_por_id(self.amoxicilina.id_medicamento)
+        leido = self.servicio.farmacia.buscar_medicamento_por_id(
+            self.amoxicilina.id_medicamento
+        )
         assert leido is not None
         self.assertEqual(leido.nombre_comercial, "AMOXICILINA")
 
     def test_corregir_al_nombre_de_otro_es_duplicado(self) -> None:
         with self.assertRaises(ElementoDuplicadoError) as error:
-            self.servicio.corregir_nombre_medicamento(
+            self.servicio.farmacia.corregir_nombre_medicamento(
                 self.meloxicam.id_medicamento, "amoxi cilina"
             )
         self.assertIn("AMOXICILINA", str(error.exception))
 
     def test_corregir_solo_espacios_no_es_duplicado_de_si_mismo(self) -> None:
-        malo = self.servicio.registrar_medicamento("Ibuprofeno 400 mg", 1000, 1)
-        corregido = self.servicio.corregir_nombre_medicamento(
+        malo = self.servicio.farmacia.registrar_medicamento(
+            "Ibuprofeno 400 mg", 1000, 1
+        )
+        corregido = self.servicio.farmacia.corregir_nombre_medicamento(
             malo.id_medicamento, "Ibuprofeno 400mg"
         )
         self.assertEqual(corregido.nombre_comercial, "IBUPROFENO 400MG")
 
     def test_corregir_con_datos_invalidos_o_inexistente(self) -> None:
         with self.assertRaises(DatosInvalidosError):
-            self.servicio.corregir_nombre_medicamento(
+            self.servicio.farmacia.corregir_nombre_medicamento(
                 self.meloxicam.id_medicamento, "Melóxicam"
             )
         with self.assertRaises(ElementoNoEncontradoError):
-            self.servicio.corregir_nombre_medicamento(99, "Ibuprofeno")
+            self.servicio.farmacia.corregir_nombre_medicamento(99, "Ibuprofeno")
 
 
 # ======================================================================
@@ -2635,9 +2902,9 @@ class TestServicioConBaseDeDatos(unittest.TestCase):
         self.ruta = Path(carpeta.name) / "clinica.db"
         self.servicio = self.abrir()
 
-    def abrir(self, conexion=None) -> ClinicaService:
+    def abrir(self, conexion=None) -> ServiciosClinica:
         """Abre el programa sobre la misma BD (como ejecutar main.py otra vez)."""
-        return armar_servicio(
+        return armar_servicios(
             conexion or ConexionDB(self.ruta), crear_feriado_service()
         )
 
@@ -2645,79 +2912,88 @@ class TestServicioConBaseDeDatos(unittest.TestCase):
         """Ana, Firulais, Carlos, Amoxicilina (stock 10): consulta COMPLETADA
         con 2 Amoxicilinas a $5.000. Devuelve (dueña, medicamento, consulta)."""
         s = self.servicio
-        ana = s.registrar_propietario(RUT_1, "Ana", "Pérez", "912345678", "Los Ángeles")
-        carlos = s.registrar_veterinario(
+        ana = s.propietarios.registrar_propietario(
+            RUT_1, "Ana", "Pérez", "912345678", "Los Ángeles"
+        )
+        carlos = s.veterinarios.registrar_veterinario(
             RUT_2, "Carlos", "Soto", "987654321", [ESPECIALIDAD_GENERAL]
         )
-        s.asignar_especie_a_veterinario(carlos.id_veterinario, ESPECIE_PERRO)
-        firulais = s.registrar_mascota(
+        s.veterinarios.asignar_especie_a_veterinario(
+            carlos.id_veterinario, ESPECIE_PERRO
+        )
+        firulais = s.mascotas.registrar_mascota(
             "Firulais", hace_anios(3), ESPECIE_PERRO, ana.id_propietario
         )
-        amoxicilina = s.registrar_medicamento("Amoxicilina", 5000, 10)
-        c = s.agendar_consulta(
+        amoxicilina = s.farmacia.registrar_medicamento("Amoxicilina", 5000, 10)
+        c = s.consultas.agendar_consulta(
             firulais.id_mascota, carlos.id_veterinario, date.today(), "Control", 20000
         )
-        s.agregar_detalle_consulta(c.id_consulta, "Otitis", "Antibiótico")
-        s.agregar_receta_a_consulta(
+        s.consultas.agregar_detalle_consulta(c.id_consulta, "Otitis", "Antibiótico")
+        s.consultas.agregar_receta_a_consulta(
             c.id_consulta, amoxicilina.id_medicamento, 2, "1 c/12h"
         )
-        s.finalizar_consulta(c.id_consulta)
+        s.consultas.finalizar_consulta(c.id_consulta)
         return ana, amoxicilina, c
 
     def test_abrir_otra_vez_no_pisa_la_edad_geriatrica_editada(self) -> None:
         # El catálogo se carga "solo si falta" (ON CONFLICT DO NOTHING): el
         # 7 del código no vuelve a reemplazar el 9 que se guardó
-        self.servicio.actualizar_edad_geriatrica_especie(ESPECIE_PERRO, 9)
+        self.servicio.catalogo.actualizar_edad_geriatrica_especie(ESPECIE_PERRO, 9)
         otra_vez = self.abrir()
-        perro = otra_vez.buscar_especie_por_id(ESPECIE_PERRO)
+        perro = otra_vez.catalogo.buscar_especie_por_id(ESPECIE_PERRO)
         assert perro is not None
         self.assertEqual(perro.edad_geriatrica, 9)
 
     def test_los_datos_siguen_al_cerrar_y_abrir(self) -> None:
         ana, amoxicilina, c = self.atender_y_cobrar()
         otra_vez = self.abrir()  # se cerró el programa y se volvió a abrir
-        leida = otra_vez.buscar_propietario_por_id(ana.id_propietario)
+        leida = otra_vez.propietarios.buscar_propietario_por_id(ana.id_propietario)
         assert leida is not None
         self.assertEqual([m.nombre for m in leida.mascotas], ["Firulais"])
-        consulta = otra_vez.buscar_consulta_por_id(c.id_consulta)
+        consulta = otra_vez.consultas.buscar_consulta_por_id(c.id_consulta)
         assert consulta is not None
         self.assertEqual(consulta.estado, EstadoConsulta.COMPLETADA)
-        self.assertEqual(otra_vez.obtener_historial_facturacion(1), 30000)
+        self.assertEqual(otra_vez.propietarios.obtener_historial_facturacion(1), 30000)
 
     def test_abrir_muchas_veces_no_vuelve_a_cobrar(self) -> None:
         # EL problema que resolvió la opción A, ahora con el programa entero
         _, amoxicilina, _ = self.atender_y_cobrar()
         for _ in range(3):
             servicio = self.abrir()
-            servicio.listar_propietarios()  # lee todo, incluida la COMPLETADA
-            medicamento = servicio.buscar_medicamento_por_id(1)
+            # Lee todo, incluida la COMPLETADA
+            servicio.propietarios.listar_propietarios()
+            medicamento = servicio.farmacia.buscar_medicamento_por_id(1)
             assert medicamento is not None
             self.assertEqual(medicamento.stock, 8)  # 10 - 2, UNA sola vez
-            self.assertEqual(servicio.obtener_historial_facturacion(1), 30000)
+            self.assertEqual(
+                servicio.propietarios.obtener_historial_facturacion(1), 30000
+            )
         # Y abrir el programa no duplica los catálogos
-        self.assertEqual(len(self.abrir().listar_especies()), 11)
+        self.assertEqual(len(self.abrir().catalogo.listar_especies()), 11)
 
     def test_otra_ventana_ve_los_cambios_al_tiro(self) -> None:
         # Sin listas en memoria: cada ventana lee la BD en cada operación
         ventana_b = self.abrir()
-        self.servicio.registrar_medicamento("Meloxicam", 3000, 4)
-        self.assertEqual(len(ventana_b.listar_medicamentos()), 1)
+        self.servicio.farmacia.registrar_medicamento("Meloxicam", 3000, 4)
+        self.assertEqual(len(ventana_b.farmacia.listar_medicamentos()), 1)
         with self.assertRaises(ElementoDuplicadoError):
-            ventana_b.registrar_medicamento("MELOXICAM", 3000, 4)
+            ventana_b.farmacia.registrar_medicamento("MELOXICAM", 3000, 4)
 
     def test_otra_ventana_no_puede_despachar_el_stock_que_ya_salio(self) -> None:
         _, amoxicilina, _ = self.atender_y_cobrar()  # quedan 8
         s = self.servicio
         ventana_b = self.abrir()
         # Una segunda consulta pide 8 en la ventana B y una tercera 5 en la A
-        segunda = s.agendar_consulta(1, 1, date.today(), "Control", 0)
-        tercera = s.agendar_consulta(1, 1, date.today(), "Control", 0)
+        segunda = s.consultas.agendar_consulta(1, 1, date.today(), "Control", 0)
+        tercera = s.consultas.agendar_consulta(1, 1, date.today(), "Control", 0)
         for consulta, cantidad in ((segunda, 8), (tercera, 5)):
-            s.agregar_detalle_consulta(consulta.id_consulta, "Otitis", "x")
-            s.agregar_receta_a_consulta(consulta.id_consulta, 1, cantidad, "x")
-        ventana_b.finalizar_consulta(segunda.id_consulta)  # se lleva las 8
+            s.consultas.agregar_detalle_consulta(consulta.id_consulta, "Otitis", "x")
+            s.consultas.agregar_receta_a_consulta(
+                consulta.id_consulta, 1, cantidad, "x"
+            )
+        ventana_b.consultas.finalizar_consulta(segunda.id_consulta)  # se lleva las 8
         with self.assertRaises(StockInsuficienteError) as error:
-            s.finalizar_consulta(tercera.id_consulta)
+            s.consultas.finalizar_consulta(tercera.id_consulta)
         self.assertIn("se piden 5, hay 0", str(error.exception))
 
     def test_listar_propietarios_no_tiene_problema_n_mas_1(self) -> None:
@@ -2729,21 +3005,21 @@ class TestServicioConBaseDeDatos(unittest.TestCase):
         self.servicio = self.abrir(conexion)
         self.atender_y_cobrar()
         conexion.selects.clear()
-        self.servicio.listar_propietarios()
+        self.servicio.propietarios.listar_propietarios()
         con_un_dueno = len(conexion.selects)
 
         for rut, nombre in (("11111111-1", "Pedro"), (RUT_3, "Rosa")):
-            dueno = self.servicio.registrar_propietario(
+            dueno = self.servicio.propietarios.registrar_propietario(
                 rut, nombre, "Vega", "933333333", "Los Ángeles"
             )
-            rex = self.servicio.registrar_mascota(
+            rex = self.servicio.mascotas.registrar_mascota(
                 "Rex", hace_anios(2), ESPECIE_PERRO, dueno.id_propietario
             )
-            self.servicio.agendar_consulta(
+            self.servicio.consultas.agendar_consulta(
                 rex.id_mascota, 1, date.today(), "Control", 0
             )
         conexion.selects.clear()
-        self.assertEqual(len(self.servicio.listar_propietarios()), 3)
+        self.assertEqual(len(self.servicio.propietarios.listar_propietarios()), 3)
         self.assertEqual(len(conexion.selects), con_un_dueno)
 
     def test_un_id_raro_no_existe(self) -> None:
@@ -2751,9 +3027,13 @@ class TestServicioConBaseDeDatos(unittest.TestCase):
         # Texto, booleano (True vale 1 en Python), None o un número gigante
         for raro in ("1", True, None, 10**30, -1, 1.0):
             with self.subTest(id=raro):
-                self.assertIsNone(self.servicio.buscar_propietario_por_id(raro))
-                self.assertIsNone(self.servicio.buscar_medicamento_por_id(raro))
-                self.assertIsNone(self.servicio.buscar_consulta_por_id(raro))
+                self.assertIsNone(
+                    self.servicio.propietarios.buscar_propietario_por_id(raro)
+                )
+                self.assertIsNone(
+                    self.servicio.farmacia.buscar_medicamento_por_id(raro)
+                )
+                self.assertIsNone(self.servicio.consultas.buscar_consulta_por_id(raro))
 
     def test_la_bd_real_nunca_se_toca_en_los_tests(self) -> None:
         from database import RUTA_DB_POR_DEFECTO
@@ -2762,7 +3042,7 @@ class TestServicioConBaseDeDatos(unittest.TestCase):
 
 
 # ======================================================================
-# IGUALDAD POR ID (models/entidad.py)
+# COMPARACIÓN POR ID (sin clase base Entidad)
 # Con la BD, cada lectura arma objetos nuevos ("fotocopias"): dos lecturas
 # del PERRO tienen que contar como la MISMA especie.
 # ======================================================================
@@ -2771,24 +3051,24 @@ class TestComparacionPorId(unittest.TestCase):
     explícita (el ID es la identidad del registro en la BD)."""
 
     @staticmethod
-    def perro(id_especie=None) -> Especie:
-        return Especie("PERRO", False, 7, id_especie)
+    def perro(id_especie: int = 1) -> Especie:
+        return Especie(id_especie, "PERRO", False, 7)
 
     @staticmethod
     def general() -> Especialidad:
-        return Especialidad("MEDICINA GENERAL", False, False, 1)
+        return Especialidad(1, "MEDICINA GENERAL", False, False)
 
     def test_el_veterinario_atiende_a_otra_lectura_de_la_especie(self) -> None:
         # La lista del vet y la mascota vienen de lecturas distintas (objetos
         # distintos): debe bastar con que el ID sea el mismo
-        carlos = Veterinario(RUT_1, "Carlos", "Soto", "987654321", [self.general()])
+        carlos = Veterinario(1, RUT_1, "Carlos", "Soto", "987654321", [self.general()])
         carlos.agregar_especie_atendida(self.perro(1))
         self.assertTrue(carlos.puede_atender_especie(self.perro(1)))
         self.assertTrue(carlos.tiene_especialidad(self.general()))
         self.assertFalse(carlos.puede_atender_especie(self.perro(2)))
 
     def test_agregar_otra_lectura_no_la_repite(self) -> None:
-        carlos = Veterinario(RUT_1, "Carlos", "Soto", "987654321", [self.general()])
+        carlos = Veterinario(1, RUT_1, "Carlos", "Soto", "987654321", [self.general()])
         carlos.agregar_especie_atendida(self.perro(1))
         carlos.agregar_especie_atendida(self.perro(1))  # misma especie, otro objeto
         carlos.agregar_especialidad(self.general())
@@ -2796,26 +3076,29 @@ class TestComparacionPorId(unittest.TestCase):
         self.assertEqual(len(carlos.especialidades), 1)
 
     def test_quitar_con_otra_lectura_deja_las_demas(self) -> None:
-        cirugia = Especialidad("CIRUGIA", True, False, 2)
+        cirugia = Especialidad(2, "CIRUGIA", True, False)
         carlos = Veterinario(
-            RUT_1, "Carlos", "Soto", "987654321", [self.general(), cirugia]
+            1, RUT_1, "Carlos", "Soto", "987654321", [self.general(), cirugia]
         )
         carlos.quitar_especialidad(self.general())  # otro objeto, mismo ID
         self.assertEqual(ids(carlos.especialidades), [2])
 
     def test_especialidad_repetida_por_id_se_rechaza(self) -> None:
-        with self.assertRaises(ValueError):
+        with self.assertRaises(DatosInvalidosError):
             Veterinario(
-                RUT_1, "Carlos", "Soto", "987654321", [self.general(), self.general()]
+                1,
+                RUT_1,
+                "Carlos",
+                "Soto",
+                "987654321",
+                [self.general(), self.general()],
             )
 
     def test_no_se_repiten_mascotas_ni_consultas_de_otra_lectura(self) -> None:
         def luna() -> Mascota:
-            return Mascota("Luna", date(2020, 1, 1), self.perro(1), 7)
+            return Mascota(7, "Luna", date(2020, 1, 1), self.perro(1))
 
-        ana = Propietario(
-            RUT_1, "Ana", "Pérez", "912345678", "Los Ángeles", id_propietario=1
-        )
+        ana = Propietario(1, RUT_1, "Ana", "Pérez", "912345678", "Los Ángeles")
         ana.asociar_mascota(luna())
         ana.asociar_mascota(luna())  # otro objeto, mismo ID
         self.assertEqual(ids(ana.mascotas), [7])
@@ -2832,27 +3115,27 @@ class TestComparacionPorId(unittest.TestCase):
         assert detalle is not None
         self.assertEqual(ids(detalle.recetas), [1])  # quedó la otra
         self.assertEqual(detalle.recetas[0].cantidad, 5)
-        with self.assertRaises(ValueError):
+        with self.assertRaises(DatosInvalidosError):
             consulta.anular_receta(self.receta(99))  # no es de esta consulta
 
     def receta(self, id_receta: int) -> RecetaMedica:
-        amoxicilina = Medicamento("AMOXICILINA", 5000, 10, 1)
-        return RecetaMedica(2, "1 c/12h", amoxicilina, id_receta_medica=id_receta)
+        amoxicilina = Medicamento(1, "AMOXICILINA", 5000, 10)
+        return RecetaMedica(id_receta, 2, "1 c/12h", amoxicilina)
 
     def consulta_en_atencion(self, *ids_recetas: int) -> Consulta:
         """Consulta 1 EN_ATENCION con esas líneas, armada como la lee el DAO."""
         detalle = DetalleConsulta(
-            "Otitis", "Limpieza", [self.receta(i) for i in ids_recetas], 1
+            1, "Otitis", "Limpieza", [self.receta(i) for i in ids_recetas]
         )
-        carlos = Veterinario(RUT_1, "Carlos", "Soto", "987654321", [self.general()], 1)
+        carlos = Veterinario(1, RUT_1, "Carlos", "Soto", "987654321", [self.general()])
         return Consulta(
+            1,
             date.today(),
             "Control",
             20000,
             carlos,
-            detalle,
+            (detalle,),
             EstadoConsulta.EN_ATENCION,
-            1,
         )
 
     def test_ningun_modelo_redefine_la_igualdad(self) -> None:

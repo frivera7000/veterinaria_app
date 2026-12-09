@@ -4,7 +4,6 @@ modelos (eso es de los DAO).
 """
 
 import sqlite3
-from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -29,9 +28,10 @@ class ConexionDB:
         return self.__ruta_db
 
     @contextmanager
-    def obtener_conexion(self) -> Iterator[sqlite3.Connection]:
+    def obtener_conexion(self):
         """Conexión para un 'with'; todo el bloque es UNA transacción:
-        bien -> commit, error -> rollback, siempre -> close."""
+        bien -> commit, error -> rollback, siempre -> close. Sin tipo de
+        retorno, como en el ejemplo de clases: @contextmanager ya lo define."""
         conn = sqlite3.connect(self.__ruta_db)
         try:
             # Columnas por nombre (fila["precio"])

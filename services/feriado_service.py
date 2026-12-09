@@ -1,8 +1,8 @@
 """
 FeriadoService: las reglas para saber qué días son feriado. Servicio APARTE
-de ClinicaService (responsabilidad única), como DolarService y ClimaService.
+de los de la clínica (responsabilidad única), como DolarService y ClimaService.
 
-    FeriadosCliente (internet) -> FeriadoService -> menú y ClinicaService
+    FeriadosCliente (internet) -> FeriadoService -> menú y ConsultaService
 
 Reglas:
 1. Los feriados se piden por AÑO y quedan en memoria mientras el programa

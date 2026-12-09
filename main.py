@@ -1,10 +1,10 @@
 """
 Punto de entrada: arma las piezas y arranca el menú.
     .env -> configuración (si falta algo, no parte)
-    conexión -> DAOs -> servicio -> menú
+    conexión -> DAOs -> 6 servicios de la clínica -> menú
     conexión -> cliente HTTP + DivisaDAO -> servicio del dólar -> menú
     configuración -> cliente HTTP + clave -> servicio del clima -> menú
-    cliente HTTP -> servicio de feriados -> servicio de la clínica y menú
+    cliente HTTP -> servicio de feriados -> servicio de consultas y menú
     conexión + servicios del dólar, clima y feriados -> auditoría -> menú
 """
 
@@ -30,18 +30,25 @@ from exceptions import VetCareError
 from screens.menu_principal_screen import iniciar_menu_principal
 from services import (
     AuditoriaService,
+    CatalogoService,
     ClimaService,
-    ClinicaService,
+    ConsultaService,
     DolarService,
+    FarmaciaService,
     FeriadoService,
+    MascotaService,
+    PropietarioService,
+    ServiciosClinica,
+    VeterinarioService,
 )
 from utils.mensajes import ERROR_INESPERADO, SALIDA
 
 
-def armar_servicio(
+def armar_servicios(
     conexion: ConexionDB, servicio_feriados: FeriadoService
-) -> ClinicaService:
-    """Crea los DAO y el servicio de la clínica (también lo usan los tests).
+) -> ServiciosClinica:
+    """Crea los DAO y los 6 servicios de la clínica (también lo usan los
+    tests). Cada servicio recibe SOLO los DAO que usa.
 
     El orden importa: una tabla con FOREIGN KEY va después de la que apunta.
     """
@@ -53,15 +60,22 @@ def armar_servicio(
     medicamento_dao = MedicamentoDAO(conexion)
     # ConsultaDAO arma veterinarios y medicamentos con SUS DAO
     consulta_dao = ConsultaDAO(conexion, veterinario_dao, medicamento_dao)
-    return ClinicaService(
-        propietario_dao=propietario_dao,
-        veterinario_dao=veterinario_dao,
-        especie_dao=especie_dao,
-        especialidad_dao=especialidad_dao,
-        mascota_dao=mascota_dao,
-        medicamento_dao=medicamento_dao,
-        consulta_dao=consulta_dao,
-        feriado_service=servicio_feriados,
+    # Primero el catálogo: carga especies y especialidades si faltan
+    catalogo = CatalogoService(especie_dao, especialidad_dao)
+    return ServiciosClinica(
+        catalogo=catalogo,
+        propietarios=PropietarioService(propietario_dao, mascota_dao, consulta_dao),
+        veterinarios=VeterinarioService(veterinario_dao, catalogo, consulta_dao),
+        mascotas=MascotaService(mascota_dao, propietario_dao, catalogo, consulta_dao),
+        farmacia=FarmaciaService(medicamento_dao, consulta_dao),
+        consultas=ConsultaService(
+            consulta_dao,
+            mascota_dao,
+            veterinario_dao,
+            medicamento_dao,
+            propietario_dao,
+            servicio_feriados,
+        ),
     )
 
 
@@ -99,10 +113,10 @@ def main() -> None:
     try:
         # Primero el .env (fail-fast): sin configuración no se abre ni la BD
         configuracion = Configuracion.cargar()
-        # Una sola conexión (database/clinica_vetcare.db) para los dos servicios
+        # Una sola conexión (database/clinica_vetcare.db) para todos los servicios
         conexion = ConexionDB()
         servicio_feriados = armar_servicio_feriados()
-        servicio = armar_servicio(conexion, servicio_feriados)
+        servicios = armar_servicios(conexion, servicio_feriados)
         servicio_dolar = armar_servicio_dolar(conexion)
         servicio_clima = armar_servicio_clima(configuracion)
         # La auditoría revisa las MISMAS piezas que usa el programa
@@ -110,7 +124,7 @@ def main() -> None:
             conexion, servicio_dolar, servicio_clima, servicio_feriados
         )
         iniciar_menu_principal(
-            servicio,
+            servicios,
             servicio_dolar,
             servicio_clima,
             servicio_feriados,

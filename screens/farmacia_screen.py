@@ -6,7 +6,7 @@ No hay "descontar stock": eso ocurre SOLO al completar una consulta.
 
 from exceptions import VetCareError
 from models import Medicamento
-from services import ClinicaService, DolarService
+from services import FarmaciaService, DolarService
 from screens.dolar_screen import mostrar_aviso_respaldo
 from utils import (
     formatear_decimal,
@@ -22,8 +22,10 @@ from utils import (
 )
 from utils.mensajes import (
     CONFIRMAR_ELIMINAR,
+    ELIMINADO,
     NO_SE_ELIMINO,
     PEDIR_ID_MEDICAMENTO,
+    REGISTRADO_CON_ID,
     SELECCIONE_OPCION,
     VOLVER_MENU_PRINCIPAL,
 )
@@ -60,7 +62,7 @@ def mostrar_tabla_medicamentos(medicamentos: list[Medicamento]) -> None:
         )
 
 
-def elegir_medicamento(servicio: ClinicaService) -> Medicamento | None:
+def elegir_medicamento(servicio: FarmaciaService) -> Medicamento | None:
     """Muestra el inventario, pide un ID y devuelve el medicamento o None (ya
     avisó)."""
     medicamentos = servicio.listar_medicamentos()
@@ -78,7 +80,7 @@ def elegir_medicamento(servicio: ClinicaService) -> Medicamento | None:
 # ----------------------------------------------------------------------
 # SUBFLUJOS (uno por opción del menú)
 # ----------------------------------------------------------------------
-def subflujo_listar(servicio: ClinicaService) -> None:
+def subflujo_listar(servicio: FarmaciaService) -> None:
     """Opción 1: muestra el inventario."""
     mostrar_titulo(SECCION, "Inventario")
     medicamentos = servicio.listar_medicamentos()
@@ -89,7 +91,7 @@ def subflujo_listar(servicio: ClinicaService) -> None:
     pausar()
 
 
-def pedir_nombre_medicamento(servicio: ClinicaService) -> str | None:
+def pedir_nombre_medicamento(servicio: FarmaciaService) -> str | None:
     """Pide el nombre y lo revisa al tiro (con avisos de parecidos y
     unidades); devuelve el nombre limpio, o None si se cancela."""
     while True:
@@ -124,7 +126,7 @@ def pedir_nombre_medicamento(servicio: ClinicaService) -> str | None:
         return limpio
 
 
-def subflujo_registrar(servicio: ClinicaService) -> None:
+def subflujo_registrar(servicio: FarmaciaService) -> None:
     """Opción 2: nombre (revisado al tiro), precio y stock inicial."""
     mostrar_titulo(SECCION, "Registrar medicamento")
     nombre = pedir_nombre_medicamento(servicio)
@@ -141,15 +143,19 @@ def subflujo_registrar(servicio: ClinicaService) -> None:
     except VetCareError as error:
         mostrar_error_negocio(error)
     else:
+        registrado = REGISTRADO_CON_ID.format(
+            elemento="Medicamento",
+            nombre=medicamento.nombre_comercial,
+            id=medicamento.id_medicamento,
+        )
         print(
-            f"\n[OK] Medicamento '{medicamento.nombre_comercial}' registrado con ID "
-            f"{medicamento.id_medicamento} "
+            f"{registrado} "
             f"({formatear_pesos(medicamento.precio)}, stock {medicamento.stock})."
         )
     pausar()
 
 
-def subflujo_actualizar_precio(servicio: ClinicaService) -> None:
+def subflujo_actualizar_precio(servicio: FarmaciaService) -> None:
     """Opción 3: cambia el precio de un medicamento."""
     mostrar_titulo(SECCION, "Actualizar precio")
     medicamento = elegir_medicamento(servicio)
@@ -174,7 +180,7 @@ def subflujo_actualizar_precio(servicio: ClinicaService) -> None:
     pausar()
 
 
-def subflujo_reponer_stock(servicio: ClinicaService) -> None:
+def subflujo_reponer_stock(servicio: FarmaciaService) -> None:
     """Opción 4: suma unidades que llegaron."""
     mostrar_titulo(SECCION, "Reponer stock")
     medicamento = elegir_medicamento(servicio)
@@ -198,7 +204,7 @@ def subflujo_reponer_stock(servicio: ClinicaService) -> None:
     pausar()
 
 
-def subflujo_corregir_nombre(servicio: ClinicaService) -> None:
+def subflujo_corregir_nombre(servicio: FarmaciaService) -> None:
     """Opción 6: corrige un nombre mal escrito (si no está en recetas)."""
     mostrar_titulo(SECCION, "Corregir nombre")
     medicamento = elegir_medicamento(servicio)
@@ -206,7 +212,6 @@ def subflujo_corregir_nombre(servicio: ClinicaService) -> None:
         pausar()
         return
     id_medicamento = medicamento.id_medicamento
-    assert id_medicamento is not None
 
     print(f"\nNombre actual: {medicamento.nombre_comercial}")
     print("Solo se puede corregir si no está en ninguna receta.")
@@ -220,7 +225,7 @@ def subflujo_corregir_nombre(servicio: ClinicaService) -> None:
     pausar()
 
 
-def subflujo_eliminar(servicio: ClinicaService) -> None:
+def subflujo_eliminar(servicio: FarmaciaService) -> None:
     """Opción 5: elimina (pide confirmación s/n)."""
     mostrar_titulo(SECCION, "Eliminar medicamento")
     medicamento = elegir_medicamento(servicio)
@@ -228,7 +233,6 @@ def subflujo_eliminar(servicio: ClinicaService) -> None:
         pausar()
         return
     id_medicamento = medicamento.id_medicamento
-    assert id_medicamento is not None
 
     print(f"\n{medicamento.nombre_comercial} (stock {medicamento.stock})")
     print("Solo se puede eliminar si no está en ninguna receta.")
@@ -242,12 +246,14 @@ def subflujo_eliminar(servicio: ClinicaService) -> None:
     except VetCareError as error:
         mostrar_error_negocio(error)
     else:
-        print(f"\n[OK] Medicamento '{borrado.nombre_comercial}' eliminado.")
+        print(
+            ELIMINADO.format(elemento="Medicamento", nombre=borrado.nombre_comercial)
+        )
     pausar()
 
 
 def subflujo_ver_detalle(
-    servicio: ClinicaService, servicio_dolar: DolarService
+    servicio: FarmaciaService, servicio_dolar: DolarService
 ) -> None:
     """Opción 7: detalle del producto; el USD se calcula al vuelo."""
     mostrar_titulo("CATÁLOGO DE FARMACIA", "Detalle de producto")
@@ -290,7 +296,7 @@ def subflujo_ver_detalle(
 # BUCLE DEL MENÚ
 # ----------------------------------------------------------------------
 def ejecutar_submenu_farmacia(
-    servicio: ClinicaService, servicio_dolar: DolarService
+    servicio: FarmaciaService, servicio_dolar: DolarService
 ) -> None:
     """Bucle del menú de farmacia hasta elegir 0."""
     while True:

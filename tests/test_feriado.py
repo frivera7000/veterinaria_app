@@ -8,6 +8,7 @@ Cómo ejecutarlas (desde la carpeta del proyecto):
 import unittest
 from datetime import date, datetime
 
+from exceptions import DatosInvalidosError
 from models import Feriado
 
 NAVIDAD = date(2026, 12, 25)
@@ -44,21 +45,21 @@ class TestCrearFeriado(unittest.TestCase):
         # Vacío, sin letras, de control (CWE-150), muy largo o que no es texto
         for nombre in ("", "   ", "12345", "Navidad\x1b[2J", "a" * 101, None, 5):
             with self.subTest(nombre=nombre):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     crear_feriado(nombre=nombre)
 
     def test_fecha_que_no_es_date_se_rechaza(self) -> None:
         # Texto como lo manda la API, fecha con hora, número o nada
         for fecha in ("2026-12-25", datetime(2026, 12, 25, 10, 0), 20261225, None):
             with self.subTest(fecha=fecha):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     crear_feriado(fecha=fecha)
 
     def test_irrenunciable_que_no_es_booleano_se_rechaza(self) -> None:
         # La API manda true/false: un 1 o "true" sería un dato raro
         for valor in (1, 0, "true", "Civil e Irrenunciable", None):
             with self.subTest(valor=valor):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     crear_feriado(irrenunciable=valor)
 
     def test_no_tiene_setters(self) -> None:
@@ -90,7 +91,7 @@ class TestDiasQueFaltan(unittest.TestCase):
     def test_hoy_invalido_se_rechaza(self) -> None:
         for hoy in ("2026-12-06", datetime(2026, 12, 6, 9, 0), None):
             with self.subTest(hoy=hoy):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     crear_feriado().dias_que_faltan(hoy)
 
 

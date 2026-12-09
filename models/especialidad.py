@@ -2,7 +2,7 @@
 
 from utils.validaciones import (
     validar_booleano,
-    validar_id_nuevo,
+    validar_id,
     validar_nombre_en_mayusculas,
 )
 
@@ -12,29 +12,21 @@ class Especialidad:
 
     def __init__(
         self,
+        id_especialidad: int,
         nombre_especialidad: str,
         es_quirurgica: bool,
         atiende_exoticos: bool = False,
-        id_especialidad: int | None = None,
     ) -> None:
-        """Crea la especialidad (el ID lo pasan el catálogo o el DAO)."""
+        """Crea la especialidad; el ID (del catálogo o del DAO) es obligatorio."""
+        self.__id_especialidad = validar_id(id_especialidad, "ID de la especialidad")
         self.nombre_especialidad = nombre_especialidad
         self.es_quirurgica = es_quirurgica
         self.atiende_exoticos = atiende_exoticos
-        self.__id_especialidad: int | None = None
-        if id_especialidad is not None:
-            self.asignar_id(id_especialidad)
 
     @property
-    def id_especialidad(self) -> int | None:
-        """ID del catálogo."""
+    def id_especialidad(self) -> int:
+        """ID del catálogo (sin setter: no cambia)."""
         return self.__id_especialidad
-
-    def asignar_id(self, valor: int) -> None:
-        """Asigna el ID una sola vez."""
-        self.__id_especialidad = validar_id_nuevo(
-            self.__id_especialidad, valor, "ID de la especialidad"
-        )
 
     @property
     def nombre_especialidad(self) -> str:

@@ -5,6 +5,8 @@ se lee con un JOIN.
 """
 
 import sqlite3
+from collections.abc import Iterable
+from datetime import date
 
 from dao.base_dao import ERRORES_BD, BaseDAO
 from dao.especie_dao import EspecieDAO
@@ -57,10 +59,18 @@ class MascotaDAO(BaseDAO):
     # ------------------------------------------------------------------
     # C
     # ------------------------------------------------------------------
-    def insertar(self, mascota: Mascota, id_propietario: int) -> None:
-        """Guarda una mascota nueva de ese dueño y le asigna el ID de la BD."""
-        if mascota.id_mascota is not None:
-            raise PersistenciaError("La mascota ya está guardada.")
+    def insertar(
+        self,
+        id_propietario: int,
+        nombre: str,
+        fecha_nacimiento: date,
+        especie: Especie,
+    ) -> Mascota:
+        """Guarda una mascota nueva de ese dueño y la DEVUELVE armada con el ID
+        de la BD (nace ya guardada: nunca existe sin ID)."""
+        nombre, fecha_nacimiento, especie = self._limpiar(
+            Mascota.validar_datos, nombre, fecha_nacimiento, especie
+        )
         sql = """
             INSERT INTO MASCOTA
                 (nombre, fecha_nacimiento, id_propietario, id_especie)
@@ -71,13 +81,19 @@ class MascotaDAO(BaseDAO):
                 cursor = conn.execute(
                     sql,
                     (
-                        mascota.nombre,
-                        mascota.fecha_nacimiento.isoformat(),  # date -> '2015-03-15'
+                        nombre,
+                        fecha_nacimiento.isoformat(),  # date -> '2015-03-15'
                         id_propietario,
-                        mascota.especie.id_especie,
+                        especie.id_especie,
                     ),
                 )
                 id_nuevo = cursor.lastrowid
+                if id_nuevo is None:
+                    raise PersistenciaError(ID_NO_ENTREGADO)
+                # Dentro del with: si algo falla, el INSERT se deshace
+                return self._construir(
+                    Mascota, id_nuevo, nombre, fecha_nacimiento, especie
+                )
         except ERRORES_BD as error:
             raise self._traducir_error(
                 error,
@@ -85,9 +101,6 @@ class MascotaDAO(BaseDAO):
                 duplicado=MASCOTA_DUPLICADA,
                 referencia="El propietario o la especie no existen.",
             ) from error
-        if id_nuevo is None:
-            raise PersistenciaError(ID_NO_ENTREGADO)
-        mascota.asignar_id(id_nuevo)
 
     # ------------------------------------------------------------------
     # R
@@ -107,6 +120,48 @@ class MascotaDAO(BaseDAO):
         for id_propietario, mascota in self._leer_con_dueno(id_propietario=None):
             grupos.setdefault(id_propietario, []).append(mascota)
         return grupos
+
+    def agrupar_por_consulta(
+        self, ids_consulta: Iterable[int]
+    ) -> dict[int, tuple[int, Mascota]]:
+        """{N° de consulta: (id del dueño, mascota)} SOLO de esas consultas, en
+        una lectura (JOIN CONSULTA-MASCOTA-ESPECIE). Para las tablas de consultas."""
+        ids_json = self._ids_en_json(ids_consulta)
+        if ids_json is None:
+            return {}
+        sql = """
+            SELECT c.id_consulta, m.id_mascota, m.id_propietario, m.nombre,
+                   m.fecha_nacimiento, e.id_especie, e.nombre_especie,
+                   e.es_exotica, e.edad_geriatrica
+            FROM CONSULTA AS c
+            JOIN MASCOTA AS m ON m.id_mascota = c.id_mascota
+            JOIN ESPECIE AS e ON e.id_especie = m.id_especie
+            WHERE c.id_consulta IN (SELECT value FROM json_each(?))
+            ORDER BY c.id_consulta;
+        """
+        try:
+            with self._conexion_db.obtener_conexion() as conn:
+                filas = conn.execute(sql, (ids_json,)).fetchall()
+        except ERRORES_BD as error:
+            raise self._traducir_error(error, "leer las mascotas") from error
+
+        # Mapa de identidad: 3 consultas de Firulais = un solo objeto Firulais
+        especies_leidas: dict[int, Especie] = {}
+        mascotas_leidas: dict[int, Mascota] = {}
+        resultado: dict[int, tuple[int, Mascota]] = {}
+        for fila in filas:
+            id_especie, id_mascota = fila["id_especie"], fila["id_mascota"]
+            if id_especie not in especies_leidas:
+                especies_leidas[id_especie] = EspecieDAO._fila_a_especie(fila)
+            if id_mascota not in mascotas_leidas:
+                mascotas_leidas[id_mascota] = self._fila_a_mascota(
+                    fila, especies_leidas[id_especie]
+                )
+            resultado[fila["id_consulta"]] = (
+                fila["id_propietario"],
+                mascotas_leidas[id_mascota],
+            )
+        return resultado
 
     def obtener_por_id_estricto(self, id_mascota: int) -> Mascota:
         """La mascota con ese ID, o ElementoNoEncontradoError."""

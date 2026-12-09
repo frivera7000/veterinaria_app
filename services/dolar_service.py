@@ -1,6 +1,6 @@
 """
 DolarService: las reglas para obtener el dólar. Servicio APARTE de
-ClinicaService (responsabilidad única: ClinicaService son las reglas de la
+los de la clínica (responsabilidad única: esos son las reglas de la
 clínica; este, el dólar).
 
 Junta las 3 piezas del dólar:
@@ -52,7 +52,7 @@ class DolarService:
     ) -> None:
         """Recibe sus piezas: el cliente (internet), el DAO (respaldo) y la
         función que dice qué día es hoy."""
-        # Inyección de dependencias, como ClinicaService con sus DAO. 'hoy'
+        # Inyección de dependencias, como los servicios con sus DAO. 'hoy'
         # también se inyecta: los tests eligen qué día es "hoy"
         self.__cliente = cliente
         self.__divisa_dao = divisa_dao
@@ -96,7 +96,7 @@ class DolarService:
 
     def _leer_guardado(self) -> Divisa | None:
         """El dólar guardado, o None si todavía no hay ninguno. Aquí SÍ se
-        usa None (como los buscar_* de ClinicaService): "no hay" es un caso
+        usa None (como los buscar_* de los servicios): "no hay" es un caso
         normal la primera vez, no un error."""
         try:
             return self.__divisa_dao.obtener_por_codigo_estricto(self._CODIGO)

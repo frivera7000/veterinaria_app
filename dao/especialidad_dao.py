@@ -43,12 +43,6 @@ class EspecialidadDAO(BaseDAO):
 
     def cargar_catalogo(self, especialidades: list[Especialidad]) -> None:
         """Inserta solo las que FALTAN (como EspecieDAO.cargar_catalogo)."""
-        for especialidad in especialidades:
-            if especialidad.id_especialidad is None:
-                raise PersistenciaError(
-                    f"La especialidad '{especialidad.nombre_especialidad}' "
-                    "del catálogo no tiene ID."
-                )
         sql = """
             INSERT INTO ESPECIALIDAD
                 (id_especialidad, nombre_especialidad, es_quirurgica,

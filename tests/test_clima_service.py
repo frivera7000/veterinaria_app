@@ -13,14 +13,14 @@ from decimal import Decimal
 from unittest import mock
 
 from clientes import WeatherApiCliente
-from exceptions import ServicioExternoError
+from exceptions import DatosInvalidosError, ServicioExternoError
 from models import Clima, Especie, Mascota, Propietario
 from services import AlertasClima, ClimaService
 
-PERRO = Especie("PERRO", False, 7, id_especie=1)
-GATO = Especie("GATO", False, 10, id_especie=2)
-CONEJO = Especie("CONEJO", True, 5, id_especie=3)
-CANARIO = Especie("CANARIO", True, 7, id_especie=10)
+PERRO = Especie(1, "PERRO", False, 7)
+GATO = Especie(2, "GATO", False, 10)
+CONEJO = Especie(3, "CONEJO", True, 5)
+CANARIO = Especie(10, "CANARIO", True, 7)
 
 
 def hace_anios(anios: int) -> date:
@@ -45,9 +45,7 @@ def crear_clima(temperatura: str, llueve: bool = False) -> Clima:
 
 
 def crear_propietario(*mascotas: Mascota) -> Propietario:
-    dueno = Propietario(
-        "12345678-5", "Ana", "Pérez", "912345678", "Concepción", id_propietario=1
-    )
+    dueno = Propietario(1, "12345678-5", "Ana", "Pérez", "912345678", "Concepción")
     for mascota in mascotas:
         dueno.asociar_mascota(mascota)
     return dueno
@@ -67,10 +65,10 @@ class BaseClimaService(unittest.TestCase):
     """Dueña Ana: perro viejo, gato joven, conejo viejo y canario joven."""
 
     def setUp(self) -> None:
-        self.firulais = Mascota("Firulais", hace_anios(12), PERRO, id_mascota=1)
-        self.michi = Mascota("Michi", hace_anios(3), GATO, id_mascota=2)
-        self.tambor = Mascota("Tambor", hace_anios(6), CONEJO, id_mascota=3)
-        self.piolin = Mascota("Piolin", hace_anios(1), CANARIO, id_mascota=4)
+        self.firulais = Mascota(1, "Firulais", hace_anios(12), PERRO)
+        self.michi = Mascota(2, "Michi", hace_anios(3), GATO)
+        self.tambor = Mascota(3, "Tambor", hace_anios(6), CONEJO)
+        self.piolin = Mascota(4, "Piolin", hace_anios(1), CANARIO)
         self.ana = crear_propietario(
             self.firulais, self.michi, self.tambor, self.piolin
         )
@@ -92,7 +90,7 @@ class TestClimaSucursal(BaseClimaService):
         cliente = mock.Mock(spec=WeatherApiCliente)
         for comuna in ("", "Santiago&key=x", None):
             with self.subTest(comuna=comuna):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     ClimaService(cliente, comuna)  # type: ignore[arg-type]
 
     def test_si_internet_falla_avisa_con_servicio_externo_error(self) -> None:

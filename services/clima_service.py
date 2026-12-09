@@ -1,6 +1,6 @@
 """
 ClimaService: las reglas del clima y sus alertas zoosanitarias. Servicio APARTE
-de ClinicaService (responsabilidad única), como DolarService.
+de los de la clínica (responsabilidad única), como DolarService.
 
     WeatherApiCliente (internet) -> Clima -> AlertasClima (qué mascotas avisar)
 

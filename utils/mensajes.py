@@ -25,6 +25,17 @@ CONFIRMAR_ELIMINAR = "¿Eliminarlo? No se puede deshacer"
 NO_SE_ELIMINO = "No se eliminó nada."
 NO_SE_GUARDO = "No se guardó ningún cambio. Intente nuevamente."
 PROPIETARIO_NO_EXISTE_RUT = "[!] No existe un propietario con el RUT '{rut}'."
+REGISTRADO_CON_ID = "\n[OK] {elemento} '{nombre}' registrado con ID {id}"
+ELIMINADO = "\n[OK] {elemento} '{nombre}' eliminado."
+ELIMINADA = "\n[OK] {elemento} '{nombre}' eliminada."
+
+# ----------------------------------------------------------------------
+# REGLAS DEL NEGOCIO (servicios y modelos)
+# ----------------------------------------------------------------------
+NO_SE_PUEDE_ELIMINAR = "No se puede eliminar a {nombre}: tiene {detalle}."
+VETERINARIO_SIN_ESA_ESPECIALIDAD = "El veterinario no tiene esa especialidad."
+TIPO_FERIADO = "feriado"
+TIPO_FERIADO_IRRENUNCIABLE = "feriado irrenunciable"
 
 # ----------------------------------------------------------------------
 # PROGRAMA PRINCIPAL (main.py)

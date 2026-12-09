@@ -10,6 +10,7 @@ import re
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from exceptions import DatosInvalidosError
 from utils.validaciones import (
     LARGO_NOMBRE_CATALOGO,
     VALOR_DIVISA_MAXIMO,
@@ -31,7 +32,9 @@ class Divisa:
     _CENTAVOS = Decimal("0.01")
 
     def __init__(self, codigo: str, nombre: str, valor: Decimal, fecha: date) -> None:
-        """Crea la divisa validando los 4 datos UNA vez (si uno falla, ValueError)."""
+        """Crea la divisa validando los 4 datos UNA vez (si uno falla, lanza
+        DatosInvalidosError)."""
+
         self.__codigo = self._validar_codigo(codigo)
         self.__nombre = validar_nombre(
             nombre, "nombre de la divisa", LARGO_NOMBRE_CATALOGO
@@ -49,7 +52,7 @@ class Divisa:
         codigo = validar_texto(valor, "código de la divisa", Divisa._LARGO_CODIGO)
         codigo = codigo.lower()  # "DOLAR" -> "dolar"
         if not Divisa._FORMATO_CODIGO.fullmatch(codigo):
-            raise ValueError(
+            raise DatosInvalidosError(
                 "El campo 'código de la divisa' solo puede tener letras sin "
                 "tilde (a-z) y guion bajo (_)."
             )

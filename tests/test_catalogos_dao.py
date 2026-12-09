@@ -10,10 +10,13 @@ from types import SimpleNamespace
 
 from dao import EspecialidadDAO, EspecieDAO
 from database import ConexionDB
-from exceptions import ElementoNoEncontradoError, PersistenciaError
+from exceptions import (
+    DatosInvalidosError,
+    ElementoNoEncontradoError,
+    PersistenciaError,
+)
 from models import Especialidad, Especie
-from services import ClinicaService
-
+from services import CatalogoService
 
 class BaseCatalogos(unittest.TestCase):
     def setUp(self) -> None:
@@ -32,8 +35,8 @@ class BaseCatalogos(unittest.TestCase):
 
     def catalogo_corto(self):
         return [
-            Especie("Perro", False, 7, id_especie=1),
-            Especie("Hamster", True, 2, id_especie=4),
+            Especie(1, "Perro", False, 7),
+            Especie(4, "Hamster", True, 2),
         ]
 
 
@@ -43,7 +46,7 @@ class BaseCatalogos(unittest.TestCase):
 class TestEspecieDAO(BaseCatalogos):
     def test_carga_el_catalogo_real_del_servicio(self) -> None:
         # Las 11 especies reales deben pasar todos los CHECK de la tabla
-        catalogo = ClinicaService.crear_catalogo_especies()
+        catalogo = CatalogoService.crear_catalogo_especies()
         self.especies.cargar_catalogo(catalogo)
         leidas = self.especies.listar_todas()
         self.assertEqual(
@@ -74,11 +77,12 @@ class TestEspecieDAO(BaseCatalogos):
         self.especies.cargar_catalogo(self.catalogo_corto())  # reinicio
         self.assertEqual(self.especies.obtener_por_id_estricto(1).edad_geriatrica, 8)
 
-    def test_especie_del_catalogo_sin_id_no_carga_nada(self) -> None:
-        catalogo = self.catalogo_corto() + [Especie("Sin ID", False, 5)]
-        with self.assertRaises(PersistenciaError):
-            self.especies.cargar_catalogo(catalogo)
-        self.assertEqual(self.especies.listar_todas(), [])
+    def test_especie_sin_id_no_existe(self) -> None:
+        # El ID es obligatorio: una especie sin ID ni siquiera se puede crear
+        for id_malo in (None, 0, True, "1"):
+            with self.subTest(id=id_malo):
+                with self.assertRaises(DatosInvalidosError):
+                    Especie(id_malo, "Sin ID", False, 5)  # type: ignore[arg-type]
 
     def test_dato_invalido_en_el_catalogo_no_se_salta_en_silencio(self) -> None:
         # Por esto se usa ON CONFLICT ... DO NOTHING y no INSERT OR IGNORE:
@@ -133,13 +137,13 @@ class TestEspecieDAO(BaseCatalogos):
 
     def test_nombre_con_tilde_se_rechaza_y_minusculas_se_convierten(self) -> None:
         # La regla está en el MODELO: ni siquiera se llega al DAO
-        with self.assertRaises(ValueError):
-            Especie("Hámster", True, 2, id_especie=4)
-        self.assertEqual(Especie("hamster", True, 2).nombre_especie, "HAMSTER")
+        with self.assertRaises(DatosInvalidosError):
+            Especie(4, "Hámster", True, 2)
+        self.assertEqual(Especie(4, "hamster", True, 2).nombre_especie, "HAMSTER")
 
     def test_actualizar_inexistente(self) -> None:
         with self.assertRaises(ElementoNoEncontradoError):
-            self.especies.actualizar(Especie("Perro", False, 7, id_especie=99))
+            self.especies.actualizar(Especie(99, "Perro", False, 7))
 
     def test_fila_danada(self) -> None:
         with self.conexion.obtener_conexion() as conn:
@@ -155,7 +159,7 @@ class TestEspecieDAO(BaseCatalogos):
 # ======================================================================
 class TestEspecialidadDAO(BaseCatalogos):
     def test_carga_el_catalogo_real_del_servicio(self) -> None:
-        catalogo = ClinicaService.crear_catalogo_especialidades()
+        catalogo = CatalogoService.crear_catalogo_especialidades()
         self.especialidades.cargar_catalogo(catalogo)
         self.especialidades.cargar_catalogo(catalogo)  # reinicio: no duplica
         leidas = self.especialidades.listar_todas()
@@ -169,14 +173,11 @@ class TestEspecialidadDAO(BaseCatalogos):
         cirugia = self.especialidades.obtener_por_id_estricto(2)
         self.assertIs(cirugia.es_quirurgica, True)
 
-    def test_sin_id_no_carga_nada(self) -> None:
-        catalogo = [
-            Especialidad("Medicina General", False, False, id_especialidad=1),
-            Especialidad("Sin ID", False, False),
-        ]
-        with self.assertRaises(PersistenciaError):
-            self.especialidades.cargar_catalogo(catalogo)
-        self.assertEqual(self.especialidades.listar_todas(), [])
+    def test_especialidad_sin_id_no_existe(self) -> None:
+        for id_malo in (None, 0, True, "1"):
+            with self.subTest(id=id_malo):
+                with self.assertRaises(DatosInvalidosError):
+                    Especialidad(id_malo, "Sin ID", False)  # type: ignore[arg-type]
 
     def test_la_bd_rechaza_datos_invalidos(self) -> None:
         sql = "INSERT INTO ESPECIALIDAD VALUES (?, ?, ?, ?)"

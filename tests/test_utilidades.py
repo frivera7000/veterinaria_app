@@ -34,7 +34,11 @@ from utils import (
     pedir_opcion,
     pedir_texto,
 )
-from utils.datos_demo import cargar_datos_demo, hay_datos_cargados
+from utils.datos_demo import (
+    cargar_datos_demo,
+    fecha_feriado_de_demo,
+    hay_datos_cargados,
+)
 
 
 def simular(funcion, respuestas, *args, **kwargs):
@@ -278,7 +282,7 @@ class TestDatosDemo(unittest.TestCase):
                 "veterinarios": 2,
                 "mascotas": 4,
                 "medicamentos": 3,
-                "consultas": 3,
+                "consultas": 6,
             },
         )
 
@@ -289,28 +293,46 @@ class TestDatosDemo(unittest.TestCase):
 
     def test_consultas_quedan_en_distintos_estados(self) -> None:
         cargar_datos_demo(self.servicio)
-        estados = [c.estado for c in self.servicio.listar_consultas()]
+        estados = [c.estado for c in self.servicio.consultas.listar_consultas()]
         self.assertEqual(
             estados,
             [
                 EstadoConsulta.AGENDADA,
                 EstadoConsulta.AGENDADA,
                 EstadoConsulta.EN_ATENCION,
+                EstadoConsulta.AGENDADA,
+                EstadoConsulta.COMPLETADA,
+                EstadoConsulta.CANCELADA,
             ],
         )
 
     def test_la_consulta_en_atencion_se_puede_completar(self) -> None:
         # El demo deja todo listo para mostrar el flujo de cobro
         cargar_datos_demo(self.servicio)
-        consulta = self.servicio.finalizar_consulta(3)
+        consulta = self.servicio.consultas.finalizar_consulta(3)
         self.assertEqual(consulta.estado, EstadoConsulta.COMPLETADA)
         # 18.000 (base) + 2 x 3.000 (Meloxicam) = 24.000
-        self.assertEqual(self.servicio.calcular_costo_consulta(3), 24000)
+        self.assertEqual(self.servicio.consultas.calcular_costo_consulta(3), 24000)
+
+    def test_deja_facturacion_y_stock_descontado(self) -> None:
+        # Consulta 5 COMPLETADA: 15.000 + 2 x 5.000 (Amoxicilina) = 25.000
+        cargar_datos_demo(self.servicio)
+        self.assertEqual(self.servicio.consultas.calcular_costo_consulta(5), 25000)
+        self.assertEqual(
+            self.servicio.propietarios.obtener_historial_facturacion(1), 25000
+        )
+        amoxicilina = self.servicio.farmacia.buscar_medicamento_por_nombre(
+            "Amoxicilina 500mg"
+        )
+        assert amoxicilina is not None
+        self.assertEqual(amoxicilina.stock, 18)  # 20 - 2 despachadas
 
     def test_incluye_casos_para_mostrar_avisos(self) -> None:
         cargar_datos_demo(self.servicio)
-        firulais = self.servicio.buscar_mascota_por_id(1)
-        ivermectina = self.servicio.buscar_medicamento_por_nombre("Ivermectina")
+        firulais = self.servicio.mascotas.buscar_mascota_por_id(1)
+        ivermectina = self.servicio.farmacia.buscar_medicamento_por_nombre(
+            "Ivermectina"
+        )
         assert firulais is not None and ivermectina is not None
         self.assertTrue(firulais.es_paciente_geriatrico())  # aviso GERIÁTRICO
         self.assertEqual(ivermectina.stock, 0)  # aviso SIN STOCK
@@ -323,14 +345,41 @@ class TestDatosDemo(unittest.TestCase):
             Feriado(hoy + timedelta(days=7), "Feriado en una semana", False),
         )
         servicio = crear_servicio(self, feriados)
-        self.assertEqual(cargar_datos_demo(servicio)["consultas"], 3)
+        self.assertEqual(cargar_datos_demo(servicio)["consultas"], 6)
+
+    def test_deja_una_consulta_en_feriado_para_el_menu_3(self) -> None:
+        # Un feriado NO irrenunciable: la pantalla 4 tiene qué mostrar
+        fecha = fecha_feriado_de_demo(date.today())
+        feriados = crear_feriado_service(Feriado(fecha, "Glorias Navales", False))
+        servicio = crear_servicio(self, feriados)
+        cargar_datos_demo(servicio)
+        revision = servicio.consultas.revisar_consultas_en_feriados()
+        vacunas = [
+            (c, f) for c, f in revision.en_feriado if c.motivo.startswith("Vacuna")
+        ]
+        self.assertEqual(len(vacunas), 1)
+        consulta, feriado = vacunas[0]
+        self.assertEqual(consulta.fecha_consulta, fecha)
+        self.assertFalse(feriado.irrenunciable)
+
+    def test_fecha_feriado_de_demo(self) -> None:
+        # Siempre hoy o después, y de la lista de feriados fijos
+        casos = {
+            date(2026, 12, 9): date(2027, 5, 21),  # ya pasó el 8-12
+            date(2026, 12, 8): date(2026, 12, 8),  # hoy mismo cuenta
+            date(2027, 5, 22): date(2027, 7, 16),
+            date(2027, 1, 1): date(2027, 5, 21),
+        }
+        for hoy, esperada in casos.items():
+            with self.subTest(hoy=hoy):
+                self.assertEqual(fecha_feriado_de_demo(hoy), esperada)
 
 
 # ======================================================================
 # 3. PUNTO DE ENTRADA (main.py): cerrar sin mostrar el traceback
 # ======================================================================
 class TestMain(unittest.TestCase):
-    """main() se prueba SIN abrir la BD real: armar_servicio y el menú se
+    """main() se prueba SIN abrir la BD real: armar_servicios y el menú se
     reemplazan con patch por versiones falsas que lanzan cada error."""
 
     def ejecutar_main(self, error: BaseException) -> str:
@@ -338,7 +387,7 @@ class TestMain(unittest.TestCase):
         with (
             patch("main.Configuracion"),  # no lee el .env real
             patch("main.ConexionDB"),  # no crea database/clinica_vetcare.db
-            patch("main.armar_servicio"),
+            patch("main.armar_servicios"),
             patch("main.armar_servicio_dolar"),  # sin internet ni tabla DIVISA
             patch("main.armar_servicio_clima"),  # sin internet
             patch("main.armar_servicio_feriados"),  # sin internet
@@ -365,7 +414,7 @@ class TestMain(unittest.TestCase):
         with (
             patch("main.Configuracion"),
             patch("main.ConexionDB"),
-            patch("main.armar_servicio", side_effect=PersistenciaError("BD dañada")),
+            patch("main.armar_servicios", side_effect=PersistenciaError("BD dañada")),
             redirect_stdout(salida),
         ):
             main.main()

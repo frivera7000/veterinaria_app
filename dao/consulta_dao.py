@@ -7,7 +7,9 @@ Entre que el servicio LEE y GUARDA, otra ventana pudo cambiar la consulta:
 cada escritura repite la condición en el WHERE y rowcount = 0 avisa.
 """
 
+import json
 import sqlite3
+from collections.abc import Iterable
 from datetime import date
 from typing import TypeVar
 
@@ -98,7 +100,7 @@ class ConsultaDAO(BaseDAO):
                 FOREIGN KEY (id_consulta) REFERENCES CONSULTA (id_consulta)
             ) STRICT;
         """
-        # precio_cobrado NULL = aún no se cobra. La FK a MEDICAMENTO impide
+        # precio_cobrado 0 = aún no se cobra (sin NULL). La FK a MEDICAMENTO impide
         # eliminar un medicamento recetado
         ddl_receta = """
             CREATE TABLE IF NOT EXISTS RECETA_MEDICA (
@@ -107,13 +109,13 @@ class ConsultaDAO(BaseDAO):
                 id_medicamento   INTEGER NOT NULL,
                 cantidad         INTEGER NOT NULL,
                 instrucciones    TEXT    NOT NULL,
-                precio_cobrado   INTEGER,
+                precio_cobrado   INTEGER NOT NULL DEFAULT 0,
                 CONSTRAINT chk_cantidad CHECK (cantidad > 0),
                 CONSTRAINT chk_instrucciones CHECK (
                     instrucciones <> '' AND instrucciones = trim(instrucciones)
                 ),
                 CONSTRAINT chk_precio CHECK (
-                    precio_cobrado IS NULL OR precio_cobrado > 0
+                    precio_cobrado >= 0
                 ),
                 FOREIGN KEY (id_detalle) REFERENCES DETALLE_CONSULTA (id_detalle),
                 FOREIGN KEY (id_medicamento) REFERENCES MEDICAMENTO (id_medicamento)
@@ -132,14 +134,20 @@ class ConsultaDAO(BaseDAO):
     # ------------------------------------------------------------------
     # C: CONSULTA NUEVA
     # ------------------------------------------------------------------
-    def insertar(self, consulta: Consulta, id_mascota: int) -> None:
-        """Guarda una consulta nueva de esa mascota y le asigna el ID de la BD
-        (la consulta no sabe de qué mascota es: llega aparte)."""
-        if consulta.id_consulta is not None:
-            raise PersistenciaError("La consulta ya está guardada.")
-        if consulta.detalle is not None:
-            # El diagnóstico se guarda con registrar_detalle; aquí se perdería
-            raise PersistenciaError("Una consulta nueva no puede traer detalle.")
+    def insertar(
+        self,
+        id_mascota: int,
+        fecha_consulta: date,
+        motivo: str,
+        valor_base: int,
+        veterinario: Veterinario,
+    ) -> Consulta:
+        """Guarda una consulta nueva (AGENDADA, sin detalle) de esa mascota y
+        la DEVUELVE armada con el ID de la BD (la consulta no sabe de qué
+        mascota es: llega aparte)."""
+        fecha_consulta, motivo, valor_base, veterinario = self._limpiar(
+            Consulta.validar_datos, fecha_consulta, motivo, valor_base, veterinario
+        )
         sql = """
             INSERT INTO CONSULTA (id_mascota, id_veterinario, fecha_consulta,
                                   motivo, valor_base, estado)
@@ -151,23 +159,26 @@ class ConsultaDAO(BaseDAO):
                     sql,
                     (
                         id_mascota,
-                        consulta.veterinario.id_veterinario,
-                        consulta.fecha_consulta.isoformat(),
-                        consulta.motivo,
-                        consulta.valor_base,
-                        consulta.estado.value,  # Enum -> 'AGENDADA'
+                        veterinario.id_veterinario,
+                        fecha_consulta.isoformat(),
+                        motivo,
+                        valor_base,
+                        EstadoConsulta.AGENDADA.value,  # Enum -> 'AGENDADA'
                     ),
                 )
                 id_nuevo = cursor.lastrowid
+                if id_nuevo is None:
+                    raise PersistenciaError(ID_NO_ENTREGADO)
+                # Dentro del with: si algo falla, el INSERT se deshace
+                return self._construir(
+                    Consulta, id_nuevo, fecha_consulta, motivo, valor_base, veterinario
+                )
         except ERRORES_BD as error:
             raise self._traducir_error(
                 error,
                 "guardar la consulta",
                 referencia="La mascota o el veterinario no existen.",
             ) from error
-        if id_nuevo is None:
-            raise PersistenciaError(ID_NO_ENTREGADO)
-        consulta.asignar_id(id_nuevo)
 
     # ------------------------------------------------------------------
     # R: LEER
@@ -184,6 +195,14 @@ class ConsultaDAO(BaseDAO):
         """Las AGENDADAS con fecha >= esa, ordenadas por fecha y N°. Filtra y
         ordena la BD (no se traen todas para filtrarlas en Python)."""
         return self._solo_consultas(self._leer_con_mascota(agendadas_desde=fecha))
+
+    def listar_por_estados(self, estados: Iterable[EstadoConsulta]) -> list[Consulta]:
+        """Solo las de esos estados (filtra la BD con WHERE). Sin estados válidos
+        devuelve []."""
+        validos = sorted({e.value for e in estados if isinstance(e, EstadoConsulta)})
+        if not validos:
+            return []
+        return self._solo_consultas(self._leer_con_mascota(estados=validos))
 
     def agrupar_por_mascota(self) -> dict[int, list[Consulta]]:
         """{id_mascota: [consultas]} en una lectura (sin N+1). Una mascota sin
@@ -232,16 +251,15 @@ class ConsultaDAO(BaseDAO):
     # ------------------------------------------------------------------
     # U: AVANZAR LA CONSULTA
     # ------------------------------------------------------------------
-    def registrar_detalle(self, consulta: Consulta) -> None:
+    def registrar_detalle(
+        self, id_consulta: int, diagnostico: str, tratamiento: str
+    ) -> DetalleConsulta:
         """Guarda el diagnóstico y pasa a EN_ATENCION, juntos (solo si sigue
-        AGENDADA: otra ventana pudo atenderla o cancelarla)."""
-        detalle = consulta.detalle
-        if (
-            detalle is None
-            or detalle.id_detalle is not None
-            or consulta.estado != EstadoConsulta.EN_ATENCION
-        ):
-            raise PersistenciaError("La consulta no trae un diagnóstico nuevo.")
+        AGENDADA: otra ventana pudo atenderla o cancelarla). Devuelve el
+        detalle armado con el ID de la BD."""
+        diagnostico, tratamiento = self._limpiar(
+            DetalleConsulta.validar_datos, diagnostico, tratamiento
+        )
         sql_estado = """
             UPDATE CONSULTA SET estado = 'EN_ATENCION'
             WHERE id_consulta = ? AND estado = 'AGENDADA';
@@ -252,22 +270,23 @@ class ConsultaDAO(BaseDAO):
         """
         try:
             with self._conexion_db.obtener_conexion() as conn:
-                cursor = conn.execute(sql_estado, (consulta.id_consulta,))
-                self._revisar_cambio(conn, cursor, consulta.id_consulta)
+                cursor = conn.execute(sql_estado, (id_consulta,))
+                self._revisar_cambio(conn, cursor, id_consulta)
                 cursor = conn.execute(
-                    sql_detalle,
-                    (consulta.id_consulta, detalle.diagnostico, detalle.tratamiento),
+                    sql_detalle, (id_consulta, diagnostico, tratamiento)
                 )
                 id_nuevo = cursor.lastrowid
+                if id_nuevo is None:
+                    raise PersistenciaError(ID_NO_ENTREGADO)
+                return self._construir(
+                    DetalleConsulta, id_nuevo, diagnostico, tratamiento
+                )
         except ERRORES_BD as error:
             raise self._traducir_error(
                 error,
                 "guardar el diagnóstico",
                 duplicado="La consulta ya tiene un diagnóstico.",
             ) from error
-        if id_nuevo is None:
-            raise PersistenciaError(ID_NO_ENTREGADO)
-        detalle.asignar_id(id_nuevo)
 
     def cancelar(self, id_consulta: int) -> None:
         """Pasa a CANCELADA si todavía no terminó. No toca el stock."""
@@ -285,9 +304,9 @@ class ConsultaDAO(BaseDAO):
     def completar(self, consulta: Consulta) -> None:
         """Guarda estado, stock y precios congelados en UNA transacción (todo
         o nada). En memoria el servicio ya completó la consulta."""
-        detalle = consulta.detalle
-        if consulta.estado != EstadoConsulta.COMPLETADA or detalle is None:
+        if consulta.estado != EstadoConsulta.COMPLETADA or not consulta.tiene_detalle():
             raise PersistenciaError("Solo se guarda una consulta ya COMPLETADA.")
+        detalle = consulta.detalle
         sql_estado = """
             UPDATE CONSULTA SET estado = 'COMPLETADA'
             WHERE id_consulta = ? AND estado = 'EN_ATENCION';
@@ -301,15 +320,15 @@ class ConsultaDAO(BaseDAO):
         sql_precio = """
             UPDATE RECETA_MEDICA SET precio_cobrado = ?
             WHERE id_receta_medica = ? AND id_detalle = ?
-              AND precio_cobrado IS NULL;
+              AND precio_cobrado = 0;
         """
         sql_sin_cobrar = """
             SELECT COUNT(*) FROM RECETA_MEDICA
-            WHERE id_detalle = ? AND precio_cobrado IS NULL;
+            WHERE id_detalle = ? AND precio_cobrado = 0;
         """
         # Suma por ID de medicamento: dos líneas de 3 Meloxicam descuentan 6
-        medicamentos: dict[int | None, Medicamento] = {}
-        pedidos: dict[int | None, int] = {}
+        medicamentos: dict[int, Medicamento] = {}
+        pedidos: dict[int, int] = {}
         for receta in detalle.recetas:
             id_med = receta.medicamento.id_medicamento
             medicamentos[id_med] = receta.medicamento
@@ -348,11 +367,18 @@ class ConsultaDAO(BaseDAO):
     # ------------------------------------------------------------------
     # RECETAS (solo mientras la consulta está EN_ATENCION)
     # ------------------------------------------------------------------
-    def insertar_receta(self, detalle: DetalleConsulta, receta: RecetaMedica) -> None:
-        """Guarda una línea nueva y le asigna el ID. INSERT ... SELECT: solo
-        si la consulta sigue EN_ATENCION."""
-        if receta.id_receta_medica is not None:
-            raise PersistenciaError("La receta ya está guardada.")
+    def insertar_receta(
+        self,
+        id_detalle: int,
+        cantidad: int,
+        instrucciones: str,
+        medicamento: Medicamento,
+    ) -> RecetaMedica:
+        """Guarda una línea nueva y la DEVUELVE con el ID de la BD.
+        INSERT ... SELECT: solo si la consulta sigue EN_ATENCION."""
+        cantidad, instrucciones, medicamento = self._limpiar(
+            RecetaMedica.validar_datos, cantidad, instrucciones, medicamento
+        )
         sql = """
             INSERT INTO RECETA_MEDICA
                 (id_detalle, id_medicamento, cantidad, instrucciones)
@@ -365,25 +391,22 @@ class ConsultaDAO(BaseDAO):
             with self._conexion_db.obtener_conexion() as conn:
                 cursor = conn.execute(
                     sql,
-                    (
-                        receta.medicamento.id_medicamento,
-                        receta.cantidad,
-                        receta.instrucciones,
-                        detalle.id_detalle,
-                    ),
+                    (medicamento.id_medicamento, cantidad, instrucciones, id_detalle),
                 )
                 if cursor.rowcount == 0:
                     raise OperacionInvalidaError(
                         "Solo se agregan recetas a una consulta EN_ATENCION."
                     )
                 id_nuevo = cursor.lastrowid
+                if id_nuevo is None:
+                    raise PersistenciaError(ID_NO_ENTREGADO)
+                return self._construir(
+                    RecetaMedica, id_nuevo, cantidad, instrucciones, medicamento
+                )
         except ERRORES_BD as error:
             raise self._traducir_error(
                 error, "guardar la receta", referencia="El medicamento no existe."
             ) from error
-        if id_nuevo is None:
-            raise PersistenciaError(ID_NO_ENTREGADO)
-        receta.asignar_id(id_nuevo)
 
     def actualizar_receta(self, receta: RecetaMedica) -> None:
         """Guarda cantidad e instrucciones (cambiar el medicamento = anular y
@@ -430,7 +453,7 @@ class ConsultaDAO(BaseDAO):
     # ------------------------------------------------------------------
     @staticmethod
     def _revisar_cambio(
-        conn: sqlite3.Connection, cursor: sqlite3.Cursor, id_consulta: int | None
+        conn: sqlite3.Connection, cursor: sqlite3.Cursor, id_consulta: int
     ) -> None:
         """Si el UPDATE no cambió nada, lanza el error que corresponde (no
         existe / cambió en otra ventana); dentro del with = rollback."""
@@ -445,7 +468,7 @@ class ConsultaDAO(BaseDAO):
 
     @staticmethod
     def _revisar_receta(
-        conn: sqlite3.Connection, cursor: sqlite3.Cursor, id_receta: int | None
+        conn: sqlite3.Connection, cursor: sqlite3.Cursor, id_receta: int
     ) -> None:
         """Como _revisar_cambio, para una receta."""
         if cursor.rowcount > 0:
@@ -491,6 +514,7 @@ class ConsultaDAO(BaseDAO):
         id_consulta: int | None = None,
         id_propietario: int | None = None,
         agendadas_desde: date | None = None,
+        estados: list[str] | None = None,
     ) -> list[tuple[int, Consulta]]:
         """Pares (id de la mascota, consulta) con detalle y recetas. Siempre 3
         SELECT con el mismo filtro (sin N+1); cada filtro en None = no filtrar.
@@ -505,6 +529,7 @@ class ConsultaDAO(BaseDAO):
               AND (? IS NULL OR c.id_consulta = ?)
               AND (? IS NULL OR m.id_propietario = ?)
               AND (? IS NULL OR (c.estado = 'AGENDADA' AND c.fecha_consulta >= ?))
+              AND (? IS NULL OR c.estado IN (SELECT value FROM json_each(?)))
             ORDER BY
                 CASE WHEN ? IS NULL THEN NULL ELSE c.fecha_consulta END,
                 c.id_consulta;
@@ -517,7 +542,8 @@ class ConsultaDAO(BaseDAO):
             WHERE (? IS NULL OR c.id_mascota = ?)
               AND (? IS NULL OR c.id_consulta = ?)
               AND (? IS NULL OR m.id_propietario = ?)
-              AND (? IS NULL OR (c.estado = 'AGENDADA' AND c.fecha_consulta >= ?));
+              AND (? IS NULL OR (c.estado = 'AGENDADA' AND c.fecha_consulta >= ?))
+              AND (? IS NULL OR c.estado IN (SELECT value FROM json_each(?)));
         """
         sql_recetas = """
             SELECT r.id_receta_medica, r.id_detalle, r.id_medicamento,
@@ -530,10 +556,13 @@ class ConsultaDAO(BaseDAO):
               AND (? IS NULL OR c.id_consulta = ?)
               AND (? IS NULL OR m.id_propietario = ?)
               AND (? IS NULL OR (c.estado = 'AGENDADA' AND c.fecha_consulta >= ?))
+              AND (? IS NULL OR c.estado IN (SELECT value FROM json_each(?)))
             ORDER BY r.id_receta_medica;
         """
         # La fecha viaja como texto ISO, igual que se guarda
         desde = agendadas_desde.isoformat() if agendadas_desde else None
+        # Los estados viajan como UN dato JSON '["AGENDADA", ...]' (json_each)
+        estados_json = json.dumps(estados) if estados else None
         datos = (
             id_mascota,
             id_mascota,
@@ -543,6 +572,8 @@ class ConsultaDAO(BaseDAO):
             id_propietario,
             desde,
             desde,
+            estados_json,
+            estados_json,
         )
         try:
             with self._conexion_db.obtener_conexion() as conn:
@@ -554,17 +585,20 @@ class ConsultaDAO(BaseDAO):
         if not filas_c:
             return []
 
-        # Veterinarios y medicamentos: una vez por lectura, a SUS DAO. Mapa de
-        # identidad: dos líneas de AMOXICILINA comparten el objeto
+        # Veterinarios y medicamentos: SOLO los que aparecen en estas filas, una
+        # vez por lectura, a SUS DAO. Mapa de identidad (vive solo en esta
+        # función): dos líneas de AMOXICILINA comparten el objeto
         veterinarios: dict[int, Veterinario] = {
             v.id_veterinario: v
-            for v in self.__veterinarios.listar_todos()
-            if v.id_veterinario is not None
+            for v in self.__veterinarios.listar_por_ids(
+                {fila["id_veterinario"] for fila in filas_c}
+            )
         }
         medicamentos: dict[int, Medicamento] = {
             m.id_medicamento: m
-            for m in self.__medicamentos.listar_todos()
-            if m.id_medicamento is not None
+            for m in self.__medicamentos.listar_por_ids(
+                {fila["id_medicamento"] for fila in filas_r}
+            )
         }
 
         # De adentro hacia afuera: recetas -> detalle -> consulta
@@ -575,19 +609,22 @@ class ConsultaDAO(BaseDAO):
                 cantidad=fila["cantidad"],
                 instrucciones=fila["instrucciones"],
                 medicamento=self._buscar(medicamentos, fila["id_medicamento"]),
-                precio_cobrado=fila["precio_cobrado"],  # None o el congelado
+                precio_cobrado=fila["precio_cobrado"],  # 0 o el congelado
                 id_receta_medica=fila["id_receta_medica"],
             )
             recetas_de.setdefault(fila["id_detalle"], []).append(receta)
 
-        detalle_de: dict[int, DetalleConsulta] = {}
+        # Tupla de 0 o 1 detalle por consulta (el modelo no recibe None)
+        detalle_de: dict[int, tuple[DetalleConsulta, ...]] = {}
         for fila in filas_d:
-            detalle_de[fila["id_consulta"]] = self._construir(
-                DetalleConsulta,
-                diagnostico=fila["diagnostico"],
-                tratamiento=fila["tratamiento"],
-                recetas=recetas_de.get(fila["id_detalle"], []),
-                id_detalle=fila["id_detalle"],
+            detalle_de[fila["id_consulta"]] = (
+                self._construir(
+                    DetalleConsulta,
+                    diagnostico=fila["diagnostico"],
+                    tratamiento=fila["tratamiento"],
+                    recetas=recetas_de.get(fila["id_detalle"], []),
+                    id_detalle=fila["id_detalle"],
+                ),
             )
 
         # Por el constructor, SIN cambiar_estado(): se copia lo guardado (no
@@ -601,7 +638,7 @@ class ConsultaDAO(BaseDAO):
                     motivo=fila["motivo"],
                     valor_base=fila["valor_base"],
                     veterinario=self._buscar(veterinarios, fila["id_veterinario"]),
-                    detalle=detalle_de.get(fila["id_consulta"]),
+                    detalles=detalle_de.get(fila["id_consulta"], ()),
                     estado=self._texto_a_estado(fila["estado"]),
                     id_consulta=fila["id_consulta"],
                 ),
@@ -613,9 +650,7 @@ class ConsultaDAO(BaseDAO):
     def _buscar(mapa: dict[int, T], clave: int) -> T:
         """mapa[clave], o PersistenciaError si falta (BD modificada a mano)."""
         if clave not in mapa:
-            raise PersistenciaError(
-                DATO_DANADO
-            )
+            raise PersistenciaError(DATO_DANADO)
         return mapa[clave]
 
     @staticmethod

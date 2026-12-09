@@ -7,8 +7,15 @@ Pantalla de CONSULTAS. Flujo de una atención:
 from datetime import date
 
 from exceptions import ServicioExternoError, VetCareError
-from models import Consulta, EstadoConsulta, Mascota, Propietario, RecetaMedica
-from services import ClinicaService, DolarService
+from models import Consulta, EstadoConsulta, RecetaMedica
+from services import (
+    ConsultaService,
+    DolarService,
+    FarmaciaService,
+    MascotaService,
+    ServiciosClinica,
+    VeterinarioService,
+)
 from screens.dolar_screen import mostrar_total_en_dolares
 from screens.farmacia_screen import mostrar_tabla_medicamentos
 from screens.veterinarios_screen import nombres_especialidades
@@ -30,6 +37,8 @@ from utils.mensajes import (
     PEDIR_ID_MEDICAMENTO,
     PEDIR_ID_VETERINARIO,
     SELECCIONE_OPCION,
+    TIPO_FERIADO,
+    TIPO_FERIADO_IRRENUNCIABLE,
     VOLVER_MENU_PRINCIPAL,
 )
 
@@ -53,25 +62,11 @@ def mostrar_menu_consultas() -> None:
 # ----------------------------------------------------------------------
 # AYUDANTES DE ESTA PANTALLA (solo muestran o eligen datos)
 # ----------------------------------------------------------------------
-def duenos_y_mascotas_por_consulta(
-    servicio: ClinicaService,
-) -> dict[int, tuple[Propietario, Mascota]]:
-    """{N° de consulta: (dueño, mascota)}, recorriendo desde el propietario
-    (las relaciones van en un solo sentido)."""
-    resultado: dict[int, tuple[Propietario, Mascota]] = {}
-    for p in servicio.listar_propietarios():
-        for m in p.mascotas:
-            for c in m.consultas:
-                if c.id_consulta is not None:
-                    resultado[c.id_consulta] = (p, m)
-    return resultado
-
-
 def mostrar_tabla_consultas(
-    servicio: ClinicaService, consultas: list[Consulta]
+    servicio: ConsultaService, consultas: list[Consulta]
 ) -> None:
     """Tabla de consultas con mascota, veterinario y estado."""
-    fichas = duenos_y_mascotas_por_consulta(servicio)
+    fichas = servicio.duenos_y_mascotas_de(consultas)
     print(
         f"\n{'N°':<4} | {'FECHA':<10} | {'MASCOTA':<12} | "
         f"{'VETERINARIO':<18} | {'ESTADO':<11}"
@@ -88,13 +83,11 @@ def mostrar_tabla_consultas(
 
 
 def elegir_consulta(
-    servicio: ClinicaService, *estados: EstadoConsulta
+    servicio: ConsultaService, *estados: EstadoConsulta
 ) -> Consulta | None:
     """Muestra las consultas de esos estados, pide un N° y devuelve la
-    consulta o None (ya avisó). El filtro es visual: el servicio igual revisa."""
-    consultas = servicio.listar_consultas()
-    if estados:
-        consultas = [c for c in consultas if c.estado in estados]
+    consulta o None (ya avisó). Filtra la BD; el servicio igual revisa."""
+    consultas = servicio.listar_consultas(*estados)
     if not consultas:
         print("\nNo hay consultas para esta opción.")
         return None
@@ -108,7 +101,7 @@ def elegir_consulta(
 
 def mostrar_recetas(consulta: Consulta) -> None:
     """Muestra la receta: cada línea es un RecetaMedica y su N° es su ID."""
-    lineas = consulta.detalle.recetas if consulta.detalle else []
+    lineas = consulta.detalle.recetas if consulta.tiene_detalle() else []
     print(f"\nReceta ({len(lineas)} medicamento(s)):")
     if not lineas:
         print("   (sin medicamentos)")
@@ -122,9 +115,9 @@ def mostrar_recetas(consulta: Consulta) -> None:
         print(f"          Indicación: {r.instrucciones}")
 
 
-def mostrar_desglose(servicio: ClinicaService, consulta: Consulta) -> None:
+def mostrar_desglose(servicio: ConsultaService, consulta: Consulta) -> None:
     """Como una boleta: atención + medicamentos = total."""
-    total = servicio.calcular_costo_consulta(consulta.id_consulta or 0)
+    total = servicio.calcular_costo_consulta(consulta.id_consulta)
     # Antes de completar, el total es un presupuesto
     completada = consulta.estado == EstadoConsulta.COMPLETADA
     etiqueta = "TOTAL COBRADO" if completada else "TOTAL (presupuesto)"
@@ -136,9 +129,9 @@ def mostrar_desglose(servicio: ClinicaService, consulta: Consulta) -> None:
     print(f"{etiqueta:<22}: {formatear_pesos(total)}")
 
 
-def mostrar_ficha_consulta(servicio: ClinicaService, consulta: Consulta) -> None:
+def mostrar_ficha_consulta(servicio: ConsultaService, consulta: Consulta) -> None:
     """Ficha completa: dueño, mascota, diagnóstico, receta y total."""
-    ficha = duenos_y_mascotas_por_consulta(servicio).get(consulta.id_consulta or 0)
+    ficha = servicio.duenos_y_mascotas_de([consulta]).get(consulta.id_consulta)
     print(f"\nConsulta N° {consulta.id_consulta} - {consulta.estado.value}")
     print(f"Fecha        : {formatear_fecha(consulta.fecha_consulta)}")
     if ficha:
@@ -148,7 +141,7 @@ def mostrar_ficha_consulta(servicio: ClinicaService, consulta: Consulta) -> None
         print(f"Mascota      : {mascota.nombre} ({mascota.especie.nombre_especie})")
     print(f"Veterinario  : {consulta.veterinario.nombre_completo}")
     print(f"Motivo       : {consulta.motivo}")
-    if consulta.detalle:
+    if consulta.tiene_detalle():
         print(f"Diagnóstico  : {consulta.detalle.diagnostico}")
         print(f"Tratamiento  : {consulta.detalle.tratamiento}")
         mostrar_recetas(consulta)
@@ -157,7 +150,7 @@ def mostrar_ficha_consulta(servicio: ClinicaService, consulta: Consulta) -> None
 
 def buscar_receta(consulta: Consulta, id_receta: int) -> RecetaMedica | None:
     """La línea de receta con ese N° (solo para MOSTRAR sus valores)."""
-    if consulta.detalle:
+    if consulta.tiene_detalle():
         for r in consulta.detalle.recetas:
             if r.id_receta_medica == id_receta:
                 return r
@@ -167,7 +160,7 @@ def buscar_receta(consulta: Consulta, id_receta: int) -> RecetaMedica | None:
 # ----------------------------------------------------------------------
 # SUBFLUJOS DEL MENÚ DE CONSULTAS
 # ----------------------------------------------------------------------
-def subflujo_listar(servicio: ClinicaService) -> None:
+def subflujo_listar(servicio: ConsultaService) -> None:
     """Opción 1: tabla de todas las consultas."""
     mostrar_titulo(SECCION, "Listado de consultas")
     consultas = servicio.listar_consultas()
@@ -178,12 +171,16 @@ def subflujo_listar(servicio: ClinicaService) -> None:
     pausar()
 
 
-def subflujo_agendar(servicio: ClinicaService) -> None:
+def subflujo_agendar(
+    servicio: ConsultaService,
+    mascotas_srv: MascotaService,
+    veterinarios: VeterinarioService,
+) -> None:
     """Opción 2: mascota, veterinario que la atiende, fecha, motivo y valor."""
     mostrar_titulo(SECCION, "Agendar consulta")
 
     # 1. Mascota
-    mascotas = servicio.listar_mascotas()
+    mascotas = mascotas_srv.listar_mascotas()
     if not mascotas:
         print("\nPrimero debe registrar una mascota.")
         pausar()
@@ -191,17 +188,15 @@ def subflujo_agendar(servicio: ClinicaService) -> None:
     print("\nMascotas:")
     for m in mascotas:
         print(f"   [ID {m.id_mascota}] {m.nombre} ({m.especie.nombre_especie})")
-    mascota = servicio.buscar_mascota_por_id(pedir_entero(PEDIR_ID_MASCOTA))
+    mascota = mascotas_srv.buscar_mascota_por_id(pedir_entero(PEDIR_ID_MASCOTA))
     if mascota is None:
         print("\n[!] No existe esa mascota.")
         pausar()
         return
 
-    # 2. Solo los vets que atienden esa especie (ayuda visual)
+    # 2. Solo los vets que atienden esa especie (los filtra la BD)
     especie = mascota.especie
-    aptos = [
-        v for v in servicio.listar_veterinarios() if v.puede_atender_especie(especie)
-    ]
+    aptos = veterinarios.listar_veterinarios_que_atienden(especie.id_especie)
     if not aptos:
         print(f"\n[!] Ningún veterinario atiende la especie {especie.nombre_especie}.")
         print("    Asígnela primero en el menú Veterinarios.")
@@ -245,7 +240,7 @@ def subflujo_agendar(servicio: ClinicaService) -> None:
 
 
 def preguntar_si_es_feriado(
-    servicio: ClinicaService, fecha: date
+    servicio: ConsultaService, fecha: date
 ) -> bool | None:
     """Si la fecha es feriado, pregunta si se agenda igual (API 3).
     Devuelve True = sí (confirmado), False = no es feriado o no se pudo
@@ -259,7 +254,7 @@ def preguntar_si_es_feriado(
         return False
     if feriado is None:
         return False
-    tipo = "feriado irrenunciable" if feriado.irrenunciable else "feriado"
+    tipo = TIPO_FERIADO_IRRENUNCIABLE if feriado.irrenunciable else TIPO_FERIADO
     print(f"\n[!] El {formatear_fecha(fecha)} es {tipo}: {feriado.nombre}.")
     if pedir_confirmacion("¿Hay quien atienda ese día? ¿Agendar igual?"):
         return True
@@ -267,7 +262,7 @@ def preguntar_si_es_feriado(
 
 
 def subflujo_ver_detalle(
-    servicio: ClinicaService, servicio_dolar: DolarService
+    servicio: ConsultaService, servicio_dolar: DolarService
 ) -> None:
     """Opción 3: ficha de la consulta + total en dólares."""
     mostrar_titulo(SECCION, "Detalle de consulta")
@@ -276,12 +271,12 @@ def subflujo_ver_detalle(
         mostrar_ficha_consulta(servicio, consulta)
         # Dólares solo aquí (no en el submenú de receta, que se redibuja en
         # cada cambio y pediría el dólar de más)
-        total = servicio.calcular_costo_consulta(consulta.id_consulta or 0)
+        total = servicio.calcular_costo_consulta(consulta.id_consulta)
         mostrar_total_en_dolares(servicio_dolar, total)
     pausar()
 
 
-def subflujo_iniciar_atencion(servicio: ClinicaService) -> None:
+def subflujo_iniciar_atencion(servicio: ConsultaService) -> None:
     """Opción 4: registra el diagnóstico y pasa a EN_ATENCION."""
     mostrar_titulo(SECCION, "Iniciar atención")
     consulta = elegir_consulta(servicio, EstadoConsulta.AGENDADA)
@@ -303,7 +298,7 @@ def subflujo_iniciar_atencion(servicio: ClinicaService) -> None:
     pausar()
 
 
-def subflujo_completar(servicio: ClinicaService) -> None:
+def subflujo_completar(servicio: ConsultaService) -> None:
     """Opción 6: muestra la ficha y, confirmando, cobra y descuenta stock."""
     mostrar_titulo(SECCION, "Completar consulta")
     consulta = elegir_consulta(servicio, EstadoConsulta.EN_ATENCION)
@@ -330,7 +325,7 @@ def subflujo_completar(servicio: ClinicaService) -> None:
     pausar()
 
 
-def subflujo_cancelar(servicio: ClinicaService) -> None:
+def subflujo_cancelar(servicio: ConsultaService) -> None:
     """Opción 7: cancela una consulta AGENDADA o EN_ATENCION."""
     mostrar_titulo(SECCION, "Cancelar consulta")
     consulta = elegir_consulta(
@@ -357,9 +352,11 @@ def subflujo_cancelar(servicio: ClinicaService) -> None:
 # ----------------------------------------------------------------------
 # SUBMENÚ DE LA RECETA (de UNA consulta EN_ATENCION)
 # ----------------------------------------------------------------------
-def receta_agregar(servicio: ClinicaService, consulta: Consulta) -> None:
+def receta_agregar(
+    servicio: ConsultaService, farmacia: FarmaciaService, consulta: Consulta
+) -> None:
     """Agrega un medicamento a la receta (avisa si hoy falta stock)."""
-    medicamentos = servicio.listar_medicamentos()
+    medicamentos = farmacia.listar_medicamentos()
     if not medicamentos:
         print("\nNo hay medicamentos registrados (menú Farmacia).")
         return
@@ -385,7 +382,7 @@ def receta_agregar(servicio: ClinicaService, consulta: Consulta) -> None:
         print(f"[!] Aviso: hoy hay {stock} en stock. Reponga antes de completar.")
 
 
-def receta_modificar(servicio: ClinicaService, consulta: Consulta) -> None:
+def receta_modificar(servicio: ConsultaService, consulta: Consulta) -> None:
     """Cambia cantidad o indicación de una línea (Enter = mantener)."""
     id_receta = pedir_entero("\nN° de la línea a modificar: ")
     receta = buscar_receta(consulta, id_receta)
@@ -405,7 +402,7 @@ def receta_modificar(servicio: ClinicaService, consulta: Consulta) -> None:
         print(f"\n[OK] Línea N° {id_receta} modificada.")
 
 
-def receta_anular(servicio: ClinicaService, consulta: Consulta) -> None:
+def receta_anular(servicio: ConsultaService, consulta: Consulta) -> None:
     """Quita una línea de la receta (pide confirmación)."""
     id_receta = pedir_entero("\nN° de la línea a quitar: ")
     receta = buscar_receta(consulta, id_receta)
@@ -423,7 +420,7 @@ def receta_anular(servicio: ClinicaService, consulta: Consulta) -> None:
         print(f"\n[OK] {nombre} quitado de la receta.")
 
 
-def subflujo_recetas(servicio: ClinicaService) -> None:
+def subflujo_recetas(servicio: ConsultaService, farmacia: FarmaciaService) -> None:
     """Opción 5: submenú para agregar, modificar o quitar medicamentos."""
     mostrar_titulo(SECCION, "Receta de una consulta")
     consulta = elegir_consulta(servicio, EstadoConsulta.EN_ATENCION)
@@ -442,7 +439,7 @@ def subflujo_recetas(servicio: ClinicaService) -> None:
     id_consulta = consulta.id_consulta
     while True:
         # Se relee en cada vuelta: muestra el último cambio (y el de otra ventana)
-        leida = servicio.buscar_consulta_por_id(id_consulta or 0)
+        leida = servicio.buscar_consulta_por_id(id_consulta)
         if leida is None or not leida.puede_modificar_recetas():
             print("\n[!] La consulta ya no está EN_ATENCION (cambió en otra ventana).")
             pausar()
@@ -461,7 +458,7 @@ def subflujo_recetas(servicio: ClinicaService) -> None:
         if opcion == 0:
             return
         if opcion == 1:
-            receta_agregar(servicio, consulta)
+            receta_agregar(servicio, farmacia, consulta)
         elif opcion == 2:
             receta_modificar(servicio, consulta)
         else:
@@ -473,9 +470,11 @@ def subflujo_recetas(servicio: ClinicaService) -> None:
 # BUCLE DEL MENÚ
 # ----------------------------------------------------------------------
 def ejecutar_submenu_consultas(
-    servicio: ClinicaService, servicio_dolar: DolarService
+    servicios: ServiciosClinica, servicio_dolar: DolarService
 ) -> None:
-    """Bucle del menú de consultas hasta elegir 0."""
+    """Bucle del menú de consultas hasta elegir 0. Recibe los servicios de la
+    clínica: agendar lista mascotas y veterinarios; la receta, medicamentos."""
+    servicio = servicios.consultas
     while True:
         mostrar_menu_consultas()
         opcion = pedir_opcion(SELECCIONE_OPCION, 0, 7)
@@ -483,13 +482,13 @@ def ejecutar_submenu_consultas(
         if opcion == 1:
             subflujo_listar(servicio)
         elif opcion == 2:
-            subflujo_agendar(servicio)
+            subflujo_agendar(servicio, servicios.mascotas, servicios.veterinarios)
         elif opcion == 3:
             subflujo_ver_detalle(servicio, servicio_dolar)
         elif opcion == 4:
             subflujo_iniciar_atencion(servicio)
         elif opcion == 5:
-            subflujo_recetas(servicio)
+            subflujo_recetas(servicio, servicios.farmacia)
         elif opcion == 6:
             subflujo_completar(servicio)
         elif opcion == 7:

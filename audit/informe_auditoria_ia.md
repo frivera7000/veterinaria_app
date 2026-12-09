@@ -4,7 +4,7 @@
 **Rol:** Auditor Senior de Ciberseguridad y Especialista en Arquitectura de Software Python  
 **Estándares de Referencia:** OWASP Top 10:2021 | MITRE CWE (Common Weakness Enumeration)  
 **Herramienta de IA:** Claude Code (modelo Claude Opus 5.5, Anthropic), ejecutado sobre la carpeta del proyecto, con los prompts del Anexo A  
-**Fecha:** 2026-12-07 (actualizado el 2026-12-08 con el prompt de la Semana 13)  
+**Fecha:** 2026-12-07 (actualizado el 2026-12-08 con el prompt de la Semana 13 y re-auditado el 2026-12-09 después de las últimas correcciones, Anexo E)  
 **Verificación humana:** Fer (Anexo D)  
 
 ---
@@ -13,15 +13,15 @@
 
 | ID | Línea o Función Afectada | Categoría de Seguridad (OWASP / CWE) | Nivel de Severidad | Justificación Técnica del Riesgo |
 | :---: | :--- | :--- | :---: | :--- |
-| **#1** | **Línea 103**<br>`main.py` → `main()`<br>**Línea 109**<br>`screens/menu_principal_screen.py` → `iniciar_menu_principal()` | **OWASP A01:2021** – Broken Access Control<br>**OWASP A07:2021** – Identification and Authentication Failures<br>**CWE-306**: Missing Authentication for Critical Function<br>**CWE-862**: Missing Authorization | **MEDIA** | El programa no pide identificarse. Cualquier persona frente al equipo puede eliminar propietarios, cambiar precios o cancelar consultas. No hay roles (recepción, veterinario, farmacia). Requiere acceso físico al equipo, por eso no es ALTA. |
-| **#2** | `services/clinica_service.py` (todas las operaciones que cambian datos) | **OWASP A09:2021** – Security Logging and Monitoring Failures<br>**CWE-778**: Insufficient Logging | **MEDIA** | No queda registro de qué se cambió ni cuándo (precio actualizado, mascota eliminada, consulta cancelada). Los errores solo se muestran en pantalla y se pierden al cerrarla. Ante un incidente no hay cómo reconstruir lo ocurrido. |
+| **#1** | **Línea 111**<br>`main.py` → `main()`<br>**Línea 109**<br>`screens/menu_principal_screen.py` → `iniciar_menu_principal()` | **OWASP A01:2021** – Broken Access Control<br>**OWASP A07:2021** – Identification and Authentication Failures<br>**CWE-306**: Missing Authentication for Critical Function<br>**CWE-862**: Missing Authorization | **MEDIA** | El programa no pide identificarse. Cualquier persona frente al equipo puede eliminar propietarios, cambiar precios o cancelar consultas. No hay roles (recepción, veterinario, farmacia). Requiere acceso físico al equipo, por eso no es ALTA. |
+| **#2** | `services/` (todas las operaciones que cambian datos) | **OWASP A09:2021** – Security Logging and Monitoring Failures<br>**CWE-778**: Insufficient Logging | **MEDIA** | No queda registro de qué se cambió ni cuándo (precio actualizado, mascota eliminada, consulta cancelada). Los errores solo se muestran en pantalla y se pierden al cerrarla. Ante un incidente no hay cómo reconstruir lo ocurrido. |
 | **#3** | **Líneas 71 y 118**<br>`clientes/cliente_http.py` → `obtener_json()` / `_leer_json()` | **OWASP A05:2021** – Security Misconfiguration<br>**CWE-770**: Allocation of Resources Without Limits or Throttling | **BAJA** | La respuesta de la API se descargaba y se leía completa, sin tope de tamaño. Una API comprometida o con fallas podría enviar una respuesta enorme y agotar la memoria. Las respuestas reales pesan entre 0,9 y 1,8 KB. |
 | **#4** | **Líneas 71 y 109**<br>`clientes/cliente_http.py` → `obtener_json()` / `_revisar_url_final()` | **OWASP A02:2021** – Cryptographic Failures<br>**CWE-319**: Cleartext Transmission of Sensitive Information | **BAJA** | Solo se revisaba que la URL **inicial** fuera `https://`. `requests` sigue redirecciones por defecto (`allow_redirects=True`, comprobado en su código), así que una redirección a `http://` se seguía sin cifrado. Hoy ninguna API redirige. |
-| **#5** | **Línea 24**<br>`dao/propietario_dao.py` (tabla `PROPIETARIO`) y tabla `VETERINARIO`, archivo `database/clinica_vetcare.db` | **OWASP A02:2021** – Cryptographic Failures<br>**CWE-312**: Cleartext Storage of Sensitive Information | **BAJA** | RUT, nombre, teléfono y correo se guardan sin cifrar (datos personales, Ley 19.628). Mitigado en parte: el archivo es local y Git lo excluye. Quien copie el archivo puede leerlo con cualquier visor de SQLite. |
+| **#5** | **Línea 24**<br>`dao/propietario_dao.py` (tabla `PROPIETARIO`) y tabla `VETERINARIO`, archivo `database/clinica_vetcare.db` | **OWASP A02:2021** – Cryptographic Failures<br>**CWE-312**: Cleartext Storage of Sensitive Information | **BAJA** | RUT, nombre, teléfono y correo se guardan sin cifrar (datos personales, Ley 19.628). Mitigado en parte: el archivo es local, Git lo excluye y el que se entrega aparte solo tiene datos de demostración ficticios. Quien copie el archivo puede leerlo con cualquier visor de SQLite. |
 | **#6** | **Líneas 5 y 6**<br>`requirements.txt` | **OWASP A06:2021** – Vulnerable and Outdated Components<br>**CWE-1104**: Use of Unmaintained Third Party Components | **BAJA** | Las versiones están fijadas (`requests==2.34.2`, `urllib3==2.8.0`...), lo que es correcto. Faltaba un escaneo automático de vulnerabilidades conocidas (CVE) de esas versiones. |
 | **#7** | **Línea 118**<br>`clientes/cliente_http.py` → `_leer_json()` | **OWASP A05:2021** – Security Misconfiguration<br>**CWE-400**: Uncontrolled Resource Consumption | **BAJA** | El `timeout` de `requests` limita cada lectura, no la respuesta completa. Un servidor que envía la respuesta muy lenta, sin pasar nunca el timeout entre un pedazo y el siguiente, deja al programa esperando. Si envía un byte justo antes de que se cumplan los 3 s, la espera **no tiene un límite práctico** y el menú queda congelado. El tope de 1 MB (#3) no ayuda, porque mide tamaño y no tiempo. |
 
-**No se encontraron vulnerabilidades CRÍTICAS ni ALTAS.** Las categorías A03 (Inyección), A08 (Integridad de datos) y A10 (SSRF) se revisaron y están controladas (Anexo C). El estado de cada hallazgo (corregido, resuelto o aceptado) se indica en la sección 2.
+**No se encontraron vulnerabilidades CRÍTICAS ni ALTAS** (tampoco en la re-auditoría del 09-12). Las categorías A03 (Inyección), A08 (Integridad de datos) y A10 (SSRF) se revisaron y están controladas (Anexo C). El estado de cada hallazgo (corregido, resuelto o aceptado) se indica en la sección 2.
 
 ---
 
@@ -54,7 +54,7 @@
 ### Hallazgo 5: Datos personales sin cifrar en la base de datos (CWE-312)
 - **Mecanismo:** SQLite guarda el archivo tal cual en el disco.
 - **Impacto:** si se pierde o se copia el equipo o el archivo, se exponen los datos de los tutores.
-- **Mitigación actual:** `.gitignore` excluye `database/*.db`, así que nunca se sube al repositorio. El programa no muestra el contenido sin pasar por las pantallas.
+- **Mitigación actual:** `.gitignore` excluye `database/*.db`, así que nunca se sube al repositorio. El `.db` que pide la pauta para la defensa se entrega aparte, generado con la opción 9 y solo con datos **ficticios** de demostración. El programa no muestra el contenido sin pasar por las pantallas.
 - **Remediación:** cifrado del disco del equipo (BitLocker) o una base de datos cifrada (SQLCipher). Cifrar campo por campo con Python complicaría las búsquedas por RUT sin una ganancia proporcional.
 - **Estado: Aceptado (mejora futura).**
 
@@ -251,7 +251,7 @@ def configurar_registro(ruta_log: Path) -> None:
     logging.getLogger("vetcare").addHandler(manejador)
     logging.getLogger("vetcare").setLevel(logging.INFO)
 
-# En ClinicaService, después de guardar (solo IDs: sin RUT, nombres ni la clave)
+# En cada servicio, después de guardar (solo IDs: sin RUT, nombres ni la clave)
 registro = logging.getLogger("vetcare.servicio")
 registro.info("Precio actualizado: medicamento %s", id_medicamento)
 registro.info("Propietario eliminado: id %s", id_propietario)
@@ -267,7 +267,7 @@ registro.info("Propietario eliminado: id %s", id_propietario)
 | **Trazabilidad (#2)** | Sin registro de operaciones | `logs/vetcare.log` con eventos: usuario e IDs, sin datos personales (mejora futura, junto con #1) |
 | **Tamaño de respuesta HTTP (#3)** | Se leía completa, sin tope | **Aplicado:** lectura por partes con tope de 1 MB, conexión cerrada siempre |
 | **Cifrado de extremo a extremo (#4)** | https solo en la URL inicial | **Aplicado:** https también en la URL final, después de redirigir |
-| **Datos personales en disco (#5)** | SQLite sin cifrar, fuera de Git | Cifrado del disco o SQLCipher (mejora futura) |
+| **Datos personales en disco (#5)** | SQLite sin cifrar, fuera de Git (el entregado, solo con datos ficticios) | Cifrado del disco o SQLCipher (mejora futura) |
 | **Dependencias (#6)** | Versiones fijadas, sin escaneo | **Aplicado:** `pip-audit` sin vulnerabilidades (07-12-2026); repetir antes de cada entrega |
 | **Tiempo total de una respuesta (#7)** | Timeout por lectura, sin límite total | **Aplicado:** plazo total de 10 s medido con `time.monotonic()` |
 
@@ -290,7 +290,7 @@ Los hallazgos son 7:
   - #6 ya está resuelto: `pip-audit` no encontró vulnerabilidades en las dependencias.
   - #7, el plazo total de lectura, salió del prompt de la Semana 13 y **ya está corregido**, con tests.
 
-**Dictamen:** apto para su uso en el contexto evaluado (un solo puesto, consola). #3, #4 y #7 ya están corregidos y #6 está resuelto. #1, #2 y #5 son requisitos para una versión multiusuario o web.
+**Dictamen:** apto para su uso en el contexto evaluado (un solo puesto, consola). #3, #4 y #7 ya están corregidos y #6 está resuelto. #1, #2 y #5 son requisitos para una versión multiusuario o web. La re-auditoría del 09-12 (Anexo E) confirmó que las últimas correcciones no abrieron vulnerabilidades nuevas en el código.
 
 ---
 
@@ -347,9 +347,10 @@ En lugar del código de ejemplo de la clase (`GestorVeterinariaInseguro`) se ent
 | 2 | Lectura de las piezas que tocan el exterior | `clientes/cliente_http.py` (internet), `database/conexion.py` y `dao/` (SQL), `config/configuracion.py` (secretos), `main.py` (manejo final de errores) |
 | 3 | Pruebas de comportamiento de las librerías (no suposiciones) | Script que provoca un `ConnectionError` de `requests` con `params={"key": ...}`: **el mensaje del error incluye la URL con la clave**. Lectura de `requests.Session.get`: usa `allow_redirects=True` por defecto |
 | 4 | Revisión de las respuestas reales de las APIs | `api.boostr.cl` y `api.weatherapi.com`: 200, **0 redirecciones**, 1.825 y 898 bytes. `mindicador.cl`: caído durante la revisión (timeout) |
-| 5 | Revisión de lo que se sube a Git | `git check-ignore`: `.env` y `database/clinica_vetcare.db` están excluidos |
+| 5 | Revisión de lo que se sube a Git | `git check-ignore`: `.env` y `database/clinica_vetcare.db` están excluidos. El `.db` poblado que pide la pauta se entrega aparte |
 | 6 | Contraste con la evidencia automatizada | 684 tests (`py -m unittest`), incluidos los de inyección SQL, de la clave y de los mensajes sin detalles técnicos |
 | 7 | Prompt 1 sobre el consumo web (2026-12-08) | Servidor local "por goteo": envía la respuesta de a poco, medio segundo cada pedazo. Con `requests.get(..., timeout=1, stream=True)` la lectura duró **4,0 s y terminó sin error**. El `timeout` de requests vale para **cada lectura**, no para la petición completa (origen del hallazgo #7) |
+| 8 | Re-auditoría con el prompt 2 (2026-12-09) | Sobre lo que cambió con las últimas correcciones: `dao/`, `services/`, `models/`, `utils/`, `screens/`, y `main.py`. Mismas búsquedas del paso 1, `git diff` contra la versión auditada, `pip-audit` de nuevo y 715 tests. Resultado en el Anexo E |
 
 ### A.3 Escala de severidad
 
@@ -399,7 +400,7 @@ Cada control se comprobó en el código y tiene al menos un test automatizado qu
 | **A08** – CWE-502 / CWE-915 Deserialización y asignación masiva | Solo JSON (nunca `pickle`). Los decimales se leen como `Decimal` exacto. El mapeo es manual con `.get()` y nunca `Clase(**datos)`. El modelo valida el contenido, y si un elemento viene malo se rechaza todo | `tests/test_mindicador_cliente.py`, `test_weatherapi_cliente.py`, `test_feriados_cliente.py` |
 | **A10** – CWE-918 SSRF | Las 3 URLs son constantes del código y ningún dato del usuario decide el servidor de destino | `clientes/*_cliente.py` (`URL_DOLAR`, `URL_CLIMA_ACTUAL`, `URL_FERIADOS`) |
 | **A04** – CWE-362 / CWE-841 Diseño e integridad | Completar una consulta es **una** transacción (estado, stock y precios). El stock se descuenta con `stock = stock - ? WHERE stock >= ?`, sin actualización perdida entre dos ventanas. La BD repite las reglas con tablas `STRICT`, `CHECK` y `FOREIGN KEY` | `tests/test_consulta_dao.py`, `tests/test_clinica_service.py` |
-| **A04** – CWE-20 Validación de entradas | Las validaciones de formato están en `models/validaciones.py`, con topes de largo y de valores. El RUT se valida con su dígito verificador. La comuna se busca en un catálogo de 346 comunas oficiales | `tests/test_clinica_service.py` (`TestTextosYTopes`), `tests/test_comunas.py` |
+| **A04** – CWE-20 Validación de entradas | Las validaciones de formato están en `utils/validaciones.py`, con topes de largo y de valores. El RUT se valida con su dígito verificador. La comuna se busca en un catálogo de 346 comunas oficiales | `tests/test_clinica_service.py` (`TestTextosYTopes`), `tests/test_comunas.py` |
 
 ---
 
@@ -416,4 +417,47 @@ La IA propone y la persona comprueba. Cada hallazgo se verifica a mano antes de 
 | #5 | Que el .db se lee sin clave | Abrir `database/clinica_vetcare.db` con un visor de SQLite | [X] Confirmado [ ] Falso positivo | |
 | #6 | Que el escaneo no encuentra vulnerabilidades | `pip-audit -r requirements.txt` | [X] Corrección verificada | Resuelto |
 | #7 | Que el timeout no limita el tiempo total, y que ahora el plazo corta | Servidor de prueba "por goteo" (paso 7 del Anexo A.2): con `timeout=1` tarda 4 s sin error. Después: `py -m unittest tests.test_cliente_http -v` (`test_h07_...`) | [X] Confirmado [X] Corrección verificada | Corregido |
-| Controles | Que los controles del Anexo C funcionan | `py -m unittest -v` (693 tests en OK) | [x] Verificado | |
+| Re-auditoría | Que los controles nuevos del Anexo E funcionan y `pip-audit` sigue limpio | `py -m unittest -v` y `pip-audit -r requirements.txt` | [x] Verificado | |
+| Controles | Que los controles del Anexo C funcionan | `py -m unittest -v` (720 tests en OK) | [x] Verificado ||
+
+---
+
+## ANEXO E. RE-AUDITORÍA DEL 2026-12-09
+
+**Motivo:** después de la auditoría se aplicaron correcciones que cambiaron buena parte del código. Se volvió a pasar el **prompt 2** (Anexo A.1), tal cual, sobre lo que cambió. Lo ya auditado no se borra: así queda la evidencia de antes y de después.
+
+**Qué cambió desde la auditoría:**
+- `ClinicaService` se separó en 6 servicios por tema (`services/`), cada uno con solo los DAO que necesita.
+- Los DAO dejaron `@contextmanager` y traducen los errores con `_traducir_error()`. Hay SQL nuevo: `IN (SELECT value FROM json_each(?))`, `COUNT` y filtros `WHERE` que antes se hacían en Python.
+- Los modelos tienen el ID obligatorio y no usan `None`; los datos nuevos se limpian con `validar_datos()` antes del `INSERT`.
+- `validaciones.py` y `comunas.py` pasaron a `utils/`; textos repetidos en `utils/mensajes.py`.
+- El `.db` poblado se entrega aparte; en Git sigue excluido (`git check-ignore` lo confirma).
+
+**Sin cambios de fondo** (solo tipos y comentarios, unas 50 líneas): `clientes/`, `config/` y los servicios de dólar, clima, feriados y auditoría. `clientes/cliente_http.py`, donde están las correcciones #3, #4 y #7, no cambió. Por eso no se repitió el prompt 1.
+
+**Estado de los hallazgos anteriores:**
+
+| ID | Estado el 09-12 |
+| :---: | :--- |
+| #1 | Sigue igual (Aceptado). Línea de `main()` actualizada en la tabla (103 → 111) |
+| #2 | Sigue igual (Aceptado). Ahora afecta a los 6 servicios de `services/` |
+| #3, #4, #7 | Siguen corregidos: `cliente_http.py` no cambió y sus tests pasan |
+| #5 | Sigue Aceptado. El `.db` sigue fuera de Git y el que se entrega aparte solo tiene datos ficticios |
+| #6 | Sigue Resuelto: `pip-audit -r requirements.txt` repetido el 09-12, "No known vulnerabilities found" |
+
+**Hallazgos nuevos:** ninguno.
+
+**Controles nuevos verificados sin hallazgo:**
+
+| OWASP / CWE | Control | Evidencia |
+| :--- | :--- | :--- |
+| **A03** – CWE-89 | Las listas de IDs y de estados viajan como **un** dato JSON en un solo `?` (`json_each(?)`); el SQL es fijo sin importar la cantidad. El revisor con `ast` sigue aprobando los 10 archivos de `dao/` | `test_ningun_sql_se_arma_pegando_texto`, `test_ids_raros_o_ataques_no_traen_nada_ni_cierran_el_programa` |
+| **A01** – CWE-285 / falla abierta | Una lista sin IDs válidos **no** se convierte en "sin filtro": `listar_por_ids`, `agrupar_por_consulta` y `listar_por_estados` devuelven vacío sin ir a la BD. Si no, una lista vacía traería **todos** los registros | `_ids_en_json()` descarta lo que no es ID y devuelve `None`; los DAO revisan ese `None` antes de consultar |
+| **A09** – CWE-209 | `_traducir_error()` devuelve mensajes sin detalles de SQLite; el error original queda en `__cause__` (`raise ... from error`) | `test_error_de_bd_no_muestra_detalles_tecnicos` |
+| **A04** – CWE-20 | Los datos nuevos pasan por `validar_datos()` del modelo **antes** del `INSERT`; un dato inválido no llega a la BD ni gasta un ID | `test_datos_invalidos_no_llegan_a_la_bd` (en los tests de los DAO de consultas, mascotas y propietarios) |
+| **A04** – mínimo privilegio | Cada pantalla recibe solo los servicios que usa, y cada servicio solo sus DAO. Ninguna pantalla habla con un DAO | Firmas de `screens/` y `services/` |
+| **A05** – CWE-396 | Sin `except Exception` fuera del punto de entrada (`main.py`, última barrera) ni `except:` vacíos en el código revisado | Búsqueda en `dao/`, `services/`, `models/`, `utils/`, `screens/`, `database/` |
+
+**Observación sin severidad (corregida):** la demo y los tests usaban correos de un dominio real (`ana.perez@gmail.com`), que podrían ser de una persona real. Se cambiaron a `@example.com`, dominio reservado para ejemplos (RFC 2606), y se regeneró el `.db` entregado.
+
+**Dictamen de la re-auditoría:** las correcciones **no introdujeron vulnerabilidades en el código**; agregaron controles (filtros en la BD sin falla abierta, validación antes del `INSERT`). No hay hallazgos nuevos.

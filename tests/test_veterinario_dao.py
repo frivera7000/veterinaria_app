@@ -8,20 +8,20 @@ porque las tablas intermedias apuntan a ellos con sus FK.
 import sqlite3
 import tempfile
 import unittest
-from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
 from dao import EspecialidadDAO, EspecieDAO, VeterinarioDAO
 from database import ConexionDB
 from exceptions import (
+    DatosInvalidosError,
     ElementoDuplicadoError,
     ElementoNoEncontradoError,
     PersistenciaError,
     ReferenciaIntegridadError,
 )
 from models import Especialidad, Veterinario
-from services import ClinicaService
+from services import CatalogoService
 
 RUT_1, RUT_2, RUT_3 = "87654321-4", "7654321-6", "11111111-1"
 GENERAL, CIRUGIA, EXOTICOS = 1, 2, 3
@@ -36,7 +36,7 @@ class ConexionQueCuenta(ConexionDB):
         self.selects: list[str] = []
 
     @contextmanager
-    def obtener_conexion(self) -> Iterator[sqlite3.Connection]:
+    def obtener_conexion(self):
         with super().obtener_conexion() as conn:
             conn.set_trace_callback(self._anotar)
             yield conn
@@ -53,10 +53,10 @@ class BaseVeterinarioDAO(unittest.TestCase):
         # Padres antes que hijos: los catálogos primero (sus tablas y datos)
         self.especialidades = EspecialidadDAO(self.conexion)
         self.especialidades.cargar_catalogo(
-            ClinicaService.crear_catalogo_especialidades()
+            CatalogoService.crear_catalogo_especialidades()
         )
         self.especies = EspecieDAO(self.conexion)
-        self.especies.cargar_catalogo(ClinicaService.crear_catalogo_especies())
+        self.especies.cargar_catalogo(CatalogoService.crear_catalogo_especies())
         self.dao = VeterinarioDAO(self.conexion)
 
     def tearDown(self) -> None:
@@ -67,13 +67,12 @@ class BaseVeterinarioDAO(unittest.TestCase):
         especialidades = [
             self.especialidades.obtener_por_id_estricto(i) for i in ids_especialidades
         ]
-        veterinario = Veterinario(rut, "José", "Núñez", "912345678", especialidades)
+        veterinario = self.dao.insertar(
+            rut, "José", "Núñez", "912345678", especialidades
+        )
         for id_especie in ids_especies:
-            veterinario.agregar_especie_atendida(
-                self.especies.obtener_por_id_estricto(id_especie)
-            )
-        self.dao.insertar(veterinario)
-        return veterinario
+            self.dao.asignar_especie(veterinario.id_veterinario, id_especie)
+        return self.dao.obtener_por_id_estricto(veterinario.id_veterinario)
 
     def id_de(self, veterinario: Veterinario) -> int:
         assert veterinario.id_veterinario is not None
@@ -154,35 +153,26 @@ class TestInsertar(BaseVeterinarioDAO):
 
     def test_rut_duplicado_no_deja_nada_a_medias(self) -> None:
         self.guardar(RUT_1)
-        repetido = Veterinario(
-            "87.654.321-4",
-            "Otro",
-            "Vet",
-            "987654321",
-            [self.especialidades.obtener_por_id_estricto(CIRUGIA)],
-        )
+        cirugia = self.especialidades.obtener_por_id_estricto(CIRUGIA)
         with self.assertRaises(ElementoDuplicadoError):
-            self.dao.insertar(repetido)
-        self.assertIsNone(repetido.id_veterinario)
+            self.dao.insertar("87.654.321-4", "Otro", "Vet", "987654321", [cirugia])
         self.assertEqual(len(self.dao.listar_todos()), 1)
         self.assertEqual(self.contar_filas("VETERINARIO_ESPECIALIDAD"), 1)
 
     def test_especialidad_que_no_esta_en_la_bd_no_deja_nada_a_medias(self) -> None:
-        # Una especialidad inventada (sin ID): falla la segunda fila, y la
-        # transacción deshace TAMBIÉN el veterinario y la primera especialidad
+        # Una especialidad inventada (ID que no está en la BD): falla la segunda
+        # fila, y la transacción deshace TAMBIÉN el veterinario y la primera
         general = self.especialidades.obtener_por_id_estricto(GENERAL)
-        inventada = Especialidad("INVENTADA", False, False)
-        vet = Veterinario(RUT_1, "Ana", "Pérez", "912345678", [general, inventada])
+        inventada = Especialidad(99, "INVENTADA", False, False)
         with self.assertRaises(PersistenciaError):
-            self.dao.insertar(vet)
-        self.assertIsNone(vet.id_veterinario)
+            self.dao.insertar(RUT_1, "Ana", "Pérez", "912345678", [general, inventada])
         self.assertEqual(self.dao.listar_todos(), [])
         self.assertEqual(self.contar_filas("VETERINARIO_ESPECIALIDAD"), 0)
 
-    def test_no_inserta_dos_veces_el_mismo_objeto(self) -> None:
-        vet = self.guardar()
-        with self.assertRaises(PersistenciaError):
-            self.dao.insertar(vet)
+    def test_sin_especialidades_no_llega_a_la_bd(self) -> None:
+        with self.assertRaises(DatosInvalidosError):
+            self.dao.insertar(RUT_1, "Ana", "Pérez", "912345678", [])
+        self.assertEqual(self.dao.listar_todos(), [])
 
 
 # ======================================================================
@@ -220,6 +210,73 @@ class TestLeer(BaseVeterinarioDAO):
         self.conexion.selects.clear()
         self.assertEqual(len(self.dao.listar_todos()), 20)
         self.assertEqual(len(self.conexion.selects), 3)
+
+    def test_listar_por_ids_trae_solo_esos_con_lo_suyo(self) -> None:
+        # Lo usa ConsultaDAO: solo los vets de las consultas que leyó
+        carlos = self.guardar(RUT_1, (GENERAL,), (PERRO, GATO))
+        self.guardar(RUT_2, (EXOTICOS,), (CONEJO,))
+        luisa = self.guardar(RUT_3, (GENERAL, CIRUGIA), (PERRO,))
+        self.conexion.selects.clear()
+        ids = [self.id_de(luisa), self.id_de(carlos), self.id_de(luisa), 99]
+        leidos = self.dao.listar_por_ids(ids)
+        self.assertEqual(
+            [self.id_de(v) for v in leidos],
+            [carlos.id_veterinario, luisa.id_veterinario],
+        )
+        self.assertEqual(self.ids_especies(leidos[0]), [PERRO, GATO])
+        self.assertEqual(self.ids_especialidades(leidos[1]), [GENERAL, CIRUGIA])
+        # 3 SELECT y los 3 filtran en la BD (ninguno trae a todos)
+        self.assertEqual(len(self.conexion.selects), 3)
+        self.assertTodosFiltran()
+
+    def test_listar_por_especie_lo_filtra_la_bd(self) -> None:
+        carlos = self.guardar(RUT_1, (GENERAL,), (PERRO, GATO))
+        luisa = self.guardar(RUT_2, (EXOTICOS, CIRUGIA), (CONEJO, PERRO))
+        self.guardar(RUT_3, (GENERAL,), (GATO,))
+        self.guardar(self.rut_valido("10000000"), (GENERAL,), ())  # sin especies
+        self.conexion.selects.clear()
+        perros = self.dao.listar_por_especie(PERRO)
+        self.assertEqual(
+            [self.id_de(v) for v in perros], [self.id_de(carlos), self.id_de(luisa)]
+        )
+        # Cada uno con TODO lo suyo, no solo la especie buscada
+        self.assertEqual(self.ids_especies(perros[0]), [PERRO, GATO])
+        self.assertEqual(self.ids_especies(perros[1]), [CONEJO, PERRO])
+        self.assertEqual(self.ids_especialidades(perros[1]), [EXOTICOS, CIRUGIA])
+        self.assertEqual(len(self.conexion.selects), 3)
+        self.assertTodosFiltran()
+
+    def test_listar_por_especie_sin_nadie_o_ids_raros(self) -> None:
+        self.guardar(RUT_1, (GENERAL,), (PERRO,))
+        self.assertEqual(self.dao.listar_por_especie(CONEJO), [])
+        self.assertEqual(self.dao.listar_por_especie(99), [])
+        self.conexion.selects.clear()
+        for raro in ("1 OR 1=1", "' OR '1'='1", True, 1.0, None, 0, 10**20):
+            with self.subTest(id=raro):
+                self.assertEqual(self.dao.listar_por_especie(raro), [])
+        self.assertEqual(self.conexion.selects, [])  # ni siquiera va a la BD
+
+    def test_obtener_uno_no_lee_lo_de_los_demas(self) -> None:
+        carlos = self.guardar(RUT_1, (GENERAL,), (PERRO,))
+        self.guardar(RUT_2, (EXOTICOS,), (CONEJO,))
+        self.conexion.selects.clear()
+        self.assertEqual(self.ids_especies(self.leer(carlos)), [PERRO])
+        self.assertTodosFiltran()
+
+    def assertTodosFiltran(self) -> None:
+        # El registro de SQLite muestra los valores: json_each(NULL) = sin filtro
+        for sql in self.conexion.selects:
+            with self.subTest(sql=sql):
+                self.assertNotIn("json_each(NULL)", sql)
+                self.assertNotIn("NULL IS NULL", sql)
+
+    def test_listar_por_ids_vacio_o_raros_no_va_a_la_bd(self) -> None:
+        self.guardar(RUT_1)
+        self.conexion.selects.clear()
+        for ids in ([], ["1 OR 1=1", "' OR '1'='1", True, 1.0, None, 0, 10**20]):
+            with self.subTest(ids=ids):
+                self.assertEqual(self.dao.listar_por_ids(ids), [])
+        self.assertEqual(self.conexion.selects, [])
 
     @staticmethod
     def rut_valido(cuerpo: str) -> str:
@@ -343,7 +400,7 @@ class TestActualizarYEliminar(BaseVeterinarioDAO):
 
     def test_actualizar_inexistente(self) -> None:
         general = self.especialidades.obtener_por_id_estricto(GENERAL)
-        fantasma = Veterinario(RUT_1, "Ana", "Pérez", "912345678", [general], 99)
+        fantasma = Veterinario(99, RUT_1, "Ana", "Pérez", "912345678", [general])
         with self.assertRaises(ElementoNoEncontradoError):
             self.dao.actualizar(fantasma)
 

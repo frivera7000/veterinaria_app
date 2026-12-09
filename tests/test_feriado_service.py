@@ -45,7 +45,7 @@ def responder_por_anio(anio: int) -> list[Feriado]:
 
 def crear_feriado_service(*feriados: Feriado) -> FeriadoService:
     """FeriadoService SIN internet que solo conoce 'feriados' (sin ninguno =
-    nunca es feriado). Lo usan también los tests de ClinicaService."""
+    nunca es feriado). Lo usan también los tests de ConsultaService."""
     cliente = mock.Mock(spec=FeriadosCliente)
     cliente.obtener_feriados.side_effect = lambda anio: [
         feriado for feriado in feriados if feriado.fecha.year == anio

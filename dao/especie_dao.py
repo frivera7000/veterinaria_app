@@ -50,12 +50,6 @@ class EspecieDAO(BaseDAO):
         ON CONFLICT DO NOTHING y no INSERT OR IGNORE: este último también se
         salta en silencio un CHECK roto.
         """
-        # Todas con ID, revisado ANTES de abrir la sesión (sin cargas a medias)
-        for especie in especies:
-            if especie.id_especie is None:
-                raise PersistenciaError(
-                    f"La especie '{especie.nombre_especie}' del catálogo no tiene ID."
-                )
         sql = """
             INSERT INTO ESPECIE
                 (id_especie, nombre_especie, es_exotica, edad_geriatrica)

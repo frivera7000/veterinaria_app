@@ -9,6 +9,7 @@ import unittest
 from datetime import date, datetime
 from decimal import Decimal
 
+from exceptions import DatosInvalidosError
 from models import Clima
 from utils.validaciones import TEMPERATURA_MAXIMA, TEMPERATURA_MINIMA
 
@@ -48,7 +49,7 @@ class TestCrearClima(unittest.TestCase):
     def test_comuna_invalida_se_rechaza(self) -> None:
         for comuna in ("", "Santiago&key=x", "Ñuñoa, Chile", "123", None):
             with self.subTest(comuna=comuna):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     crear_clima(comuna=comuna)
 
     def test_temperatura_entera_cero_y_negativa_se_aceptan(self) -> None:
@@ -67,13 +68,13 @@ class TestCrearClima(unittest.TestCase):
             Decimal(TEMPERATURA_MAXIMA) + Decimal("0.1"),
         ):
             with self.subTest(fuera=fuera):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     crear_clima(temperatura_c=fuera)
 
     def test_temperatura_que_no_es_numero_exacto_se_rechaza(self) -> None:
         for valor in (20.5, "20", True, None, Decimal("NaN"), Decimal("Infinity")):
             with self.subTest(valor=valor):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     crear_clima(temperatura_c=valor)
 
     def test_sensacion_termica_valida_e_invalida(self) -> None:
@@ -83,7 +84,7 @@ class TestCrearClima(unittest.TestCase):
                 self.assertEqual(clima.sensacion_termica_c, Decimal(valor))
         for valor in (Decimal(TEMPERATURA_MAXIMA) + 1, 20.5, "20", None, True):
             with self.subTest(valor=valor):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     crear_clima(sensacion_termica_c=valor)
 
     def test_humedad_entre_0_y_100(self) -> None:
@@ -92,7 +93,7 @@ class TestCrearClima(unittest.TestCase):
                 self.assertEqual(crear_clima(humedad=valor).humedad, valor)
         for valor in (-1, 101, 50.0, Decimal("50"), "50", None, True):
             with self.subTest(valor=valor):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     crear_clima(humedad=valor)
 
     def test_alertas_usan_la_temperatura_real_no_la_sensacion(self) -> None:
@@ -109,19 +110,19 @@ class TestCrearClima(unittest.TestCase):
     def test_condicion_invalida_se_rechaza(self) -> None:
         for condicion in ("", "   ", "Nublado\x1b[2J", "a" * 101, None, 1003):
             with self.subTest(condicion=condicion):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     crear_clima(condicion=condicion)
 
     def test_llueve_debe_ser_booleano(self) -> None:
         for llueve in (1, 0, "si", None):
             with self.subTest(llueve=llueve):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     crear_clima(llueve=llueve)
 
     def test_actualizado_debe_tener_hora(self) -> None:
         for valor in (date(2026, 12, 3), "2026-12-03 18:15", None):
             with self.subTest(valor=valor):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     crear_clima(actualizado=valor)
 
     def test_es_inmutable(self) -> None:

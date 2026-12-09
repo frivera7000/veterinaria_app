@@ -5,7 +5,7 @@ eliminar. La regla de exóticos la aplica el servicio.
 
 from exceptions import VetCareError
 from models import Veterinario
-from services import ClinicaService
+from services import CatalogoService, VeterinarioService
 from utils import (
     mostrar_error_negocio,
     mostrar_separador,
@@ -19,11 +19,13 @@ from utils import (
 from utils.mensajes import (
     CONFIRMAR_ELIMINAR,
     DATOS_GUARDADOS,
+    ELIMINADO,
     INDICACION_EDITAR,
     NO_SE_ELIMINO,
     PEDIR_ID_VETERINARIO,
     PEDIR_RUT,
     PEDIR_TELEFONO,
+    REGISTRADO_CON_ID,
     SELECCIONE_OPCION,
     VOLVER_MENU_PRINCIPAL,
 )
@@ -69,18 +71,18 @@ def mostrar_tabla_veterinarios(veterinarios: list[Veterinario]) -> None:
         print(f"{'':<4}   Atiende: {nombres_especies(v)}")
 
 
-def mostrar_catalogo_especialidades(servicio: ClinicaService) -> None:
+def mostrar_catalogo_especialidades(catalogo: CatalogoService) -> None:
     """Lista numerada de especialidades (marca las de exóticos)."""
     print("\nEspecialidades disponibles:")
-    for e in servicio.listar_especialidades():
+    for e in catalogo.listar_especialidades():
         marca = "  <- habilitada para EXÓTICOS" if e.atiende_exoticos else ""
         print(f"   {e.id_especialidad}. {e.nombre_especialidad}{marca}")
 
 
-def mostrar_catalogo_especies(servicio: ClinicaService) -> None:
+def mostrar_catalogo_especies(catalogo: CatalogoService) -> None:
     """Lista numerada de especies (tradicional o exótica)."""
     print("\nEspecies del catálogo:")
-    for e in servicio.listar_especies():
+    for e in catalogo.listar_especies():
         tipo = "exótica" if e.es_exotica else "tradicional"
         print(f"   {e.id_especie:>2}. {e.nombre_especie} ({tipo})")
 
@@ -88,7 +90,7 @@ def mostrar_catalogo_especies(servicio: ClinicaService) -> None:
 # ----------------------------------------------------------------------
 # SUBFLUJOS (uno por opción del menú)
 # ----------------------------------------------------------------------
-def subflujo_listar(servicio: ClinicaService) -> None:
+def subflujo_listar(servicio: VeterinarioService) -> None:
     """Opción 1: tabla de veterinarios."""
     mostrar_titulo(SECCION, "Listado de veterinarios")
     veterinarios = servicio.listar_veterinarios()
@@ -99,7 +101,7 @@ def subflujo_listar(servicio: ClinicaService) -> None:
     pausar()
 
 
-def subflujo_registrar(servicio: ClinicaService) -> None:
+def subflujo_registrar(servicio: VeterinarioService, catalogo: CatalogoService) -> None:
     """Opción 2: pide los datos y una o más especialidades."""
     mostrar_titulo(SECCION, "Registrar veterinario")
     rut = pedir_texto("\n" + PEDIR_RUT)
@@ -108,7 +110,7 @@ def subflujo_registrar(servicio: ClinicaService) -> None:
     telefono = pedir_texto(PEDIR_TELEFONO)
 
     # Repetidos o inexistentes los rechaza el servicio
-    mostrar_catalogo_especialidades(servicio)
+    mostrar_catalogo_especialidades(catalogo)
     ids_especialidades = [pedir_entero("Número de especialidad: ")]
     while pedir_confirmacion("¿Agregar otra especialidad?"):
         ids_especialidades.append(pedir_entero("Número de especialidad: "))
@@ -120,15 +122,17 @@ def subflujo_registrar(servicio: ClinicaService) -> None:
     except VetCareError as error:
         mostrar_error_negocio(error)
     else:
-        print(
-            f"\n[OK] Veterinario '{veterinario.nombre_completo}' registrado con ID "
-            f"{veterinario.id_veterinario} ({nombres_especialidades(veterinario)})."
+        registrado = REGISTRADO_CON_ID.format(
+            elemento="Veterinario",
+            nombre=veterinario.nombre_completo,
+            id=veterinario.id_veterinario,
         )
+        print(f"{registrado} ({nombres_especialidades(veterinario)}).")
         print("   Recuerde asignarle las especies que atiende (opción 3).")
     pausar()
 
 
-def elegir_veterinario(servicio: ClinicaService) -> Veterinario | None:
+def elegir_veterinario(servicio: VeterinarioService) -> Veterinario | None:
     """Muestra la tabla, pide un ID y devuelve el veterinario o None (ya avisó)."""
     veterinarios = servicio.listar_veterinarios()
     if not veterinarios:
@@ -142,7 +146,9 @@ def elegir_veterinario(servicio: ClinicaService) -> Veterinario | None:
     return veterinario
 
 
-def subflujo_asignar_especie(servicio: ClinicaService) -> None:
+def subflujo_asignar_especie(
+    servicio: VeterinarioService, catalogo: CatalogoService
+) -> None:
     """Opción 3: le asigna una especie que atiende."""
     mostrar_titulo(SECCION, "Asignar especie a un veterinario")
     veterinario = elegir_veterinario(servicio)
@@ -150,11 +156,10 @@ def subflujo_asignar_especie(servicio: ClinicaService) -> None:
         pausar()
         return
     id_veterinario = veterinario.id_veterinario
-    assert id_veterinario is not None  # (para Pylance: ya está registrado)
 
     print(f"\n{veterinario.nombre_completo} atiende hoy: ", end="")
     print(nombres_especies(veterinario))
-    mostrar_catalogo_especies(servicio)
+    mostrar_catalogo_especies(catalogo)
     id_especie = pedir_entero("Número de especie a asignar: ")
 
     try:
@@ -168,7 +173,9 @@ def subflujo_asignar_especie(servicio: ClinicaService) -> None:
     pausar()
 
 
-def subflujo_agregar_especialidad(servicio: ClinicaService) -> None:
+def subflujo_agregar_especialidad(
+    servicio: VeterinarioService, catalogo: CatalogoService
+) -> None:
     """Opción 4: le agrega una especialidad."""
     mostrar_titulo(SECCION, "Agregar especialidad a un veterinario")
     veterinario = elegir_veterinario(servicio)
@@ -176,10 +183,9 @@ def subflujo_agregar_especialidad(servicio: ClinicaService) -> None:
         pausar()
         return
     id_veterinario = veterinario.id_veterinario
-    assert id_veterinario is not None
 
     print(f"\nEspecialidades actuales: {nombres_especialidades(veterinario)}")
-    mostrar_catalogo_especialidades(servicio)
+    mostrar_catalogo_especialidades(catalogo)
     id_especialidad = pedir_entero("Número de especialidad a agregar: ")
 
     try:
@@ -193,7 +199,7 @@ def subflujo_agregar_especialidad(servicio: ClinicaService) -> None:
     pausar()
 
 
-def subflujo_quitar_especialidad(servicio: ClinicaService) -> None:
+def subflujo_quitar_especialidad(servicio: VeterinarioService) -> None:
     """Opción 5: le quita una especialidad."""
     mostrar_titulo(SECCION, "Quitar especialidad a un veterinario")
     veterinario = elegir_veterinario(servicio)
@@ -201,7 +207,6 @@ def subflujo_quitar_especialidad(servicio: ClinicaService) -> None:
         pausar()
         return
     id_veterinario = veterinario.id_veterinario
-    assert id_veterinario is not None
 
     # Solo se muestran SUS especialidades (ayuda visual)
     print(f"\nEspecialidades de {veterinario.nombre_completo}:")
@@ -221,7 +226,7 @@ def subflujo_quitar_especialidad(servicio: ClinicaService) -> None:
     pausar()
 
 
-def subflujo_editar(servicio: ClinicaService) -> None:
+def subflujo_editar(servicio: VeterinarioService) -> None:
     """Opción 6: edita sus datos personales (Enter = mantener)."""
     mostrar_titulo(SECCION, "Editar datos de un veterinario")
     veterinario = elegir_veterinario(servicio)
@@ -229,7 +234,6 @@ def subflujo_editar(servicio: ClinicaService) -> None:
         pausar()
         return
     id_veterinario = veterinario.id_veterinario
-    assert id_veterinario is not None
 
     print("\n" + INDICACION_EDITAR)
     rut = pedir_texto("RUT", veterinario.rut)
@@ -251,7 +255,7 @@ def subflujo_editar(servicio: ClinicaService) -> None:
     pausar()
 
 
-def subflujo_eliminar(servicio: ClinicaService) -> None:
+def subflujo_eliminar(servicio: VeterinarioService) -> None:
     """Opción 7: elimina (pide confirmación s/n)."""
     mostrar_titulo(SECCION, "Eliminar veterinario")
     veterinario = elegir_veterinario(servicio)
@@ -259,7 +263,6 @@ def subflujo_eliminar(servicio: ClinicaService) -> None:
         pausar()
         return
     id_veterinario = veterinario.id_veterinario
-    assert id_veterinario is not None
 
     print(f"\nVeterinario: {veterinario.nombre_completo} (RUT {veterinario.rut})")
     print("Solo se puede eliminar si no tiene consultas (ni canceladas).")
@@ -273,14 +276,16 @@ def subflujo_eliminar(servicio: ClinicaService) -> None:
     except VetCareError as error:
         mostrar_error_negocio(error)
     else:
-        print(f"\n[OK] Veterinario '{borrado.nombre_completo}' eliminado.")
+        print(ELIMINADO.format(elemento="Veterinario", nombre=borrado.nombre_completo))
     pausar()
 
 
 # ----------------------------------------------------------------------
 # BUCLE DEL MENÚ
 # ----------------------------------------------------------------------
-def ejecutar_submenu_veterinarios(servicio: ClinicaService) -> None:
+def ejecutar_submenu_veterinarios(
+    servicio: VeterinarioService, catalogo: CatalogoService
+) -> None:
     """Bucle del menú de veterinarios hasta elegir 0."""
     while True:
         mostrar_menu_veterinarios()
@@ -289,11 +294,11 @@ def ejecutar_submenu_veterinarios(servicio: ClinicaService) -> None:
         if opcion == 1:
             subflujo_listar(servicio)
         elif opcion == 2:
-            subflujo_registrar(servicio)
+            subflujo_registrar(servicio, catalogo)
         elif opcion == 3:
-            subflujo_asignar_especie(servicio)
+            subflujo_asignar_especie(servicio, catalogo)
         elif opcion == 4:
-            subflujo_agregar_especialidad(servicio)
+            subflujo_agregar_especialidad(servicio, catalogo)
         elif opcion == 5:
             subflujo_quitar_especialidad(servicio)
         elif opcion == 6:

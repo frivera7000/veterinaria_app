@@ -1,9 +1,11 @@
 """Veterinario: médico con especialidades y especies que atiende."""
 
+from exceptions import DatosInvalidosError
 from models.especie import Especie
 from models.persona import Persona
 from models.especialidad import Especialidad
-from utils.validaciones import validar_id_nuevo
+from utils.mensajes import VETERINARIO_SIN_ESA_ESPECIALIDAD
+from utils.validaciones import validar_id
 
 
 class Veterinario(Persona):
@@ -11,34 +13,42 @@ class Veterinario(Persona):
 
     def __init__(
         self,
+        id_veterinario: int,
         rut: str,
         nombre: str,
         apellido: str,
         telefono: str,
         especialidades: list[Especialidad],
-        id_veterinario: int | None = None,
     ) -> None:
-        """Crea el veterinario (al menos una especialidad, sin especies aún)."""
+        """Crea el veterinario YA GUARDADO (lo arma el DAO): ID obligatorio, al
+        menos una especialidad y sin especies aún."""
+        self.__id_veterinario = validar_id(id_veterinario, "ID del veterinario")
         super().__init__(rut, nombre, apellido, telefono)
 
         self.__especialidades: list[Especialidad] = self._validar_especialidades(
             especialidades
         )
         self.__especies: list[Especie] = []
-        self.__id_veterinario: int | None = None
-        if id_veterinario is not None:
-            self.asignar_id(id_veterinario)
+
+    @staticmethod
+    def validar_datos(
+        rut: str,
+        nombre: str,
+        apellido: str,
+        telefono: str,
+        especialidades: list[Especialidad],
+    ) -> tuple[str, str, str, str, list[Especialidad]]:
+        """Datos de un veterinario NUEVO, limpios y validados ANTES de guardarlo
+        (mismas reglas que el constructor). DatosInvalidosError si alguno no sirve."""
+        return (
+            *Persona._validar_datos_persona(rut, nombre, apellido, telefono),
+            Veterinario._validar_especialidades(especialidades),
+        )
 
     @property
-    def id_veterinario(self) -> int | None:
-        """ID de la BD (None si aún no se guarda)."""
+    def id_veterinario(self) -> int:
+        """ID de la BD (sin setter: no cambia)."""
         return self.__id_veterinario
-
-    def asignar_id(self, valor: int) -> None:
-        """Asigna el ID una sola vez."""
-        self.__id_veterinario = validar_id_nuevo(
-            self.__id_veterinario, valor, "ID del veterinario"
-        )
 
     # ------------------------------------------------------------------
     # ESPECIALIDADES (una o más)
@@ -51,6 +61,10 @@ class Veterinario(Persona):
     def tiene_especialidad(self, especialidad: Especialidad) -> bool:
         """¿Tiene esa especialidad? (por ID: cada lectura de la BD es un
         objeto nuevo)"""
+        if not isinstance(especialidad, Especialidad):
+            raise DatosInvalidosError(
+                "Debe proporcionarse un objeto Especialidad válido."
+            )
         return any(
             e.id_especialidad == especialidad.id_especialidad
             for e in self.__especialidades
@@ -63,7 +77,9 @@ class Veterinario(Persona):
     def agregar_especialidad(self, especialidad: Especialidad) -> None:
         """Agrega una especialidad (sin repetir)."""
         if not isinstance(especialidad, Especialidad):
-            raise ValueError("Debe proporcionarse un objeto Especialidad válido.")
+            raise DatosInvalidosError(
+                "Debe proporcionarse un objeto Especialidad válido."
+            )
         if not self.tiene_especialidad(especialidad):
             self.__especialidades.append(especialidad)
 
@@ -71,9 +87,11 @@ class Veterinario(Persona):
         """Quita una especialidad; nunca la última (lo de exóticos lo revisa el
         servicio)."""
         if not self.tiene_especialidad(especialidad):
-            raise ValueError("El veterinario no tiene esa especialidad.")
+            raise DatosInvalidosError(VETERINARIO_SIN_ESA_ESPECIALIDAD)
         if len(self.__especialidades) == 1:
-            raise ValueError("El veterinario debe tener al menos una especialidad.")
+            raise DatosInvalidosError(
+                "El veterinario debe tener al menos una especialidad."
+            )
         self.__especialidades = [
             e
             for e in self.__especialidades
@@ -84,13 +102,17 @@ class Veterinario(Persona):
     def _validar_especialidades(valor: object) -> list[Especialidad]:
         """Lista o tupla con al menos una Especialidad y sin repetidas."""
         if not isinstance(valor, (list, tuple)) or not valor:
-            raise ValueError("El veterinario debe tener al menos una especialidad.")
+            raise DatosInvalidosError(
+                "El veterinario debe tener al menos una especialidad."
+            )
         lista: list[Especialidad] = []
         for especialidad in valor:
             if not isinstance(especialidad, Especialidad):
-                raise ValueError("Debe asignarse un objeto Especialidad válido.")
+                raise DatosInvalidosError(
+                    "Debe asignarse un objeto Especialidad válido."
+                )
             if any(e.id_especialidad == especialidad.id_especialidad for e in lista):
-                raise ValueError(
+                raise DatosInvalidosError(
                     f"La especialidad '{especialidad.nombre_especialidad}' "
                     "está repetida."
                 )
@@ -109,12 +131,14 @@ class Veterinario(Persona):
         """Agrega una especie (sin repetir; la regla de exóticos va en el
         servicio)."""
         if not isinstance(especie, Especie):
-            raise ValueError("Debe proporcionarse un objeto Especie válido.")
+            raise DatosInvalidosError("Debe proporcionarse un objeto Especie válido.")
         if not self.puede_atender_especie(especie):
             self.__especies.append(especie)
 
     def puede_atender_especie(self, especie: Especie) -> bool:
         """¿Atiende esa especie? (por ID)"""
+        if not isinstance(especie, Especie):
+            raise DatosInvalidosError("Debe proporcionarse un objeto Especie válido.")
         return any(e.id_especie == especie.id_especie for e in self.__especies)
 
     def tiene_especies_exoticas(self) -> bool:

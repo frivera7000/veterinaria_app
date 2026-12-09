@@ -5,7 +5,7 @@ muestra el resultado o el error (las reglas están en servicio y modelo).
 
 from exceptions import VetCareError
 from models import Propietario
-from services import ClimaService, ClinicaService
+from services import ClimaService, PropietarioService
 from screens.clima_screen import mostrar_clima_del_propietario
 from screens.mascotas_screen import texto_edad
 from utils import (
@@ -20,9 +20,11 @@ from utils import (
     pedir_opcion,
     pedir_texto,
 )
+from utils.validaciones import SIN_EMAIL
 from utils.mensajes import (
     CONFIRMAR_ELIMINAR,
     DATOS_GUARDADOS,
+    ELIMINADO,
     INDICACION_EDITAR,
     NO_SE_ELIMINO,
     PEDIR_RUT,
@@ -50,7 +52,7 @@ def mostrar_menu_propietarios() -> None:
 # ----------------------------------------------------------------------
 # SUBFLUJOS (uno por opción del menú)
 # ----------------------------------------------------------------------
-def subflujo_listar(servicio: ClinicaService) -> None:
+def subflujo_listar(servicio: PropietarioService) -> None:
     """Opción 1: tabla de propietarios."""
     mostrar_titulo(SECCION, "Listado de propietarios")
     propietarios = servicio.listar_propietarios()
@@ -71,7 +73,7 @@ def subflujo_listar(servicio: ClinicaService) -> None:
     pausar()
 
 
-def pedir_comuna(servicio: ClinicaService, comuna_actual: str | None = None) -> str:
+def pedir_comuna(servicio: PropietarioService, comuna_actual: str | None = None) -> str:
     """Pide la comuna hasta que sea una de Chile (con sugerencias si se
     escribió mal) y la devuelve con su nombre oficial. Al editar, Enter =
     mantener."""
@@ -97,21 +99,22 @@ def pedir_comuna(servicio: ClinicaService, comuna_actual: str | None = None) -> 
             return parecidas[opcion - 1]
 
 
-def pedir_email(email_actual: str | None = None) -> str | None:
+def pedir_email(al_editar: bool = False, email_actual: str = SIN_EMAIL) -> str:
     """Email opcional. Al registrar: Enter = sin email. Al editar: Enter =
-    mantener y '-' = quitarlo. Devuelve None si queda sin email (el formato
-    lo revisa el modelo)."""
-    if email_actual is None:
-        return pedir_texto("Email (opcional, Enter = sin email): ") or None
-    texto = pedir_texto(f"Email [Enter = mantener '{email_actual}', '-' = quitar]: ")
+    mantener y '-' = quitarlo. SIN_EMAIL ("") = sin email (el formato lo revisa
+    el modelo)."""
+    if not al_editar:
+        return pedir_texto("Email (opcional, Enter = sin email): ")
+    actual = email_actual or "(sin email)"
+    texto = pedir_texto(f"Email [Enter = mantener '{actual}', '-' = quitar]: ")
     if texto == "":
         return email_actual
     if texto == "-":
-        return None
+        return SIN_EMAIL
     return texto
 
 
-def subflujo_registrar(servicio: ClinicaService) -> None:
+def subflujo_registrar(servicio: PropietarioService) -> None:
     """Opción 2: pide los datos y registra (el ID lo pone el sistema)."""
     mostrar_titulo(SECCION, "Registrar propietario")
     rut = pedir_texto("\n" + PEDIR_RUT)
@@ -136,7 +139,9 @@ def subflujo_registrar(servicio: ClinicaService) -> None:
     pausar()
 
 
-def subflujo_ver_ficha(servicio: ClinicaService, servicio_clima: ClimaService) -> None:
+def subflujo_ver_ficha(
+    servicio: PropietarioService, servicio_clima: ClimaService
+) -> None:
     """Opción 3: ficha integral (datos, mascotas, total facturado y el clima
     de su comuna con alertas para sus mascotas)."""
     mostrar_titulo("FICHA INTEGRAL DEL PROPIETARIO")
@@ -174,7 +179,7 @@ def subflujo_ver_ficha(servicio: ClinicaService, servicio_clima: ClimaService) -
     pausar()
 
 
-def elegir_propietario(servicio: ClinicaService) -> Propietario | None:
+def elegir_propietario(servicio: PropietarioService) -> Propietario | None:
     """Pide el RUT y devuelve el propietario, o None (ya avisó)."""
     rut = pedir_texto("\nRUT del propietario: ")
     propietario = servicio.buscar_propietario_por_rut(rut)
@@ -183,7 +188,7 @@ def elegir_propietario(servicio: ClinicaService) -> Propietario | None:
     return propietario
 
 
-def subflujo_editar(servicio: ClinicaService) -> None:
+def subflujo_editar(servicio: PropietarioService) -> None:
     """Opción 4: edita sus datos (Enter = mantener)."""
     mostrar_titulo(SECCION, "Editar propietario")
     propietario = elegir_propietario(servicio)
@@ -191,7 +196,6 @@ def subflujo_editar(servicio: ClinicaService) -> None:
         pausar()
         return
     id_propietario = propietario.id_propietario
-    assert id_propietario is not None  # (para Pylance: ya está registrado)
 
     print("\n" + INDICACION_EDITAR)
     rut = pedir_texto("RUT", propietario.rut)
@@ -199,7 +203,7 @@ def subflujo_editar(servicio: ClinicaService) -> None:
     apellido = pedir_texto("Apellido", propietario.apellido)
     telefono = pedir_texto("Teléfono", propietario.telefono)
     comuna = pedir_comuna(servicio, propietario.comuna)
-    email = pedir_email(propietario.email)
+    email = pedir_email(al_editar=True, email_actual=propietario.email)
 
     try:
         actualizado = servicio.actualizar_propietario(
@@ -218,7 +222,7 @@ def subflujo_editar(servicio: ClinicaService) -> None:
     pausar()
 
 
-def subflujo_eliminar(servicio: ClinicaService) -> None:
+def subflujo_eliminar(servicio: PropietarioService) -> None:
     """Opción 5: elimina (pide confirmación s/n)."""
     mostrar_titulo(SECCION, "Eliminar propietario")
     propietario = elegir_propietario(servicio)
@@ -226,7 +230,6 @@ def subflujo_eliminar(servicio: ClinicaService) -> None:
         pausar()
         return
     id_propietario = propietario.id_propietario
-    assert id_propietario is not None
 
     print(f"\nPropietario: {propietario.nombre_completo} (RUT {propietario.rut})")
     print("Solo se puede eliminar si no tiene mascotas registradas.")
@@ -240,7 +243,7 @@ def subflujo_eliminar(servicio: ClinicaService) -> None:
     except VetCareError as error:
         mostrar_error_negocio(error)
     else:
-        print(f"\n[OK] Propietario '{borrado.nombre_completo}' eliminado.")
+        print(ELIMINADO.format(elemento="Propietario", nombre=borrado.nombre_completo))
     pausar()
 
 
@@ -248,7 +251,7 @@ def subflujo_eliminar(servicio: ClinicaService) -> None:
 # BUCLE DEL MENÚ
 # ----------------------------------------------------------------------
 def ejecutar_submenu_propietarios(
-    servicio: ClinicaService, servicio_clima: ClimaService
+    servicio: PropietarioService, servicio_clima: ClimaService
 ) -> None:
     """Bucle del menú de propietarios hasta elegir 0."""
     while True:

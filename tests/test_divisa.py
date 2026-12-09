@@ -13,6 +13,7 @@ from pathlib import Path
 
 from dao import MedicamentoDAO
 from database import ConexionDB
+from exceptions import DatosInvalidosError
 from models import Divisa, Medicamento
 from utils.validaciones import VALOR_DIVISA_MAXIMO
 
@@ -52,19 +53,19 @@ class TestCrearDivisa(unittest.TestCase):
         # Todo esto cambiaría la dirección de la API (.../api/<codigo>)
         for codigo in ("dólar", "dolar/../uf", "dolar?x=1", "dolar&a", "uf 2", "1"):
             with self.subTest(codigo=codigo):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     crear_divisa(codigo=codigo)
 
     def test_codigo_vacio_largo_o_que_no_es_texto_se_rechaza(self) -> None:
         for codigo in ("", "   ", "a" * 31, None, 5):
             with self.subTest(codigo=codigo):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     crear_divisa(codigo=codigo)
 
     def test_nombre_invalido_se_rechaza(self) -> None:
         for nombre in ("", "12345", "Dólar\x1b[2J", None):
             with self.subTest(nombre=nombre):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     crear_divisa(nombre=nombre)
 
     def test_valor_entero_se_acepta_como_decimal(self) -> None:
@@ -74,20 +75,20 @@ class TestCrearDivisa(unittest.TestCase):
 
     def test_valor_float_se_rechaza(self) -> None:
         # float no es exacto: hay que convertir con Decimal(str(...)) antes
-        with self.assertRaises(ValueError):
+        with self.assertRaises(DatosInvalidosError):
             crear_divisa(valor=1034.97)
 
     def test_valor_que_no_es_numero_se_rechaza(self) -> None:
         for valor in ("1034.97", True, None):
             with self.subTest(valor=valor):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     crear_divisa(valor=valor)
 
     def test_valor_cero_negativo_o_no_real_se_rechaza(self) -> None:
         # NaN: sin el chequeo de is_finite() saldría InvalidOperation, no ValueError
         for texto in ("0", "-0", "-1034.97", "NaN", "sNaN", "Infinity"):
             with self.subTest(valor=texto):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     crear_divisa(valor=Decimal(texto))
 
     def test_valor_sobre_el_tope_se_rechaza(self) -> None:
@@ -95,13 +96,13 @@ class TestCrearDivisa(unittest.TestCase):
             crear_divisa(valor=Decimal(VALOR_DIVISA_MAXIMO)).valor,
             VALOR_DIVISA_MAXIMO,
         )
-        with self.assertRaises(ValueError):
+        with self.assertRaises(DatosInvalidosError):
             crear_divisa(valor=Decimal(VALOR_DIVISA_MAXIMO) + Decimal("0.01"))
 
     def test_fecha_debe_ser_date(self) -> None:
         for fecha in ("2026-12-01", datetime(2026, 12, 1, 3, 0), None):
             with self.subTest(fecha=fecha):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     crear_divisa(fecha=fecha)
 
     def test_fecha_del_dia_habil_siguiente_se_acepta(self) -> None:
@@ -138,7 +139,7 @@ class TestConvertirDesdePesos(unittest.TestCase):
     def test_monto_invalido_se_rechaza(self) -> None:
         for monto in (-1, 450.5, "45000", True, None):
             with self.subTest(monto=monto):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     crear_divisa().convertir_desde_pesos(monto)  # type: ignore
 
 
@@ -147,20 +148,20 @@ class TestArancelUSD(unittest.TestCase):
 
     def test_ejemplo_del_enunciado(self) -> None:
         # $14.200 a $946,80 -> 14,9979... -> US$ 15,00
-        meloxicam = Medicamento("MELOXICAM 0.5%", 14200, 35)
+        meloxicam = Medicamento(1, "MELOXICAM 0.5%", 14200, 35)
         dolar = crear_divisa(valor=Decimal("946.80"))
         self.assertEqual(meloxicam.calcular_arancel_usd(dolar), Decimal("15.00"))
 
     def test_no_cambia_el_precio_en_pesos(self) -> None:
-        medicamento = Medicamento("AMOXICILINA 500MG", 5000, 10)
+        medicamento = Medicamento(1, "AMOXICILINA 500MG", 5000, 10)
         medicamento.calcular_arancel_usd(crear_divisa())
         self.assertEqual(medicamento.precio, 5000)
 
     def test_rechaza_lo_que_no_es_el_dolar(self) -> None:
-        medicamento = Medicamento("AMOXICILINA 500MG", 5000, 10)
+        medicamento = Medicamento(1, "AMOXICILINA 500MG", 5000, 10)
         for dolar in (crear_divisa(codigo="euro"), Decimal("946.80"), 946.8, None):
             with self.subTest(dolar=dolar):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(DatosInvalidosError):
                     medicamento.calcular_arancel_usd(dolar)  # type: ignore
 
     def test_camino_completo_sqlite_objeto_usd(self) -> None:
@@ -168,7 +169,7 @@ class TestArancelUSD(unittest.TestCase):
         with tempfile.TemporaryDirectory() as carpeta:
             conexion = ConexionDB(Path(carpeta) / "prueba.db")
             dao = MedicamentoDAO(conexion)
-            dao.insertar(Medicamento("MELOXICAM 0.5%", 14200, 35))
+            dao.insertar("MELOXICAM 0.5%", 14200, 35)
             hidratado = dao.obtener_por_id_estricto(1)
             usd = hidratado.calcular_arancel_usd(crear_divisa(valor=Decimal("946.80")))
             self.assertEqual(usd, Decimal("15.00"))
