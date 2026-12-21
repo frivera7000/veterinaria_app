@@ -5,7 +5,8 @@
 **Estándares de Referencia:** OWASP Top 10:2021 | MITRE CWE (Common Weakness Enumeration)  
 **Herramienta de IA:** Claude Code (modelo Claude Opus 5.5, Anthropic), ejecutado sobre la carpeta del proyecto, con los prompts del Anexo A  
 **Fecha:** 2026-12-07 (actualizado el 2026-12-08 con el prompt de la Semana 13 y re-auditado el 2026-12-09 después de las últimas correcciones, Anexo E)  
-**Verificación humana:** Fer (Anexo D)  
+**Verificación humana:** usuario (Anexo D)  
+**Uso de la IA:** el usuario escribió el código base (`models/`, `dao/`, `exceptions/`) y tomó las decisiones de diseño; la IA actuó como **revisor**: auditó el código, propuso hallazgos y correcciones, y el usuario comprobó cada uno antes de aceptarlo o corregirlo (detalle en la sección 10 del README)  
 
 ---
 
@@ -406,7 +407,7 @@ Cada control se comprobó en el código y tiene al menos un test automatizado qu
 
 ## ANEXO D. BITÁCORA DE VERIFICACIÓN HUMANA
 
-La IA propone y la persona comprueba. Cada hallazgo se verifica a mano antes de aceptarlo o corregirlo.
+La IA revisa y propone; el usuario comprueba y decide. Cada hallazgo se verifica a mano antes de aceptarlo o corregirlo.
 
 | ID | Qué comprobar | Cómo comprobarlo | Resultado | Decisión |
 | :---: | :--- | :--- | :--- | :--- |

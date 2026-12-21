@@ -1,0 +1,245 @@
+<mxfile host="65bd71144e" scale="2" border="0">
+    <diagram id="bpmn" name="BPMN">
+        <mxGraphModel dx="879" dy="572" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="3905" pageHeight="700" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="clinica" parent="1" style="swimlane;html=1;childLayout=stackLayout;resizeParent=1;resizeParentMax=0;horizontal=0;startSize=30;horizontalStack=0;fontStyle=1;" value="Clínica VetCare" vertex="1">
+                    <mxGeometry height="600" width="3825" x="40" y="40" as="geometry"/>
+                </mxCell>
+                <mxCell id="aux" parent="clinica" style="swimlane;html=1;startSize=30;horizontal=0;" value="Auxiliar de Farmacia" vertex="1">
+                    <mxGeometry height="300" width="3795" x="30" as="geometry"/>
+                </mxCell>
+                <mxCell id="ini" parent="aux" style="shape=mxgraph.bpmn.event;html=1;verticalLabelPosition=bottom;labelBackgroundColor=#ffffff;verticalAlign=top;align=center;perimeter=ellipsePerimeter;outlineConnect=0;aspect=fixed;outline=standard;symbol=general;whiteSpace=wrap;" value="Registro de medicamento solicitado" vertex="1">
+                    <mxGeometry height="40" width="40" x="148" y="55" as="geometry"/>
+                </mxCell>
+                <mxCell id="m1" parent="aux" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=top;labelBackgroundColor=#ffffff;verticalAlign=bottom;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="" vertex="1">
+                    <mxGeometry height="50" width="50" x="318" y="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="t_nom" parent="aux" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=user;fontSize=11;" value="Ingresar nombre comercial" vertex="1">
+                    <mxGeometry height="64" width="140" x="448" y="43" as="geometry"/>
+                </mxCell>
+                <mxCell id="g_vac" parent="aux" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=top;labelBackgroundColor=#ffffff;verticalAlign=bottom;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="¿Nombre vacío?" vertex="1">
+                    <mxGeometry height="50" width="50" x="668" y="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="f_can" parent="aux" style="shape=mxgraph.bpmn.event;html=1;verticalLabelPosition=bottom;labelBackgroundColor=#ffffff;verticalAlign=top;align=center;perimeter=ellipsePerimeter;outlineConnect=0;aspect=fixed;outline=end;symbol=general;whiteSpace=wrap;" value="Registro cancelado" vertex="1">
+                    <mxGeometry height="40" width="40" x="672" y="170" as="geometry"/>
+                </mxCell>
+                <mxCell id="t_dp" parent="aux" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=user;fontSize=11;" value="Decidir si registra igual" vertex="1">
+                    <mxGeometry height="64" width="140" x="1672" y="43" as="geometry"/>
+                </mxCell>
+                <mxCell id="g_dp" parent="aux" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=bottom;labelBackgroundColor=#ffffff;verticalAlign=top;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="¿Registra igual?" vertex="1">
+                    <mxGeometry height="50" width="50" x="1892" y="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="t_du" parent="aux" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=user;fontSize=11;" value="Decidir si registra igual" vertex="1">
+                    <mxGeometry height="64" width="140" x="2372" y="43" as="geometry"/>
+                </mxCell>
+                <mxCell id="g_du" parent="aux" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=bottom;labelBackgroundColor=#ffffff;verticalAlign=top;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="¿Registra igual?" vertex="1">
+                    <mxGeometry height="50" width="50" x="2592" y="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="m3" parent="aux" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=top;labelBackgroundColor=#ffffff;verticalAlign=bottom;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="" vertex="1">
+                    <mxGeometry height="50" width="50" x="2768" y="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="t_pre" parent="aux" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=user;fontSize=11;" value="Ingresar precio y stock" vertex="1">
+                    <mxGeometry height="64" width="140" x="2898" y="43" as="geometry"/>
+                </mxCell>
+                <mxCell id="s24" edge="1" parent="aux" source="g_du" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="m3" value="Sí [responde &#39;s&#39;]">
+                    <mxGeometry relative="1" x="-0.1136" y="13" as="geometry">
+                        <mxPoint x="1" y="1" as="offset"/>
+                        <Array as="points">
+                            <mxPoint x="2708" y="72.5"/>
+                            <mxPoint x="2708" y="77.5"/>
+                        </Array>
+                        <mxPoint x="2640" y="72.5" as="sourcePoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="sis" parent="clinica" style="swimlane;html=1;startSize=30;horizontal=0;" value="Sistema VetCare" vertex="1">
+                    <mxGeometry height="300" width="3795" x="30" y="300" as="geometry"/>
+                </mxCell>
+                <mxCell id="t_for" parent="sis" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=service;fontSize=11;" value="Validar formato del nombre" vertex="1">
+                    <mxGeometry height="64" width="140" x="798" y="43" as="geometry"/>
+                </mxCell>
+                <mxCell id="g_for" parent="sis" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=top;labelBackgroundColor=#ffffff;verticalAlign=bottom;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="¿Formato válido?" vertex="1">
+                    <mxGeometry height="50" width="50" x="1018" y="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="t_err" parent="sis" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=service;fontSize=11;" value="Mostrar error del nombre" vertex="1">
+                    <mxGeometry height="64" width="140" x="972" y="158" as="geometry"/>
+                </mxCell>
+                <mxCell id="t_dup" parent="sis" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=service;fontSize=11;" value="Buscar nombre duplicado" vertex="1">
+                    <mxGeometry height="64" width="140" x="1148" y="43" as="geometry"/>
+                </mxCell>
+                <mxCell id="g_dup" parent="sis" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=top;labelBackgroundColor=#ffffff;verticalAlign=bottom;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="¿Nombre ya existe?" vertex="1">
+                    <mxGeometry height="50" width="50" x="1368" y="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="bd1" parent="sis" style="shape=datastore;whiteSpace=wrap;html=1;fontSize=10;verticalLabelPosition=bottom;verticalAlign=top;" value="Base de datos" vertex="1">
+                    <mxGeometry height="60" width="70" x="1358" y="158" as="geometry"/>
+                </mxCell>
+                <mxCell id="t_par" parent="sis" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=service;fontSize=11;" value="Buscar nombres parecidos" vertex="1">
+                    <mxGeometry height="64" width="140" x="1498" y="43" as="geometry"/>
+                </mxCell>
+                <mxCell id="g_par" parent="sis" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=bottom;labelBackgroundColor=#ffffff;verticalAlign=top;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="¿Hay parecidos?" vertex="1">
+                    <mxGeometry height="50" width="50" x="1718" y="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="m2" parent="sis" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=top;labelBackgroundColor=#ffffff;verticalAlign=bottom;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="" vertex="1">
+                    <mxGeometry height="50" width="50" x="2068" y="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="t_uni" parent="sis" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=service;fontSize=11;" value="Revisar unidades de medida" vertex="1">
+                    <mxGeometry height="64" width="140" x="2198" y="43" as="geometry"/>
+                </mxCell>
+                <mxCell id="g_uni" parent="sis" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=bottom;labelBackgroundColor=#ffffff;verticalAlign=top;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="¿Unidad conocida?" vertex="1">
+                    <mxGeometry height="50" width="50" x="2418" y="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="t_val" parent="sis" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=service;fontSize=11;" value="Validar precio y stock" vertex="1">
+                    <mxGeometry height="64" width="140" x="3072" y="43" as="geometry"/>
+                </mxCell>
+                <mxCell id="g_val" parent="sis" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=top;labelBackgroundColor=#ffffff;verticalAlign=bottom;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="¿Precio y stock válidos?" vertex="1">
+                    <mxGeometry height="50" width="50" x="3292" y="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="f_rec" parent="sis" style="shape=mxgraph.bpmn.event;html=1;verticalLabelPosition=bottom;labelBackgroundColor=#ffffff;verticalAlign=top;align=center;perimeter=ellipsePerimeter;outlineConnect=0;aspect=fixed;outline=end;symbol=error;whiteSpace=wrap;" value="Registro rechazado" vertex="1">
+                    <mxGeometry height="40" width="40" x="3298" y="170" as="geometry"/>
+                </mxCell>
+                <mxCell id="t_gua" parent="sis" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=service;fontSize=11;" value="Guardar medicamento" vertex="1">
+                    <mxGeometry height="64" width="140" x="3422" y="43" as="geometry"/>
+                </mxCell>
+                <mxCell id="bd2" parent="sis" style="shape=datastore;whiteSpace=wrap;html=1;fontSize=10;verticalLabelPosition=bottom;verticalAlign=top;" value="Base de datos" vertex="1">
+                    <mxGeometry height="60" width="70" x="3458" y="160" as="geometry"/>
+                </mxCell>
+                <mxCell id="f_ok" parent="sis" style="shape=mxgraph.bpmn.event;html=1;verticalLabelPosition=bottom;labelBackgroundColor=#ffffff;verticalAlign=top;align=center;perimeter=ellipsePerimeter;outlineConnect=0;aspect=fixed;outline=end;symbol=general;whiteSpace=wrap;" value="Medicamento registrado" vertex="1">
+                    <mxGeometry height="40" width="40" x="3648" y="55" as="geometry"/>
+                </mxCell>
+                <mxCell id="s0" edge="1" parent="1" source="ini" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="m1" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s1" edge="1" parent="1" source="m1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_nom" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s2" edge="1" parent="1" source="t_nom" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="g_vac" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s3" edge="1" parent="1" source="g_vac" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="f_can" value="Sí [Enter vacío]">
+                    <mxGeometry relative="1" x="-0.6" as="geometry"/>
+                </mxCell>
+                <mxCell id="s4" edge="1" parent="1" source="g_vac" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_for" value="No">
+                    <mxGeometry relative="1" x="-0.6" as="geometry"/>
+                </mxCell>
+                <mxCell id="s5" edge="1" parent="1" source="t_for" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="g_for" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s6" edge="1" parent="1" source="g_for" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_err" value="No [tilde o símbolo]">
+                    <mxGeometry relative="1" x="-0.662" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="1113" y="469"/>
+                            <mxPoint x="1100" y="469"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="s7" edge="1" parent="1" source="g_for" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_dup" value="Sí">
+                    <mxGeometry relative="1" x="-0.6" as="geometry"/>
+                </mxCell>
+                <mxCell id="s8" edge="1" parent="1" source="t_dup" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="g_dup" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s9" edge="1" parent="1" source="g_dup" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_err" value="Sí [ya existe]">
+                    <mxGeometry relative="1" x="-0.6" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="1462" y="460"/>
+                            <mxPoint x="1152" y="460"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="s10" edge="1" parent="1" source="g_dup" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_par" value="No">
+                    <mxGeometry relative="1" x="-0.6" as="geometry"/>
+                </mxCell>
+                <mxCell id="s11" edge="1" parent="1" source="t_err" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="m1" value="">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="412" y="530"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="s12" edge="1" parent="1" source="t_par" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="g_par" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s13" edge="1" parent="1" source="g_par" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_dp" value="Sí [parecidos encontrados]">
+                    <mxGeometry relative="1" x="-0.8361" y="1" as="geometry">
+                        <mxPoint as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="s14" edge="1" parent="1" source="g_par" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="m2" value="No">
+                    <mxGeometry relative="1" x="-0.6" as="geometry"/>
+                </mxCell>
+                <mxCell id="s15" edge="1" parent="1" source="t_dp" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="g_dp" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s16" edge="1" parent="1" source="g_dp" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="m1" value="No [responde &#39;n&#39;]">
+                    <mxGeometry relative="1" x="-0.5998" y="8" as="geometry">
+                        <mxPoint as="offset"/>
+                        <Array as="points">
+                            <mxPoint x="1988" y="62"/>
+                            <mxPoint x="412" y="62"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="s17" edge="1" parent="1" source="g_dp" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="m2" value="Sí [responde &#39;s&#39;]">
+                    <mxGeometry relative="1" x="-0.6" as="geometry"/>
+                </mxCell>
+                <mxCell id="s18" edge="1" parent="1" source="m2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_uni" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s19" edge="1" parent="1" source="t_uni" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="g_uni" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s20" edge="1" parent="1" source="g_uni" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_du" value="No [unidad desconocida]">
+                    <mxGeometry relative="1" x="-0.8361" y="-7" as="geometry">
+                        <mxPoint as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="s21" edge="1" parent="1" source="g_uni" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="m3" value="Sí">
+                    <mxGeometry relative="1" x="-0.6" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="2862" y="415"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="s22" edge="1" parent="1" source="t_du" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="g_du" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s23" edge="1" parent="1" source="g_du" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="m1" value="No [responde &#39;n&#39;]">
+                    <mxGeometry relative="1" x="-0.6" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="2688" y="62"/>
+                            <mxPoint x="412" y="62"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="s25" edge="1" parent="1" source="m3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_pre" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s26" edge="1" parent="1" source="t_pre" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_val" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s27" edge="1" parent="1" source="t_val" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="g_val" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s28" edge="1" parent="1" source="g_val" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="f_rec" value="No [precio &lt;= 0 o stock &lt; 0]">
+                    <mxGeometry relative="1" x="-0.6" as="geometry"/>
+                </mxCell>
+                <mxCell id="s29" edge="1" parent="1" source="g_val" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_gua" value="Sí">
+                    <mxGeometry relative="1" x="-0.6" as="geometry"/>
+                </mxCell>
+                <mxCell id="s30" edge="1" parent="1" source="t_gua" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="f_ok" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="a0" edge="1" parent="1" source="t_dup" style="rounded=0;html=1;dashed=1;dashPattern=1 3;endArrow=open;endFill=0;" target="bd1" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="a1" edge="1" parent="1" source="t_par" style="rounded=0;html=1;dashed=1;dashPattern=1 3;endArrow=open;endFill=0;" target="bd1" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="a2" edge="1" parent="1" source="t_gua" style="rounded=0;html=1;dashed=1;dashPattern=1 3;endArrow=open;endFill=0;" target="bd2" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>

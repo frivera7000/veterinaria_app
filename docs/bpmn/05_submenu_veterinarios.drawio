@@ -1,0 +1,151 @@
+<mxfile host="65bd71144e">
+    <diagram id="bpmn" name="BPMN">
+        <mxGraphModel dx="879" dy="568" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="2680" pageHeight="700" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="clinica" parent="1" style="swimlane;html=1;childLayout=stackLayout;resizeParent=1;resizeParentMax=0;horizontal=0;startSize=30;horizontalStack=0;fontStyle=1;" value="Clínica VetCare" vertex="1">
+                    <mxGeometry height="600" width="2600" x="40" y="40" as="geometry"/>
+                </mxCell>
+                <mxCell id="adm" parent="clinica" style="swimlane;html=1;startSize=30;horizontal=0;" value="Administrador de la clínica" vertex="1">
+                    <mxGeometry height="300" width="2570" x="30" as="geometry"/>
+                </mxCell>
+                <mxCell id="ini" parent="adm" style="shape=mxgraph.bpmn.event;html=1;verticalLabelPosition=bottom;labelBackgroundColor=#ffffff;verticalAlign=top;align=center;perimeter=ellipsePerimeter;outlineConnect=0;aspect=fixed;outline=standard;symbol=general;whiteSpace=wrap;" value="Registro de veterinario solicitado&lt;div&gt;&lt;br&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="40" width="40" x="148" y="55" as="geometry"/>
+                </mxCell>
+                <mxCell id="t_dat" parent="adm" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=user;fontSize=11;" value="Ingresar datos personales" vertex="1">
+                    <mxGeometry height="64" width="140" x="272" y="43" as="geometry"/>
+                </mxCell>
+                <mxCell id="mE" parent="adm" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=top;labelBackgroundColor=#ffffff;verticalAlign=bottom;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="" vertex="1">
+                    <mxGeometry height="50" width="50" x="668" y="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="t_esp" parent="adm" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=user;fontSize=11;" value="Elegir especialidad" vertex="1">
+                    <mxGeometry height="64" width="140" x="798" y="43" as="geometry"/>
+                </mxCell>
+                <mxCell id="g_otr" parent="adm" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=bottom;labelBackgroundColor=#ffffff;verticalAlign=top;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="¿Agregar otra?" vertex="1">
+                    <mxGeometry height="50" width="50" x="1018" y="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="nota" parent="adm" style="shape=partialRectangle;whiteSpace=wrap;html=1;bottom=1;right=0;top=1;left=1;fillColor=none;align=left;spacingLeft=6;fontSize=10;" value="Luego asignar las especies que atiende (opción 3)" vertex="1">
+                    <mxGeometry height="50" width="170" x="2182" y="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="sis" parent="clinica" style="swimlane;html=1;startSize=30;horizontal=0;" value="Sistema VetCare" vertex="1">
+                    <mxGeometry height="300" width="2570" x="30" y="300" as="geometry"/>
+                </mxCell>
+                <mxCell id="t_cat" parent="sis" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=service;fontSize=11;" value="Mostrar catálogo de especialidades" vertex="1">
+                    <mxGeometry height="64" width="140" x="448" y="43" as="geometry"/>
+                </mxCell>
+                <mxCell id="t_ves" parent="sis" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=service;fontSize=11;" value="Validar especialidades" vertex="1">
+                    <mxGeometry height="64" width="140" x="1148" y="43" as="geometry"/>
+                </mxCell>
+                <mxCell id="g_ves" parent="sis" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=top;labelBackgroundColor=#ffffff;verticalAlign=bottom;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="¿Especialidades válidas?" vertex="1">
+                    <mxGeometry height="50" width="50" x="1368" y="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="t_val" parent="sis" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=service;fontSize=11;" value="Validar datos del veterinario" vertex="1">
+                    <mxGeometry height="64" width="140" x="1498" y="43" as="geometry"/>
+                </mxCell>
+                <mxCell id="g_val" parent="sis" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=top;labelBackgroundColor=#ffffff;verticalAlign=bottom;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="¿Datos válidos?" vertex="1">
+                    <mxGeometry height="50" width="50" x="1718" y="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="t_err" parent="sis" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=service;fontSize=11;" value="Mostrar error de negocio" vertex="1">
+                    <mxGeometry height="64" width="140" x="1672" y="158" as="geometry"/>
+                </mxCell>
+                <mxCell id="f_rec" parent="sis" style="shape=mxgraph.bpmn.event;html=1;verticalLabelPosition=bottom;labelBackgroundColor=#ffffff;verticalAlign=top;align=center;perimeter=ellipsePerimeter;outlineConnect=0;aspect=fixed;outline=end;symbol=error;whiteSpace=wrap;" value="Registro rechazado" vertex="1">
+                    <mxGeometry height="40" width="40" x="1898" y="170" as="geometry"/>
+                </mxCell>
+                <mxCell id="t_dup" parent="sis" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=service;fontSize=11;" value="Verificar RUT duplicado" vertex="1">
+                    <mxGeometry height="64" width="140" x="1848" y="43" as="geometry"/>
+                </mxCell>
+                <mxCell id="g_dup" parent="sis" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=top;labelBackgroundColor=#ffffff;verticalAlign=bottom;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="¿RUT ya registrado?" vertex="1">
+                    <mxGeometry height="50" width="50" x="2068" y="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="t_gua" parent="sis" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=service;fontSize=11;" value="Guardar veterinario y especialidades" vertex="1">
+                    <mxGeometry height="64" width="140" x="2198" y="43" as="geometry"/>
+                </mxCell>
+                <mxCell id="bd" parent="sis" style="shape=datastore;whiteSpace=wrap;html=1;fontSize=10;verticalLabelPosition=bottom;verticalAlign=top;" value="Base de datos" vertex="1">
+                    <mxGeometry height="60" width="70" x="2232" y="160" as="geometry"/>
+                </mxCell>
+                <mxCell id="f_ok" parent="sis" style="shape=mxgraph.bpmn.event;html=1;verticalLabelPosition=bottom;labelBackgroundColor=#ffffff;verticalAlign=top;align=center;perimeter=ellipsePerimeter;outlineConnect=0;aspect=fixed;outline=end;symbol=general;whiteSpace=wrap;" value="Veterinario registrado" vertex="1">
+                    <mxGeometry height="40" width="40" x="2422" y="55" as="geometry"/>
+                </mxCell>
+                <mxCell id="s0" edge="1" parent="1" source="ini" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_dat" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s1" edge="1" parent="1" source="t_dat" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_cat" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s2" edge="1" parent="1" source="t_cat" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="mE" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s3" edge="1" parent="1" source="mE" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_esp" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s4" edge="1" parent="1" source="t_esp" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="g_otr" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s5" edge="1" parent="1" source="g_otr" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="mE" value="Sí [responde &#39;s&#39;]">
+                    <mxGeometry relative="1" x="-0.6" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="1112" y="62"/>
+                            <mxPoint x="762" y="62"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="s6" edge="1" parent="1" source="g_otr" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_ves" value="No [responde &#39;n&#39;]">
+                    <mxGeometry relative="1" x="-0.6" as="geometry"/>
+                </mxCell>
+                <mxCell id="s7" edge="1" parent="1" source="t_ves" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="g_ves" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s8" edge="1" parent="1" source="g_ves" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_err" value="No [repetida o inexistente]">
+                    <mxGeometry relative="1" x="-0.6" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="1462" y="530"/>
+                            <mxPoint x="1742" y="530"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="s9" edge="1" parent="1" source="g_ves" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_val" value="Sí">
+                    <mxGeometry relative="1" x="-0.6" as="geometry"/>
+                </mxCell>
+                <mxCell id="s10" edge="1" parent="1" source="t_val" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="g_val" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s11" edge="1" parent="1" source="g_val" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_err" value="No [RUT o teléfono inválido]">
+                    <mxGeometry relative="1" x="-0.6" as="geometry"/>
+                </mxCell>
+                <mxCell id="s12" edge="1" parent="1" source="g_val" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_dup" value="Sí">
+                    <mxGeometry relative="1" x="-0.6" as="geometry"/>
+                </mxCell>
+                <mxCell id="s13" edge="1" parent="1" source="t_dup" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="g_dup" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s14" edge="1" parent="1" source="g_dup" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_err" value="Sí [RUT ya existe]">
+                    <mxGeometry relative="1" x="-0.6" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="2162" y="470"/>
+                            <mxPoint x="1852" y="470"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="s15" edge="1" parent="1" source="g_dup" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="t_gua" value="No">
+                    <mxGeometry relative="1" x="-0.6" as="geometry"/>
+                </mxCell>
+                <mxCell id="s16" edge="1" parent="1" source="t_err" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="f_rec" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="s17" edge="1" parent="1" source="t_gua" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;fontSize=10;labelBackgroundColor=#ffffff;" target="f_ok" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="a0" edge="1" parent="1" source="t_dup" style="rounded=0;html=1;dashed=1;dashPattern=1 3;endArrow=open;endFill=0;" target="bd" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="a1" edge="1" parent="1" source="t_gua" style="rounded=0;html=1;dashed=1;dashPattern=1 3;endArrow=open;endFill=0;" target="bd" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="a2" edge="1" parent="1" source="nota" style="rounded=0;html=1;dashed=1;dashPattern=1 3;endArrow=open;endFill=0;" target="f_ok" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>
