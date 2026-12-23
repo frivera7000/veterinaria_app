@@ -89,13 +89,14 @@ No imprime: avisa con ServicioExternoError.
 
 import json
 import time
+from collections.abc import Callable, Mapping
 from decimal import Decimal
-from typing import Any, Callable, Mapping, Optional
+from typing import Any
 
 import requests
 
 from exceptions import ServicioExternoError
-from models.validaciones import validar_entero_positivo
+from utils.validaciones import validar_entero_positivo
 
 
 class ClienteHTTP:
@@ -116,7 +117,7 @@ class ClienteHTTP:
         timeout_segundos: int = 5,
         max_intentos: int = 3,
         pausa_segundos: int = 1,
-        sesion: Optional[requests.Session] = None,
+        sesion: requests.Session | None = None,
         esperar: Callable[[float], None] = time.sleep,
         reloj: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -136,7 +137,7 @@ class ClienteHTTP:
         self.__reloj = reloj
 
     def obtener_json(
-        self, url: str, parametros: Optional[Mapping[str, str]] = None
+        self, url: str, parametros: Mapping[str, str] | None = None
     ) -> Any:
         """GET a 'url' y devuelve el JSON como dict/list.
 
@@ -149,7 +150,7 @@ class ClienteHTTP:
             raise ValueError("ClienteHTTP solo acepta direcciones https://")
 
         mensaje = ""
-        causa: Optional[Exception] = None
+        causa: Exception | None = None
         for intento in range(1, self.__max_intentos + 1):
             if intento > 1:
                 # Pausa creciente: 1 s, 2 s, 4 s...
@@ -351,7 +352,7 @@ En lugar del código de ejemplo de la clase (`GestorVeterinariaInseguro`) se ent
 | 5 | Revisión de lo que se sube a Git | `git check-ignore`: `.env` y `database/clinica_vetcare.db` están excluidos. El `.db` poblado que pide la pauta se entrega aparte |
 | 6 | Contraste con la evidencia automatizada | 684 tests (`py -m unittest`), incluidos los de inyección SQL, de la clave y de los mensajes sin detalles técnicos |
 | 7 | Prompt 1 sobre el consumo web (2026-12-08) | Servidor local "por goteo": envía la respuesta de a poco, medio segundo cada pedazo. Con `requests.get(..., timeout=1, stream=True)` la lectura duró **4,0 s y terminó sin error**. El `timeout` de requests vale para **cada lectura**, no para la petición completa (origen del hallazgo #7) |
-| 8 | Re-auditoría con el prompt 2 (2026-12-09) | Sobre lo que cambió con las últimas correcciones: `dao/`, `services/`, `models/`, `utils/`, `screens/`, y `main.py`. Mismas búsquedas del paso 1, `git diff` contra la versión auditada, `pip-audit` de nuevo y 715 tests. Resultado en el Anexo E |
+| 8 | Re-auditoría con el prompt 2 (2026-12-09) | Sobre lo que cambió con las últimas correcciones: `dao/`, `services/`, `models/`, `utils/`, `screens/`, y `main.py`. Mismas búsquedas del paso 1, `git diff` contra la versión auditada, `pip-audit` de nuevo y 715 tests (720 hoy, tras las pruebas agregadas después). Resultado en el Anexo E |
 
 ### A.3 Escala de severidad
 
@@ -411,11 +412,11 @@ La IA revisa y propone; el usuario comprueba y decide. Cada hallazgo se verifica
 
 | ID | Qué comprobar | Cómo comprobarlo | Resultado | Decisión |
 | :---: | :--- | :--- | :--- | :--- |
-| #1 | Que el programa abre sin pedir usuario | `py main.py` | [x] Confirmado [ ] Falso positivo | |
+| #1 | Que el programa abre sin pedir usuario | `py main.py` | [x] Confirmado [ ] Falso positivo | Aceptado: mejora futura junto con los roles y permisos |
 | #2 | Que no queda registro al cambiar un precio | Farmacia > actualizar precio; buscar algún archivo de registro en la carpeta | [x] Confirmado [ ] Falso positivo | Mejora futura junto con los permisos (#1) |
 | #3 | Que el tope corta una respuesta grande | `py -m unittest tests.test_cliente_http -v` (`test_h03_...`) | [x] Corrección verificada | Corregido |
 | #4 | Que requests sigue redirecciones por defecto, y que ahora se rechaza una que termina en http | `py -c "import inspect, requests; print(inspect.getsource(requests.Session.get))"` (muestra `allow_redirects`) y `test_h04_...` | [x] Corrección verificada | Corregido |
-| #5 | Que el .db se lee sin clave | Abrir `database/clinica_vetcare.db` con un visor de SQLite | [X] Confirmado [ ] Falso positivo | |
+| #5 | Que el .db se lee sin clave | Abrir `database/clinica_vetcare.db` con un visor de SQLite | [X] Confirmado [ ] Falso positivo | Aceptado: mejora futura (cifrado de la base de datos) |
 | #6 | Que el escaneo no encuentra vulnerabilidades | `pip-audit -r requirements.txt` | [X] Corrección verificada | Resuelto |
 | #7 | Que el timeout no limita el tiempo total, y que ahora el plazo corta | Servidor de prueba "por goteo" (paso 7 del Anexo A.2): con `timeout=1` tarda 4 s sin error. Después: `py -m unittest tests.test_cliente_http -v` (`test_h07_...`) | [X] Confirmado [X] Corrección verificada | Corregido |
 | Re-auditoría | Que los controles nuevos del Anexo E funcionan y `pip-audit` sigue limpio | `py -m unittest -v` y `pip-audit -r requirements.txt` | [x] Verificado | |

@@ -36,9 +36,10 @@ OWASP Top 10:2021; el informe está en
    - [Matriz de Auditoría Crítica de Respuestas de IA](#matriz-de-auditoría-crítica-de-respuestas-de-ia)
 - [Metodología de Trabajo Ágil y Roles en el Proyecto](#metodología-de-trabajo-ágil-y-roles-en-el-proyecto)
    - [Roles del Equipo](#roles-del-equipo)
-   - [Planificación de Sprints](#planificación-de-sprints)
+   - [Planificación de Sprints (Sprint Backlog)](#planificación-de-sprints-sprint-backlog)
    - [Product Backlog (Historias de Usuario)](#product-backlog-historias-de-usuario)
    - [Matriz de trazabilidad](#matriz-de-trazabilidad)
+   - [Retroalimentación recibida y plan de corrección](#retroalimentación-recibida-y-plan-de-corrección)
 - [Reglas de Negocio, Invariantes y Decisiones de Diseño](#reglas-de-negocio-invariantes-y-decisiones-de-diseño)
    - [Reglas de negocio](#reglas-de-negocio)
    - [Encapsulamiento y reutilización](#encapsulamiento-y-reutilización)
@@ -185,7 +186,7 @@ El proyecto se desarrolló con un enfoque **ágil (Scrum + tablero Kanban en Tre
 
 | Rol | Integrante | Justificación y responsabilidades ejecutadas en el proyecto |
 |---|---|---|
-| **Líder de Proyecto** | Fernando Rivera | Coordinó al equipo y fue el contacto con el docente. Definió el alcance de las 4 entregas ([Planificación de Sprints](#planificación-de-sprints)) y qué quedaba fuera de esta versión (login, horario por bloques, traspaso de mascotas), registrado en la columna *Product Backlog* y en [Mejoras Futuras](#9-mejoras-futuras). |
+| **Líder de Proyecto** | Fernando Rivera | Coordinó al equipo y fue el contacto con el docente. Definió el alcance de las 4 entregas ([Planificación de Sprints](#planificación-de-sprints-sprint-backlog)) y qué quedaba fuera de esta versión (login, horario por bloques, traspaso de mascotas), registrado en la columna *Product Backlog* y en [Mejoras Futuras](#9-mejoras-futuras). |
 | **Product Owner** | Fernando Rivera | Levantó y priorizó los requerimientos: 19 RF con prioridad Alta, Media o Baja, RNF con FURPS+ y 10 historias de usuario con criterios de aceptación atados a un test. Aceptó cada historia según esos criterios antes de pasarla a *Terminado*. Evidencia: tablas de esta sección, [Product Backlog](#product-backlog-historias-de-usuario) y [`docs/tablero_kanban/01_Product_Backlog/`](docs/tablero_kanban/01_Product_Backlog/). |
 | **Scrum Master** | Luis Torres | Organizó la planificación y la revisión de cada sprint y mantuvo el tablero de Trello al día (5 columnas, límite WIP de 2 en *In progress*). Toda tarjeta pasó por *Code review/Revision* antes de *Terminado*. Evidencia: [Tablero Kanban](#tablero-kanban-y-definición-de-terminado) y las capturas de `docs/tablero_kanban/01_Product_Backlog/` a `05_Terminado/`. |
 | **Developer** | Fernando Rivera y Luis Torres | Implementaron las historias en la arquitectura en capas ([sección 1](#1-arquitectura-del-proyecto)), según el diagrama [`docs/Diagrama_UML_clases.md`](docs/Diagrama_UML_clases.md). **Fernando:** HU-01, HU-02, HU-03, HU-05 y HU-06 (propietarios, veterinarios, mascotas, consultas, receta y cobro). **Luis:** HU-04, HU-07, HU-08, HU-09 y HU-10 (farmacia, `clientes/` de las 3 APIs, `config/` y auditoría de conectividad). |
@@ -205,7 +206,9 @@ Una historia pasa a **Terminado** solo si cumple la **Definición de Terminado**
 - El README (y el diagrama UML, si corresponde) está actualizado.
 - La tarjeta pasó por la columna *Code review/Revision* antes de ir a *Terminado*.
 
-### Planificación de Sprints
+### Planificación de Sprints (Sprint Backlog)
+
+Cada fila es el Sprint Backlog de esa iteración: las historias elegidas del Product Backlog para ese sprint. Las tareas técnicas de cada historia, con su responsable, están en el [Product Backlog](#product-backlog-historias-de-usuario) de más abajo y en las tarjetas del tablero.
 
 | Sprint | Fechas | Objetivo | Entregables | Historias |
 |---|---|---|---|---|
@@ -495,6 +498,42 @@ otra opción).
 El BPMN de la opción 6 (eliminar mascota) modela la regla de no borrar una
 mascota con historial clínico, que se apoya en la integridad de la base de
 datos (RNF-R04) y pertenece a la HU-03.
+
+---
+
+### Retroalimentación recibida y plan de corrección
+
+Se realizó una revisión del código y de la documentación.
+Las observaciones que se referían a la **documentación** se corrigieron de
+inmediato. Las que piden **cambiar código** no se aplicaron en esta entrega:
+el diagrama de clases UML debe representar el código entregado, y cambiarlo a
+última hora sin sus pruebas pondría en riesgo lo que ya funciona. Por eso
+quedaron registradas como tarjetas del **Product Backlog** en Trello, con su
+prioridad y sus tareas técnicas (capturas en
+[`docs/tablero_kanban/01_Product_Backlog/`](docs/tablero_kanban/01_Product_Backlog/)).
+
+**Corregido en esta entrega (documentación):**
+
+| Observación | Corrección | Dónde |
+|---|---|---|
+| El diagrama de la base de datos omitía la columna `nombre` de la tabla `DIVISA` | Se agregó la columna | [Modelo de la base de datos](#62-modelo-de-la-base-de-datos-mermaid) |
+| La sección 3.1 del informe de auditoría mostraba una versión antigua de `ClienteHTTP` (`models.validaciones`, `typing.Optional`) | Se reemplazó por el código actual de `clientes/cliente_http.py` | [`audit/informe_auditoria_ia.md`](audit/informe_auditoria_ia.md), sección 3.1 |
+| El Anexo D dejaba vacía la columna "Decisión" de los hallazgos #1 y #5 | Se completó: ambos aceptados como mejora futura | `audit/informe_auditoria_ia.md`, Anexo D |
+| El conteo de pruebas difería (715 en el Anexo A.2 y 720 en el resto) | Se aclaró que 715 era el total el día de la re-auditoría y que hoy son 720 | `audit/informe_auditoria_ia.md`, Anexo A.2 |
+
+**Pendiente en el Product Backlog (código):**
+
+| Prioridad | Observación del profesor | Tarjeta del backlog | Captura |
+|---|---|---|---|
+| Alta | `ClienteHTTP` encadena el error crudo de `requests`, que trae la URL con `?key=` (CWE-209); `main.py` abre 3 sesiones HTTP que no se cierran; timeout e intentos fijos en el código; sin lista blanca de hosts ni `parse_constant` | Proteger la clave de la API en los errores y cerrar las sesiones HTTP | [ver](docs/tablero_kanban/01_Product_Backlog/Proteger_la_clave_de_la_API_y_cerrar_sesiones_HTTP.png) |
+| Media | `BaseDAO` y `BaseService` usan herencia solo para compartir métodos estáticos (sobreingeniería); `crear_tabla()` en cada `__init__`; `_texto_a_fecha()` sin regex estricto; `_validar_datos()` duplica a `_limpiar()` | Reemplazar BaseDAO y BaseService por funciones utilitarias | [ver](docs/tablero_kanban/01_Product_Backlog/Reemplazar_BaseDAO_y_BaseService.png) |
+| Media | Quedan `None` internos pese a la regla "sin None": `_ids_en_json()`, `_buscar_o_none()` y `DolarService._leer_guardado()` | Eliminar los None internos en servicios y DAO | [ver](docs/tablero_kanban/01_Product_Backlog/Eliminar_los_None_internos.png) |
+| Media | La capa `clientes/` no fue solicitada y duplica la capa de servicios; dólar, clima, feriados y auditoría se pasan sueltos al menú | Reubicar o justificar la capa clientes/ | [ver](docs/tablero_kanban/01_Product_Backlog/Reubicar_o_justificar_la_capa_clientes.png) |
+| Baja | `divisa_dao.py`: mensaje engañoso con un código que no es texto, CHECK que acepta "1034,97" o "100abc", sin historial; `DolarService` no atrapa `PersistenciaError` | Reforzar las validaciones del respaldo del dólar (DivisaDAO) | [ver](docs/tablero_kanban/01_Product_Backlog/Reforzar_validaciones_del_respaldo_del_dolar.png) |
+| Baja | `formatear_telefono()` sin `isascii()`, `limpiar_pantalla()` sin `OSError`, `mostrar_error_negocio()` con `Exception`, una sola excepción para todos los errores de red, sin caché con tiempo de vida | Detalles menores de utilidades y excepciones | [ver](docs/tablero_kanban/01_Product_Backlog/Detalles_menores_de_utilidades_y_excepciones.png) |
+
+Cuando se aplique cada tarjeta, se actualizarán el código, sus tests, el
+[diagrama de clases](docs/Diagrama_UML_clases.md) y este README.
 
 ---
 
@@ -1856,6 +1895,7 @@ erDiagram
     }
     DIVISA {
         TEXT codigo PK "a-z y _ (ej: dolar)"
+        TEXT nombre "nombre de la divisa"
         TEXT valor "Decimal exacto, mayor a 0"
         TEXT fecha "ISO"
     }

@@ -35,6 +35,7 @@ Podemos encontrar en el UML las siguientes relaciones entre clases:
 ```plantuml
 @startuml diagrama_clases_vetcare
 title VetCare - Diagrama de Clases UML 2.5
+' --- estilo del dibujo
 skinparam classAttributeIconSize 0
 skinparam shadowing false
 skinparam defaultFontName Arial
@@ -45,30 +46,29 @@ skinparam linetype ortho
 skinparam nodesep 60
 skinparam ranksep 80
 
-
-
+' === models: dominio (clases del negocio, con sus atributos privados y su lógica)
 package models {
-  abstract class Persona {
-    - __rut: str
-    - __nombre: str
-    - __apellido: str
-    - __telefono: str
+  abstract class Persona <<abstract>> {
+    - rut: str
+    - nombre: str
+    - apellido: str
+    - telefono: str
     + {abstract} obtener_rol(): str
   }
   class Propietario {
-    - __id_propietario: int
-    - __comuna: str
-    - __email: str
-    - __mascotas: list[Mascota]
+    - id_propietario: int
+    - comuna: str
+    - email: str
+    - mascotas: list[Mascota]
     + tiene_email(): bool
     + asociar_mascota(mascota: Mascota): None
     + obtener_historial_facturacion(): int
     + obtener_rol(): str
   }
   class Veterinario {
-    - __id_veterinario: int
-    - __especialidades: list[Especialidad]
-    - __especies: list[Especie]
+    - id_veterinario: int
+    - especialidades: list[Especialidad]
+    - especies: list[Especie]
     + tiene_especialidad(especialidad: Especialidad): bool
     + atiende_exoticos(): bool
     + agregar_especialidad(especialidad: Especialidad): None
@@ -79,35 +79,35 @@ package models {
     + obtener_rol(): str
   }
   class Especialidad {
-    - __id_especialidad: int
-    - __nombre_especialidad: str
-    - __es_quirurgica: bool
-    - __atiende_exoticos: bool
+    - id_especialidad: int
+    - nombre_especialidad: str
+    - es_quirurgica: bool
+    - atiende_exoticos: bool
   }
   class Especie {
-    - __id_especie: int
-    - __nombre_especie: str
-    - __es_exotica: bool
-    - __edad_geriatrica: int
+    - id_especie: int
+    - nombre_especie: str
+    - es_exotica: bool
+    - edad_geriatrica: int
   }
   class Mascota {
-    - __id_mascota: int
-    - __nombre: str
-    - __fecha_nacimiento: date
-    - __especie: Especie
-    - __consultas: list[Consulta]
+    - id_mascota: int
+    - nombre: str
+    - fecha_nacimiento: date
+    - especie: Especie
+    - consultas: list[Consulta]
     + agregar_consulta(consulta: Consulta): None
     + calcular_edad(): int
     + es_paciente_geriatrico(): bool
   }
   class Consulta <<raíz del agregado>> {
-    - __id_consulta: int
-    - __fecha_consulta: date
-    - __motivo: str
-    - __valor_base: int
-    - __veterinario: Veterinario
-    - __detalles: tuple[DetalleConsulta, ...]
-    - __estado: EstadoConsulta
+    - id_consulta: int
+    - fecha_consulta: date
+    - motivo: str
+    - valor_base: int
+    - veterinario: Veterinario
+    - detalles: list[DetalleConsulta]
+    - estado: EstadoConsulta
     + tiene_detalle(): bool
     + puede_cambiar_a(nuevo_estado: EstadoConsulta): bool
     + puede_registrar_detalle(): bool
@@ -129,58 +129,59 @@ package models {
     CANCELADA
   }
   class DetalleConsulta {
-    - __id_detalle: int
-    - __diagnostico: str
-    - __tratamiento: str
-    - __recetas: list[RecetaMedica]
+    - id_detalle: int
+    - diagnostico: str
+    - tratamiento: str
+    - recetas: list[RecetaMedica]
   }
   class RecetaMedica {
-    - __id_receta_medica: int
-    - __cantidad: int
-    - __instrucciones: str
-    - __medicamento: Medicamento
-    - __precio_cobrado: int
-    - __despachada: bool
+    - id_receta_medica: int
+    - cantidad: int
+    - instrucciones: str
+    - medicamento: Medicamento
+    - precio_cobrado: int
+    - despachada: bool
     + calcular_subtotal(): int
   }
   class Medicamento {
-    - __id_medicamento: int
-    - __nombre_comercial: str
-    - __precio: int
-    - __stock: int
+    - id_medicamento: int
+    - nombre_comercial: str
+    - precio: int
+    - stock: int
     + calcular_arancel_usd(dolar_actual: Divisa): Decimal
     + hay_stock_suficiente(cantidad: int): bool
     + descontar_stock(cantidad: int): None
   }
   class Divisa <<objeto de valor>> {
-    - __codigo: str
-    - __nombre: str
-    - __valor: Decimal
-    - __fecha: date
+    - codigo: str
+    - nombre: str
+    - valor: Decimal
+    - fecha: date
     + convertir_desde_pesos(monto_pesos: int): Decimal
   }
   class Clima <<objeto de valor>> {
-    - __comuna: str
-    - __temperatura_c: Decimal
-    - __sensacion_termica_c: Decimal
-    - __humedad: int
-    - __condicion: str
-    - __llueve: bool
-    - __actualizado: datetime
+    - comuna: str
+    - temperatura_c: Decimal
+    - sensacion_termica_c: Decimal
+    - humedad: int
+    - condicion: str
+    - llueve: bool
+    - actualizado: datetime
     + es_riesgoso_para_braquicefalos(): bool
     + es_riesgoso_para_geriatricos(): bool
   }
   class Feriado <<objeto de valor>> {
-    - __fecha: date
-    - __nombre: str
-    - __irrenunciable: bool
+    - fecha: date
+    - nombre: str
+    - irrenunciable: bool
     + dias_que_faltan(hoy: date): int
   }
 }
 
+' === dao: acceso a la base de datos (un DAO por tabla o agregado)
 package dao {
-  abstract class BaseDAO {
-    - __conexion_db: ConexionDB
+  abstract class BaseDAO <<abstract>> {
+    - conexion_db: ConexionDB
     + {abstract} crear_tabla(): None
   }
   class PropietarioDAO {
@@ -259,6 +260,7 @@ package dao {
     + eliminar_receta(id_receta_medica: int): None
     + completar(consulta: Consulta): None
     + cancelar(id_consulta: int): None
+    + agrupar_por_mascota(): dict[int, list[Consulta]]
   }
   class DivisaDAO {
     + guardar(divisa: Divisa): None
@@ -266,6 +268,7 @@ package dao {
   }
 }
 
+' === services: reglas de negocio y casos de uso
 package services {
   class BaseService
   class ServiciosClinica <<dataclass>> {
@@ -282,6 +285,10 @@ package services {
     + listar_especialidades(): list[Especialidad]
     + obtener_especialidad(id_especialidad: int): Especialidad
     + actualizar_edad_geriatrica_especie(id_especie: int, nueva_edad: int): Especie
+    + buscar_especie_por_id(id_especie: int): Especie | None
+    + buscar_especialidad_por_id(id_especialidad: int): Especialidad | None
+    + {static} crear_catalogo_especies(): list[Especie]
+    + {static} crear_catalogo_especialidades(): list[Especialidad]
   }
   class PropietarioService {
     + registrar_propietario(rut: str, nombre: str, apellido: str, telefono: str, comuna: str, email: str): Propietario
@@ -290,6 +297,9 @@ package services {
     + listar_propietarios(): list[Propietario]
     + buscar_propietario_por_rut(rut: str): Propietario | None
     + obtener_historial_facturacion(id_propietario: int): int
+    + buscar_propietario_por_id(id_propietario: int): Propietario | None
+    + {static} revisar_comuna(comuna: str): str
+    + {static} buscar_comunas_parecidas(comuna: str): list[str]
   }
   class VeterinarioService {
     + registrar_veterinario(rut: str, nombre: str, apellido: str, telefono: str, ids_especialidades: list[int]): Veterinario
@@ -300,12 +310,15 @@ package services {
     + agregar_especialidad_a_veterinario(id_veterinario: int, id_especialidad: int): Veterinario
     + quitar_especialidad_a_veterinario(id_veterinario: int, id_especialidad: int): Veterinario
     + asignar_especie_a_veterinario(id_veterinario: int, id_especie: int): Veterinario
+    + buscar_veterinario_por_id(id_veterinario: int): Veterinario | None
+    + buscar_veterinario_por_rut(rut: str): Veterinario | None
   }
   class MascotaService {
     + registrar_mascota(nombre: str, fecha_nacimiento: date, id_especie: int, id_propietario: int): Mascota
     + actualizar_mascota(id_mascota: int, nombre: str, fecha_nacimiento: date, id_especie: int): Mascota
     + eliminar_mascota(id_mascota: int): Mascota
     + listar_mascotas(): list[Mascota]
+    + buscar_mascota_por_id(id_mascota: int): Mascota | None
   }
   class FarmaciaService {
     + registrar_medicamento(nombre_comercial: str, precio: int, stock: int): Medicamento
@@ -316,6 +329,9 @@ package services {
     + listar_medicamentos(): list[Medicamento]
     + buscar_medicamentos_parecidos(nombre: str): list[Medicamento]
     + {static} unidades_desconocidas(nombre: str): list[str]
+    + buscar_medicamento_por_id(id_medicamento: int): Medicamento | None
+    + buscar_medicamento_por_nombre(nombre: str): Medicamento | None
+    + revisar_nombre_medicamento(nombre: str): str
   }
   class ConsultaService {
     + agendar_consulta(id_mascota: int, id_veterinario: int, fecha_consulta: date, motivo: str, valor_base: int, confirmar_feriado: bool): Consulta
@@ -328,6 +344,9 @@ package services {
     + calcular_costo_consulta(id_consulta: int): int
     + listar_consultas(): list[Consulta]
     + revisar_consultas_en_feriados(): ConsultasEnFeriado
+    + buscar_consulta_por_id(id_consulta: int): Consulta | None
+    + consultar_feriado(fecha: date): Feriado | None
+    + duenos_y_mascotas_de(consultas: list[Consulta]): dict[int, tuple[Propietario, Mascota]]
   }
   class DolarService {
     + obtener_dolar(): DolarObtenido
@@ -349,6 +368,7 @@ package services {
   class DolarObtenido <<dataclass>> {
     + divisa: Divisa
     + es_respaldo: bool
+    + motivo: str | None
   }
   class AlertasClima <<dataclass>> {
     + clima: Clima
@@ -361,48 +381,77 @@ package services {
     + sin_verificar: tuple[Consulta, ...]
   }
   class ResultadoAuditoria <<dataclass>> {
+    + revisado: datetime
     + base_datos: EstadoServicio
     + dolar: EstadoServicio
     + clima: EstadoServicio
     + feriados: EstadoServicio
+    + valor_dolar: DolarObtenido | None
+    + valor_clima: Clima | None
+    + proximo_feriado: Feriado | None
+    + estados(): tuple[EstadoServicio, ...]
     + cantidad_operativos(): int
   }
   class EstadoServicio <<dataclass>> {
     + disponible: bool
     + milisegundos: int
+    + motivo: str | None
   }
 }
 
+' === clientes: consumo de las 3 APIs externas
 package clientes {
   class ClienteHTTP <<api externa>>
-  class MindicadorCliente <<api externa>>
-  class WeatherApiCliente <<api externa>>
-  class FeriadosCliente <<api externa>>
+  class MindicadorCliente <<api externa>> {
+    + obtener_dolar(): Divisa
+  }
+  class WeatherApiCliente <<api externa>> {
+    + obtener_clima(comuna: str): Clima
+  }
+  class FeriadosCliente <<api externa>> {
+    + obtener_feriados(anio: int): list[Feriado]
+  }
 }
 
+' === screens: menús de consola (módulos con funciones, no clases)
 package screens {
   class menu_principal_screen <<module>> {
     + iniciar_menu_principal(servicios: ServiciosClinica, servicio_dolar: DolarService, servicio_clima: ClimaService, servicio_feriados: FeriadoService, servicio_auditoria: AuditoriaService): None
-    }
+  }
   class propietarios_screen <<module>> {
     + ejecutar_submenu_propietarios(servicio: PropietarioService, servicio_clima: ClimaService): None
-    + subflujo_registrar / subflujo_ver_ficha / subflujo_editar / subflujo_eliminar
+    + subflujo_registrar(servicio: PropietarioService): None
+    + subflujo_ver_ficha(servicio: PropietarioService, servicio_clima: ClimaService): None
+    + subflujo_editar(servicio: PropietarioService): None
+    + subflujo_eliminar(servicio: PropietarioService): None
   }
   class veterinarios_screen <<module>> {
     + ejecutar_submenu_veterinarios(servicio: VeterinarioService, catalogo: CatalogoService): None
-    + subflujo_registrar / subflujo_asignar_especie / subflujo_editar / subflujo_eliminar
+    + subflujo_registrar(servicio: VeterinarioService, catalogo: CatalogoService): None
+    + subflujo_asignar_especie(servicio: VeterinarioService, catalogo: CatalogoService): None
+    + subflujo_editar(servicio: VeterinarioService): None
+    + subflujo_eliminar(servicio: VeterinarioService): None
   }
   class mascotas_screen <<module>> {
     + ejecutar_submenu_mascotas(servicio: MascotaService, catalogo: CatalogoService, propietarios: PropietarioService): None
-    + subflujo_registrar / subflujo_ver_ficha / subflujo_editar / subflujo_eliminar
+    + subflujo_registrar(servicio: MascotaService, catalogo: CatalogoService, propietarios: PropietarioService): None
+    + subflujo_ver_ficha(servicio: MascotaService): None
+    + subflujo_editar(servicio: MascotaService, catalogo: CatalogoService): None
+    + subflujo_eliminar(servicio: MascotaService): None
   }
   class farmacia_screen <<module>> {
     + ejecutar_submenu_farmacia(servicio: FarmaciaService, servicio_dolar: DolarService): None
-    + subflujo_registrar / subflujo_actualizar_precio / subflujo_reponer_stock / subflujo_eliminar
+    + subflujo_registrar(servicio: FarmaciaService): None
+    + subflujo_actualizar_precio(servicio: FarmaciaService): None
+    + subflujo_reponer_stock(servicio: FarmaciaService): None
+    + subflujo_eliminar(servicio: FarmaciaService): None
   }
   class consultas_screen <<module>> {
     + ejecutar_submenu_consultas(servicios: ServiciosClinica, servicio_dolar: DolarService): None
-    + subflujo_agendar / subflujo_iniciar_atencion / subflujo_recetas / subflujo_completar
+    + subflujo_agendar(servicio: ConsultaService, mascotas_srv: MascotaService, veterinarios: VeterinarioService): None
+    + subflujo_iniciar_atencion(servicio: ConsultaService): None
+    + subflujo_recetas(servicio: ConsultaService, farmacia: FarmaciaService): None
+    + subflujo_completar(servicio: ConsultaService): None
   }
   class dolar_screen <<module>> {
     + subflujo_ver_dolar(servicio_dolar: DolarService): DolarObtenido | None
@@ -419,7 +468,7 @@ package screens {
   }
 }
 
-
+' === paquetes transversales (detalle resumido)
 package database {
   class ConexionDB <<infraestructura>>
 }
@@ -445,6 +494,7 @@ package utils {
   class utilidades <<utility>>
 }
 
+' --- relaciones del dominio (models)
 Persona <|-- Propietario
 Persona <|-- Veterinario
 Propietario "1" --> "*" Mascota : tiene
@@ -452,15 +502,15 @@ Mascota "*" --> "1" Especie : es de
 Mascota "1" --> "*" Consulta : historial
 Veterinario "*" --> "1..*" Especialidad : tiene
 Veterinario "*" --> "*" Especie : habilitado para
-Veterinario "*" -- "*" Mascota : atiende
+Veterinario "*" -- "*" Mascota : /atiende (vía Consulta)
 Consulta "*" --> "1" Veterinario : la atiende
-Consulta --> EstadoConsulta
-Consulta "1" *-- "0..1" DetalleConsulta : agregado
+Consulta "*" --> "1" EstadoConsulta : estado
+Consulta "1" *-- "0..1" DetalleConsulta : contiene (raíz del agregado)
 DetalleConsulta "1" *-- "*" RecetaMedica : líneas de la receta
-RecetaMedica "*" o-- "1" Medicamento : agregación
+RecetaMedica "*" o-- "1" Medicamento : usa
 Medicamento ..> Divisa : usa para el precio en USD
 
-
+' --- relaciones de la capa dao
 BaseDAO <|-- PropietarioDAO
 BaseDAO <|-- VeterinarioDAO
 BaseDAO <|-- EspecieDAO
@@ -478,7 +528,7 @@ VeterinarioDAO ..> EspecieDAO
 dao ..> models
 dao ..> exceptions
 
-' --- services
+' --- relaciones de la capa services
 BaseService <|-- CatalogoService
 BaseService <|-- PropietarioService
 BaseService <|-- VeterinarioService
@@ -522,7 +572,7 @@ AuditoriaService o-- FeriadoService
 services ..> models
 services ..> exceptions
 
-' --- clientes (APIs externas)
+' --- relaciones de la capa clientes (APIs externas)
 MindicadorCliente o-- ClienteHTTP
 WeatherApiCliente o-- ClienteHTTP
 FeriadosCliente o-- ClienteHTTP
@@ -531,7 +581,7 @@ WeatherApiCliente ..> Clima
 FeriadosCliente ..> Feriado
 clientes ..> exceptions
 
-
+' --- relaciones de la capa screens
 menu_principal_screen ..> ServiciosClinica
 menu_principal_screen ..> AuditoriaService
 menu_principal_screen ..> propietarios_screen
@@ -562,8 +612,10 @@ auditoria_screen ..> AuditoriaService
 screens ..> utilidades
 screens ..> exceptions
 
-
+' --- jerarquía de excepciones (ValueError es la excepción estándar de Python)
+class ValueError <<excepción de Python>>
 VetCareError <|-- DatosInvalidosError
+ValueError <|-- DatosInvalidosError
 VetCareError <|-- ElementoDuplicadoError
 VetCareError <|-- ElementoNoEncontradoError
 VetCareError <|-- StockInsuficienteError
@@ -572,9 +624,19 @@ VetCareError <|-- PersistenciaError
 PersistenciaError <|-- ReferenciaIntegridadError
 VetCareError <|-- ServicioExternoError
 VetCareError <|-- ConfiguracionError
+
+' --- uso de utils y config
 models ..> validaciones
 validaciones ..> comunas
 Configuracion ..> validaciones
 Configuracion ..> ConfiguracionError
+
+' --- dependencias entre paquetes (según los import del código)
+screens ..> models
+services ..> utils
+dao ..> utils
+clientes ..> utils
+database ..> exceptions
+utils ..> exceptions
 @enduml
 ```
