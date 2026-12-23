@@ -11,7 +11,8 @@ import json
 import time
 from collections.abc import Callable, Mapping
 from decimal import Decimal
-from typing import Any
+from types import TracebackType
+from typing import Any, Self
 
 import requests
 
@@ -20,7 +21,8 @@ from utils.validaciones import validar_entero_positivo
 
 
 class ClienteHTTP:
-    """Hace GET a una API con timeout y reintentos."""
+    """Hace GET a una API con timeout y reintentos. Se usa con 'with', que
+    cierra la sesión al salir: with ClienteHTTP() as cliente: ..."""
 
     # 429 = "demasiadas peticiones" y 5xx = falla del servidor: suelen
     # arreglarse solos. Otros (400, 401, 404...) son permanentes
@@ -55,6 +57,24 @@ class ClienteHTTP:
         self.__sesion = sesion if sesion is not None else requests.Session()
         self.__esperar = esperar
         self.__reloj = reloj
+
+    def __enter__(self) -> Self:
+        """Al entrar al 'with': entrega el mismo cliente."""
+        return self
+
+    def __exit__(
+        self,
+        tipo: type[BaseException] | None,
+        error: BaseException | None,
+        traza: TracebackType | None,
+    ) -> None:
+        """Al salir del 'with', también con un error o Ctrl+C: cierra la
+        sesión. Devuelve None: el error sigue su camino, no se oculta."""
+        self.cerrar()
+
+    def cerrar(self) -> None:
+        """Cierra la sesión y las conexiones que dejó abiertas."""
+        self.__sesion.close()
 
     def obtener_json(
         self, url: str, parametros: Mapping[str, str] | None = None

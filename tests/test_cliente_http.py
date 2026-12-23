@@ -308,9 +308,27 @@ class TestConfiguracion(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         ClienteHTTP(**{campo: valor})  # type: ignore[arg-type]
 
+    def test_with_cierra_la_sesion_al_salir(self) -> None:
+        cliente, sesion, _ = crear_cliente(respuesta(200))
+        with cliente as abierto:
+            self.assertIs(abierto, cliente)
+            abierto.obtener_json(URL)
+            sesion.close.assert_not_called()  # abierta mientras se usa
+        sesion.close.assert_called_once_with()
+
+    def test_with_cierra_la_sesion_y_no_oculta_el_error(self) -> None:
+        for error in (RuntimeError(), KeyboardInterrupt()):
+            with self.subTest(error=type(error).__name__):
+                cliente, sesion, _ = crear_cliente()
+                with self.assertRaises(type(error)):
+                    with cliente:
+                        raise error
+                sesion.close.assert_called_once_with()
+
     def test_sin_sesion_crea_una_real(self) -> None:
         # El programa no le pasa sesión: debe poder crearse igual
-        ClienteHTTP()
+        with ClienteHTTP():
+            pass
 
 
 if __name__ == "__main__":

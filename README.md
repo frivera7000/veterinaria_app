@@ -1931,15 +1931,16 @@ clínica podría querer cambiar viven solo en el modelo.
   cada uno de los 6 servicios **solo los DAO que usa** (inyección de
   dependencias manual); `ConsultaService` recibe también el de feriados. Los
   tests usan esta misma función, con un servicio de feriados simulado.
-- **`armar_servicio_feriados() -> FeriadoService`**: `ClienteHTTP` (3 s,
-  2 intentos) → `FeriadosCliente`. Sin base de datos ni clave.
-- **`armar_servicio_dolar(conexion) -> DolarService`**: `ClienteHTTP` (3 s,
-  2 intentos) → `MindicadorCliente` + `DivisaDAO` (misma conexión).
-- **`armar_servicio_clima(configuracion) -> ClimaService`**: `ClienteHTTP`
+- **`armar_servicio_feriados(cliente_http) -> FeriadoService`**: `ClienteHTTP`
+  → `FeriadosCliente`. Sin base de datos ni clave.
+- **`armar_servicio_dolar(conexion, cliente_http) -> DolarService`**:
+  `ClienteHTTP` → `MindicadorCliente` + `DivisaDAO` (misma conexión).
+- **`armar_servicio_clima(configuracion, cliente_http) -> ClimaService`**: `ClienteHTTP`
   → `WeatherApiCliente` con la clave del `.env` + comuna de la sucursal. Sin
   base de datos: el clima solo vive en memoria.
 - **`main()`**: `Configuracion.cargar()` (si falta algo del `.env`, avisa y
-  no abre ni la BD) → `ConexionDB()` → los servicios →
+  no abre ni la BD) → `ConexionDB()` → un solo `ClienteHTTP` (3 s, 2 intentos)
+  para las 3 APIs, dentro de un `with` que lo cierra al salir → los servicios →
   `AuditoriaService` (con la misma conexión y los servicios del dólar, el
   clima y los feriados: revisa las **mismas** piezas que usa el programa) →
   `iniciar_menu_principal(servicios, servicio_dolar, servicio_clima,
@@ -2129,7 +2130,7 @@ que `main.py` los entregue al menú; no tiene lógica. Cada pantalla recibe
   `obtener_json(url, parametros)`:
   solo `https://`, timeout siempre, reintentos con pausa creciente solo ante
   fallas pasajeras, JSON con `Decimal`. No imprime nada: avisa con
-  `ServicioExternoError` (con `from` para guardar la causa). La sesión,
+  `ServicioExternoError`. Se usa con `with`, que cierra la sesión. La sesión,
   `esperar` y `reloj` se inyectan para probarlo sin internet ni esperas reales.
   Correcciones de la auditoría: la respuesta se pide con `stream=True` y se
   lee por partes hasta `TAMANO_MAXIMO_RESPUESTA` (1 MB) y dentro de

@@ -12,7 +12,7 @@ import unittest
 from contextlib import redirect_stdout
 from datetime import date, timedelta
 from decimal import Decimal
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import main
 from config import Configuracion
@@ -423,8 +423,35 @@ class TestMain(unittest.TestCase):
     def test_armar_servicio_clima_usa_la_configuracion(self) -> None:
         # Solo arma las piezas: no va a internet hasta que se pide el clima
         configuracion = Configuracion("clavedeprueba1234567890", "Nacimiento")
-        servicio_clima = main.armar_servicio_clima(configuracion)
+        with main.ClienteHTTP() as cliente_http:
+            servicio_clima = main.armar_servicio_clima(configuracion, cliente_http)
         self.assertEqual(servicio_clima.comuna_sucursal, "Nacimiento")
+
+    def test_una_sola_sesion_http_y_se_cierra_siempre(self) -> None:
+        configuracion = Configuracion("clavedeprueba1234567890", "Nacimiento")
+        # None = el menú termina normal (opción 0)
+        for final in (None, KeyboardInterrupt(), RuntimeError()):
+            with (
+                self.subTest(final=type(final).__name__),
+                patch("main.Configuracion.cargar", return_value=configuracion),
+                patch("main.ConexionDB"),
+                patch("main.armar_servicios"),
+                patch("main.iniciar_menu_principal") as menu,
+                patch("clientes.cliente_http.requests.Session") as sesion,
+                redirect_stdout(io.StringIO()),
+            ):
+                # Mientras el menú está abierto, la sesión también
+                menu.side_effect = lambda *_: self._revisar_abierta(sesion, final)
+                main.main()
+                menu.assert_called_once()
+                sesion.assert_called_once_with()  # una para las 3 APIs
+                sesion.return_value.close.assert_called_once_with()
+
+    def _revisar_abierta(self, sesion: Mock, final: BaseException | None) -> None:
+        """Hace de menú: la sesión sigue abierta; después termina como 'final'."""
+        sesion.return_value.close.assert_not_called()
+        if final is not None:
+            raise final
 
     def test_sin_env_no_inicia_ni_abre_la_bd(self) -> None:
         # Fail-fast: el .env se revisa ANTES de tocar la base de datos

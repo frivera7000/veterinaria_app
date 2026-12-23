@@ -79,32 +79,30 @@ def armar_servicios(
     )
 
 
-def armar_servicio_dolar(conexion: ConexionDB) -> DolarService:
-    """Crea las piezas del dólar (aparte: es otra responsabilidad, internet).
-
-    Tiempos cortos (3 s, 2 intentos): el usuario espera frente a la pantalla.
-    """
-    cliente_http = ClienteHTTP(timeout_segundos=3, max_intentos=2)
+def armar_servicio_dolar(
+    conexion: ConexionDB, cliente_http: ClienteHTTP
+) -> DolarService:
+    """Crea las piezas del dólar (aparte: es otra responsabilidad, internet)."""
     return DolarService(
         cliente=MindicadorCliente(cliente_http),
         divisa_dao=DivisaDAO(conexion),
     )
 
 
-def armar_servicio_clima(configuracion: Configuracion) -> ClimaService:
+def armar_servicio_clima(
+    configuracion: Configuracion, cliente_http: ClienteHTTP
+) -> ClimaService:
     """Crea las piezas del clima: sin BD (el clima solo vive en memoria).
     La clave y la comuna vienen del .env, ya validadas por Configuracion."""
-    cliente_http = ClienteHTTP(timeout_segundos=3, max_intentos=2)
     return ClimaService(
         cliente=WeatherApiCliente(cliente_http, configuracion.clave_api_clima),
         comuna_sucursal=configuracion.comuna_sucursal,
     )
 
 
-def armar_servicio_feriados() -> FeriadoService:
+def armar_servicio_feriados(cliente_http: ClienteHTTP) -> FeriadoService:
     """Crea las piezas de los feriados: sin BD ni clave (API pública; los
     feriados quedan en memoria mientras el programa está abierto)."""
-    cliente_http = ClienteHTTP(timeout_segundos=3, max_intentos=2)
     return FeriadoService(cliente=FeriadosCliente(cliente_http))
 
 
@@ -115,21 +113,24 @@ def main() -> None:
         configuracion = Configuracion.cargar()
         # Una sola conexión (database/clinica_vetcare.db) para todos los servicios
         conexion = ConexionDB()
-        servicio_feriados = armar_servicio_feriados()
-        servicios = armar_servicios(conexion, servicio_feriados)
-        servicio_dolar = armar_servicio_dolar(conexion)
-        servicio_clima = armar_servicio_clima(configuracion)
-        # La auditoría revisa las MISMAS piezas que usa el programa
-        servicio_auditoria = AuditoriaService(
-            conexion, servicio_dolar, servicio_clima, servicio_feriados
-        )
-        iniciar_menu_principal(
-            servicios,
-            servicio_dolar,
-            servicio_clima,
-            servicio_feriados,
-            servicio_auditoria,
-        )
+        # Un solo cliente HTTP para las 3 APIs; el 'with' lo cierra al salir.
+        # Tiempos cortos: el usuario espera frente a la pantalla
+        with ClienteHTTP(timeout_segundos=3, max_intentos=2) as cliente_http:
+            servicio_feriados = armar_servicio_feriados(cliente_http)
+            servicios = armar_servicios(conexion, servicio_feriados)
+            servicio_dolar = armar_servicio_dolar(conexion, cliente_http)
+            servicio_clima = armar_servicio_clima(configuracion, cliente_http)
+            # La auditoría revisa las MISMAS piezas que usa el programa
+            servicio_auditoria = AuditoriaService(
+                conexion, servicio_dolar, servicio_clima, servicio_feriados
+            )
+            iniciar_menu_principal(
+                servicios,
+                servicio_dolar,
+                servicio_clima,
+                servicio_feriados,
+                servicio_auditoria,
+            )
     except VetCareError as error:
         # Falla al iniciar (.env incompleto, BD bloqueada o dañada)
         print(f"[!] No se pudo iniciar VetCare: {error}")
