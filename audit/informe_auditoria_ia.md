@@ -84,7 +84,9 @@ A continuación se presenta el módulo `clientes/cliente_http.py` **completo**, 
 ClienteHTTP: la ÚNICA pieza que hace peticiones a internet (genérica: no sabe
 del dólar). Resiliencia de red: timeout, reintentos con pausa creciente solo
 ante fallas PASAJERAS, y sin insistir ante fallas permanentes (404, 401...).
-No imprime: avisa con ServicioExternoError.
+No imprime: avisa con ServicioExternoError. Ese error NO guarda el de requests,
+que trae la URL con la clave (?key=...): se lanza FUERA del except, porque
+adentro Python lo dejaría en __context__ aunque se use "from None" (CWE-209).
 """
 
 import json
@@ -150,11 +152,11 @@ class ClienteHTTP:
             raise ValueError("ClienteHTTP solo acepta direcciones https://")
 
         mensaje = ""
-        causa: Exception | None = None
         for intento in range(1, self.__max_intentos + 1):
             if intento > 1:
                 # Pausa creciente: 1 s, 2 s, 4 s...
                 self.__esperar(self.__pausa * 2 ** (intento - 2))
+            respuesta = None
             try:
                 # stream=True: el cuerpo se lee después, por partes y con tope
                 respuesta = self.__sesion.get(
@@ -162,17 +164,17 @@ class ClienteHTTP:
                 )
             # Timeout PRIMERO: ConnectTimeout es Timeout y ConnectionError a la
             # vez (probado), y el mensaje correcto es "no respondió a tiempo"
-            except requests.Timeout as error:
-                mensaje, causa = "El servicio externo no respondió a tiempo.", error
+            except requests.Timeout:
+                mensaje = "El servicio externo no respondió a tiempo."
                 continue
-            except requests.ConnectionError as error:
-                mensaje, causa = "No hay conexión con el servicio externo.", error
+            except requests.ConnectionError:
+                mensaje = "No hay conexión con el servicio externo."
                 continue
-            except requests.RequestException as error:
+            except requests.RequestException:
+                pass  # el error se lanza abajo, ya fuera del except
+            if respuesta is None:
                 # URL mal formada, demasiadas redirecciones...: no se reintenta
-                raise ServicioExternoError(
-                    "No se pudo consultar el servicio externo."
-                ) from error
+                raise ServicioExternoError("No se pudo consultar el servicio externo.")
 
             try:
                 codigo = respuesta.status_code
@@ -184,7 +186,6 @@ class ClienteHTTP:
                         f"El servicio externo rechazó la consulta (código {codigo})."
                     )
                 mensaje = f"El servicio externo tiene problemas (código {codigo})."
-                causa = None
             finally:
                 # Con stream=True la conexión queda abierta hasta cerrarla
                 respuesta.close()
@@ -192,7 +193,7 @@ class ClienteHTTP:
         # Se agotaron los intentos: se informa la ÚLTIMA falla
         raise ServicioExternoError(
             f"{mensaje} Se intentó {self.__max_intentos} veces."
-        ) from causa
+        )
 
     @staticmethod
     def _revisar_url_final(respuesta: requests.Response) -> None:
@@ -209,6 +210,7 @@ class ClienteHTTP:
         #3) o el plazo total (auditoría #7)."""
         contenido = bytearray()
         inicio = self.__reloj()
+        se_corto = False
         try:
             # iter_content ya descomprime: el tope vale también para gzip
             for parte in respuesta.iter_content(chunk_size=8192):
@@ -223,13 +225,15 @@ class ClienteHTTP:
                     raise ServicioExternoError(
                         "El servicio externo tardó demasiado en enviar los datos."
                     )
-        except requests.RequestException as error:
-            # Se cortó la conexión a mitad de la respuesta
+        except requests.RequestException:
+            se_corto = True
+        if se_corto:
             raise ServicioExternoError(
                 "Se cortó la conexión al recibir los datos del servicio externo."
-            ) from error
+            )
         try:
             return json.loads(contenido, parse_float=Decimal)
+        # Aquí sí "from error": este error trae el texto recibido, no la URL
         except ValueError as error:  # JSONDecodeError y UnicodeDecodeError lo son
             raise ServicioExternoError(
                 "El servicio externo respondió con datos que no se pueden leer."
@@ -373,7 +377,7 @@ La de los dos prompts:
 
 **2) Exposición o fuga de credenciales.**
 - **Sin hallazgo.** La clave de WeatherAPI está solo en `.env`: Git la excluye, no está en el código y no hay valores de respaldo (CWE-798).
-- La clave no aparece en los mensajes de error ni al imprimir la configuración (CWE-532/209). Esto se comprobó porque el `ConnectionError` de requests **sí** incluye la URL con `?key=...`, y por eso `ClienteHTTP` nunca muestra ese mensaje.
+- La clave no aparece en los mensajes de error ni al imprimir la configuración (CWE-532/209). Esto se comprobó porque el `ConnectionError` de requests **sí** incluye la URL con `?key=...`, y por eso `ClienteHTTP` nunca muestra ese mensaje. **Corrección posterior (2026-12-23):** el error original quedaba guardado en `__cause__`, con la clave dentro; la auditoría no lo detectó. Ahora el error propio se lanza fuera del `except` y no lo conserva.
 - Riesgo residual, sin severidad: WeatherAPI recibe la clave como parámetro de la URL (`key=`), porque así lo define su documentación. Viaja cifrada, ya que se exige https también al final de las redirecciones (#4), y el programa no guarda registros donde pudiera quedar escrita.
 
 **3) Manejo inadecuado de errores transitorios.**
@@ -396,7 +400,7 @@ Cada control se comprobó en el código y tiene al menos un test automatizado qu
 | **A03** – CWE-150 Secuencias de control en la terminal | `validar_texto()` rechaza caracteres invisibles y de control (`isprintable()`). Ejemplo: `"\x1b[2J"` borraba la consola | `test_invisibles_y_de_control_se_rechazan_en_todos_los_textos` |
 | **A03** – Inyección en la URL | Los datos van en `params={}` (requests los codifica). El año va en la ruta solo como entero 2000–2100, validado antes de armar la URL. El código de divisa solo acepta `[a-z_]+` | `test_envia_parametros_aparte_y_siempre_con_timeout`, tests de `test_feriados_cliente.py` |
 | **A07** – CWE-798 Credenciales en el código | No hay claves en el código ni valores de respaldo. `Configuracion.cargar()` aplica *fail-fast*: sin `.env` válido el programa no abre (ni siquiera la BD). La clave se valida con lista blanca `[A-Za-z0-9]{16,64}` | `test_sin_env_no_inicia_ni_abre_la_bd`, `test_sin_archivo_env`, `test_gitignore_excluye_el_env` |
-| **A09** – CWE-532 / CWE-209 Clave o detalles técnicos en mensajes | `ClienteHTTP` **no** muestra el mensaje de `requests`, porque se comprobó que incluye la URL con `?key=...`. Lanza mensajes propios y guarda el original en `__cause__`. `Configuracion` usa `repr=False`. `main()` no muestra *tracebacks* | `test_la_clave_no_aparece_en_los_mensajes_de_error`, `test_la_clave_no_aparece_al_imprimir`, `test_error_inesperado_no_muestra_detalles_internos`, `test_error_de_bd_no_muestra_detalles_tecnicos` |
+| **A09** – CWE-532 / CWE-209 Clave o detalles técnicos en mensajes | `ClienteHTTP` **no** muestra el mensaje de `requests`, porque se comprobó que incluye la URL con `?key=...`. Lanza mensajes propios y **no** guarda el original (ni en `__cause__` ni en `__context__`). `Configuracion` usa `repr=False`. `main()` no muestra *tracebacks* | `test_la_clave_no_aparece_en_los_mensajes_de_error`, `test_la_clave_no_queda_guardada_en_el_error`, `test_la_clave_no_aparece_al_imprimir`, `test_error_inesperado_no_muestra_detalles_internos`, `test_error_de_bd_no_muestra_detalles_tecnicos` |
 | **A05** – CWE-1088 Petición sin tiempo de espera | Toda petición lleva `timeout`. Solo se reintentan las fallas pasajeras (timeout, conexión, 429, 5xx), con una pausa que se duplica en cada intento | `test_envia_parametros_aparte_y_siempre_con_timeout`, `test_siempre_timeout_se_rinde_tras_el_maximo` |
 | **A02** – CWE-319 Transmisión sin cifrar | `ClienteHTTP` solo acepta URLs `https://` (para la URL final, ver #4) | `test_solo_acepta_https` |
 | **A08** – CWE-502 / CWE-915 Deserialización y asignación masiva | Solo JSON (nunca `pickle`). Los decimales se leen como `Decimal` exacto. El mapeo es manual con `.get()` y nunca `Clase(**datos)`. El modelo valida el contenido, y si un elemento viene malo se rechaza todo | `tests/test_mindicador_cliente.py`, `test_weatherapi_cliente.py`, `test_feriados_cliente.py` |

@@ -1529,7 +1529,9 @@ motivo y sigue con las demás. Solo un `.env` incompleto detiene el inicio
 
 En todas las traducciones se usa `raise NuevoError(...) from error`: el
 mensaje es para el usuario y el error original queda en `__cause__` para
-quien depura (los tests lo revisan).
+quien depura (los tests lo revisan). La excepción es la red en
+`ClienteHTTP`: el error de `requests` trae la URL con la clave, así que no se
+conserva.
 
 **Jerarquía (`exceptions/clinica_exceptions.py`):**
 

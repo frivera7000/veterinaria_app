@@ -102,8 +102,6 @@ class TestReintentos(unittest.TestCase):
         self.assertEqual(pausas, [1, 2])
         self.assertIn("no respondió a tiempo", str(contexto.exception))
         self.assertIn("3 veces", str(contexto.exception))
-        # El error original no se pierde (raise ... from error)
-        self.assertIs(contexto.exception.__cause__, error)
 
     def test_siempre_sin_conexion(self) -> None:
         error = requests.ConnectionError()
@@ -163,7 +161,7 @@ class TestErroresPermanentes(unittest.TestCase):
         with self.assertRaises(ServicioExternoError) as contexto:
             cliente.obtener_json(URL)
         self.assertEqual(sesion.get.call_count, 1)
-        self.assertIs(contexto.exception.__cause__, error)
+        self.assertIn("No se pudo consultar", str(contexto.exception))
 
     def test_json_ilegible_es_error_sin_reintentar(self) -> None:
         cliente, sesion, _ = crear_cliente(respuesta(200, "<html>caido</html>"))
@@ -252,7 +250,29 @@ class TestHallazgosAuditoria(unittest.TestCase):
         cliente, _, _ = crear_cliente(simulada)
         with self.assertRaises(ServicioExternoError) as contexto:
             cliente.obtener_json(URL)
-        self.assertIs(contexto.exception.__cause__, falla)
+        self.assertIn("Se cortó la conexión", str(contexto.exception))
+
+    def test_la_clave_no_queda_guardada_en_el_error(self) -> None:
+        # requests pone la URL con ?key=... en sus errores: el nuestro no
+        # debe conservarlos en __cause__ ni en __context__
+        texto = f"Falla en {URL}?key=CLAVE_FALSA"
+        cortada = respuesta(200)
+        cortada.iter_content.side_effect = requests.ConnectionError(texto)
+        casos = {
+            "timeout": requests.Timeout(texto),
+            "sin conexión": requests.ConnectionError(texto),
+            "otra falla": requests.TooManyRedirects(texto),
+            "cortada a mitad": cortada,
+        }
+        for nombre, falla in casos.items():
+            with self.subTest(falla=nombre):
+                cliente, _, _ = crear_cliente(falla, max_intentos=1)
+                with self.assertRaises(ServicioExternoError) as contexto:
+                    cliente.obtener_json(URL, {"key": "CLAVE_FALSA"})
+                error = contexto.exception
+                self.assertNotIn("CLAVE_FALSA", str(error))
+                self.assertIsNone(error.__cause__)
+                self.assertIsNone(error.__context__)
 
     def test_la_conexion_se_cierra_siempre(self) -> None:
         casos = {

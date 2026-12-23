@@ -2,7 +2,9 @@
 ClienteHTTP: la ÚNICA pieza que hace peticiones a internet (genérica: no sabe
 del dólar). Resiliencia de red: timeout, reintentos con pausa creciente solo
 ante fallas PASAJERAS, y sin insistir ante fallas permanentes (404, 401...).
-No imprime: avisa con ServicioExternoError.
+No imprime: avisa con ServicioExternoError. Ese error NO guarda el de requests,
+que trae la URL con la clave (?key=...): se lanza FUERA del except, porque
+adentro Python lo dejaría en __context__ aunque se use "from None" (CWE-209).
 """
 
 import json
@@ -68,11 +70,11 @@ class ClienteHTTP:
             raise ValueError("ClienteHTTP solo acepta direcciones https://")
 
         mensaje = ""
-        causa: Exception | None = None
         for intento in range(1, self.__max_intentos + 1):
             if intento > 1:
                 # Pausa creciente: 1 s, 2 s, 4 s...
                 self.__esperar(self.__pausa * 2 ** (intento - 2))
+            respuesta = None
             try:
                 # stream=True: el cuerpo se lee después, por partes y con tope
                 respuesta = self.__sesion.get(
@@ -80,17 +82,17 @@ class ClienteHTTP:
                 )
             # Timeout PRIMERO: ConnectTimeout es Timeout y ConnectionError a la
             # vez (probado), y el mensaje correcto es "no respondió a tiempo"
-            except requests.Timeout as error:
-                mensaje, causa = "El servicio externo no respondió a tiempo.", error
+            except requests.Timeout:
+                mensaje = "El servicio externo no respondió a tiempo."
                 continue
-            except requests.ConnectionError as error:
-                mensaje, causa = "No hay conexión con el servicio externo.", error
+            except requests.ConnectionError:
+                mensaje = "No hay conexión con el servicio externo."
                 continue
-            except requests.RequestException as error:
+            except requests.RequestException:
+                pass  # el error se lanza abajo, ya fuera del except
+            if respuesta is None:
                 # URL mal formada, demasiadas redirecciones...: no se reintenta
-                raise ServicioExternoError(
-                    "No se pudo consultar el servicio externo."
-                ) from error
+                raise ServicioExternoError("No se pudo consultar el servicio externo.")
 
             try:
                 codigo = respuesta.status_code
@@ -102,7 +104,6 @@ class ClienteHTTP:
                         f"El servicio externo rechazó la consulta (código {codigo})."
                     )
                 mensaje = f"El servicio externo tiene problemas (código {codigo})."
-                causa = None
             finally:
                 # Con stream=True la conexión queda abierta hasta cerrarla
                 respuesta.close()
@@ -110,7 +111,7 @@ class ClienteHTTP:
         # Se agotaron los intentos: se informa la ÚLTIMA falla
         raise ServicioExternoError(
             f"{mensaje} Se intentó {self.__max_intentos} veces."
-        ) from causa
+        )
 
     @staticmethod
     def _revisar_url_final(respuesta: requests.Response) -> None:
@@ -127,6 +128,7 @@ class ClienteHTTP:
         #3) o el plazo total (auditoría #7)."""
         contenido = bytearray()
         inicio = self.__reloj()
+        se_corto = False
         try:
             # iter_content ya descomprime: el tope vale también para gzip
             for parte in respuesta.iter_content(chunk_size=8192):
@@ -141,13 +143,15 @@ class ClienteHTTP:
                     raise ServicioExternoError(
                         "El servicio externo tardó demasiado en enviar los datos."
                     )
-        except requests.RequestException as error:
-            # Se cortó la conexión a mitad de la respuesta
+        except requests.RequestException:
+            se_corto = True
+        if se_corto:
             raise ServicioExternoError(
                 "Se cortó la conexión al recibir los datos del servicio externo."
-            ) from error
+            )
         try:
             return json.loads(contenido, parse_float=Decimal)
+        # Aquí sí "from error": este error trae el texto recibido, no la URL
         except ValueError as error:  # JSONDecodeError y UnicodeDecodeError lo son
             raise ServicioExternoError(
                 "El servicio externo respondió con datos que no se pueden leer."

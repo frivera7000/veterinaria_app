@@ -15,3 +15,6 @@ CLAUDE.md
 # Archivos generados por Python
 __pycache__/
 *.pyc
+
+# Retroalimentacion del profe (solo local)
+retroalimentacion.pdf
