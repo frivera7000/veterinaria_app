@@ -17,7 +17,8 @@ import requests
 from clientes import ClienteHTTP
 from exceptions import ServicioExternoError, VetCareError
 
-URL = "https://api.ejemplo.cl/datos"
+# Un sitio de la lista blanca (la conexión es simulada: no se visita)
+URL = "https://mindicador.cl/datos"
 
 
 def respuesta(
@@ -29,6 +30,7 @@ def respuesta(
     simulada = mock.Mock(spec=requests.Response)
     simulada.status_code = codigo
     simulada.url = url_final
+    simulada.history = []  # sin redirecciones intermedias
     contenido = texto.encode("utf-8")
     # Partes de 8 bytes: así se prueba que el texto se junta bien
     simulada.iter_content.side_effect = lambda chunk_size=1: (
@@ -170,6 +172,16 @@ class TestErroresPermanentes(unittest.TestCase):
         self.assertEqual(sesion.get.call_count, 1)
         self.assertIsInstance(contexto.exception.__cause__, ValueError)
 
+    def test_nan_e_infinito_se_rechazan(self) -> None:
+        for constante in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(constante=constante):
+                cliente, _, _ = crear_cliente(
+                    respuesta(200, f'{{"valor": {constante}}}')
+                )
+                with self.assertRaises(ServicioExternoError) as contexto:
+                    cliente.obtener_json(URL)
+                self.assertIn("no se pueden leer", str(contexto.exception))
+
     def test_texto_con_tildes_llega_bien(self) -> None:
         # Las partes de bytes cortan la "ó" (2 bytes) por la mitad
         texto = '{"nombre": "Dólar observado ñandú"}'
@@ -185,7 +197,7 @@ class TestHallazgosAuditoria(unittest.TestCase):
     """Correcciones de audit/informe_auditoria_ia.md (#3, #4 y #7)."""
 
     def test_h04_redireccion_a_http_se_rechaza(self) -> None:
-        simulada = respuesta(200, url_final="http://api.ejemplo.cl/datos")
+        simulada = respuesta(200, url_final="http://mindicador.cl/datos")
         cliente, sesion, _ = crear_cliente(simulada)
         with self.assertRaises(ServicioExternoError) as contexto:
             cliente.obtener_json(URL)
@@ -193,8 +205,34 @@ class TestHallazgosAuditoria(unittest.TestCase):
         simulada.iter_content.assert_not_called()  # ni siquiera se lee
         self.assertEqual(sesion.get.call_count, 1)  # no se reintenta
 
-    def test_h04_redireccion_a_otra_https_se_acepta(self) -> None:
-        simulada = respuesta(200, url_final="https://nuevo.ejemplo.cl/datos")
+    def test_redireccion_a_un_sitio_fuera_de_la_lista_se_rechaza(self) -> None:
+        # Los 2 últimos parecen mindicador.cl, pero el sitio es malo.com
+        for url_final in (
+            "https://malo.com/datos",
+            "https://mindicador.cl.malo.com/datos",
+            "https://mindicador.cl@malo.com/datos",
+        ):
+            with self.subTest(url_final=url_final):
+                simulada = respuesta(200, url_final=url_final)
+                cliente, sesion, _ = crear_cliente(simulada)
+                with self.assertRaises(ServicioExternoError) as contexto:
+                    cliente.obtener_json(URL)
+                self.assertIn("sitio no permitido", str(contexto.exception))
+                simulada.iter_content.assert_not_called()
+                self.assertEqual(sesion.get.call_count, 1)
+
+    def test_se_revisa_cada_paso_de_la_redireccion(self) -> None:
+        # Pasa por un sitio malo y vuelve: la dirección final parece buena
+        for paso in ("https://malo.com/x", "http://mindicador.cl/x"):
+            with self.subTest(paso=paso):
+                simulada = respuesta(200)
+                simulada.history = [respuesta(302, url_final=paso)]
+                cliente, _, _ = crear_cliente(simulada)
+                with self.assertRaises(ServicioExternoError):
+                    cliente.obtener_json(URL)
+
+    def test_h04_redireccion_dentro_de_la_lista_se_acepta(self) -> None:
+        simulada = respuesta(200, url_final="https://MINDICADOR.cl/nuevo/datos")
         cliente, _, _ = crear_cliente(simulada)
         self.assertEqual(cliente.obtener_json(URL), {"valor": Decimal("1034.97")})
 
@@ -203,6 +241,7 @@ class TestHallazgosAuditoria(unittest.TestCase):
         simulada = mock.Mock(spec=requests.Response)
         simulada.status_code = 200
         simulada.url = URL
+        simulada.history = []
         # Algo más de 1 MB en partes de 8 KB (sin tope llegaría a leerlo todo)
         partes = tope // 8192 + 10
         simulada.iter_content.return_value = itertools.repeat(b" " * 8192, partes)
@@ -294,12 +333,20 @@ class TestHallazgosAuditoria(unittest.TestCase):
 
 class TestConfiguracion(unittest.TestCase):
     def test_solo_acepta_https(self) -> None:
-        for url in ("http://api.ejemplo.cl", "ftp://api.ejemplo.cl", "api.ejemplo.cl"):
+        for url in ("http://mindicador.cl", "ftp://mindicador.cl", "mindicador.cl"):
             with self.subTest(url=url):
                 cliente, sesion, _ = crear_cliente(respuesta(200))
                 with self.assertRaises(ValueError):
                     cliente.obtener_json(url)
                 sesion.get.assert_not_called()
+
+    def test_solo_acepta_sitios_de_la_lista(self) -> None:
+        for url in ("https://malo.com", "https://mindicador.cl.malo.com"):
+            with self.subTest(url=url):
+                cliente, sesion, _ = crear_cliente(respuesta(200))
+                with self.assertRaises(ValueError):
+                    cliente.obtener_json(url)
+                sesion.get.assert_not_called()  # ni siquiera se visita
 
     def test_numeros_de_configuracion_invalidos(self) -> None:
         for campo in ("timeout_segundos", "max_intentos", "pausa_segundos"):

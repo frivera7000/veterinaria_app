@@ -17,7 +17,7 @@
 | **#1** | **Línea 111**<br>`main.py` → `main()`<br>**Línea 109**<br>`screens/menu_principal_screen.py` → `iniciar_menu_principal()` | **OWASP A01:2021** – Broken Access Control<br>**OWASP A07:2021** – Identification and Authentication Failures<br>**CWE-306**: Missing Authentication for Critical Function<br>**CWE-862**: Missing Authorization | **MEDIA** | El programa no pide identificarse. Cualquier persona frente al equipo puede eliminar propietarios, cambiar precios o cancelar consultas. No hay roles (recepción, veterinario, farmacia). Requiere acceso físico al equipo, por eso no es ALTA. |
 | **#2** | `services/` (todas las operaciones que cambian datos) | **OWASP A09:2021** – Security Logging and Monitoring Failures<br>**CWE-778**: Insufficient Logging | **MEDIA** | No queda registro de qué se cambió ni cuándo (precio actualizado, mascota eliminada, consulta cancelada). Los errores solo se muestran en pantalla y se pierden al cerrarla. Ante un incidente no hay cómo reconstruir lo ocurrido. |
 | **#3** | **Líneas 71 y 118**<br>`clientes/cliente_http.py` → `obtener_json()` / `_leer_json()` | **OWASP A05:2021** – Security Misconfiguration<br>**CWE-770**: Allocation of Resources Without Limits or Throttling | **BAJA** | La respuesta de la API se descargaba y se leía completa, sin tope de tamaño. Una API comprometida o con fallas podría enviar una respuesta enorme y agotar la memoria. Las respuestas reales pesan entre 0,9 y 1,8 KB. |
-| **#4** | **Líneas 71 y 109**<br>`clientes/cliente_http.py` → `obtener_json()` / `_revisar_url_final()` | **OWASP A02:2021** – Cryptographic Failures<br>**CWE-319**: Cleartext Transmission of Sensitive Information | **BAJA** | Solo se revisaba que la URL **inicial** fuera `https://`. `requests` sigue redirecciones por defecto (`allow_redirects=True`, comprobado en su código), así que una redirección a `http://` se seguía sin cifrado. Hoy ninguna API redirige. |
+| **#4** | **Líneas 71 y 109**<br>`clientes/cliente_http.py` → `obtener_json()` / `_revisar_redirecciones()` | **OWASP A02:2021** – Cryptographic Failures<br>**CWE-319**: Cleartext Transmission of Sensitive Information | **BAJA** | Solo se revisaba que la URL **inicial** fuera `https://`. `requests` sigue redirecciones por defecto (`allow_redirects=True`, comprobado en su código), así que una redirección a `http://` se seguía sin cifrado. Hoy ninguna API redirige. |
 | **#5** | **Línea 24**<br>`dao/propietario_dao.py` (tabla `PROPIETARIO`) y tabla `VETERINARIO`, archivo `database/clinica_vetcare.db` | **OWASP A02:2021** – Cryptographic Failures<br>**CWE-312**: Cleartext Storage of Sensitive Information | **BAJA** | RUT, nombre, teléfono y correo se guardan sin cifrar (datos personales, Ley 19.628). Mitigado en parte: el archivo es local, Git lo excluye y el que se entrega aparte solo tiene datos de demostración ficticios. Quien copie el archivo puede leerlo con cualquier visor de SQLite. |
 | **#6** | **Líneas 5 y 6**<br>`requirements.txt` | **OWASP A06:2021** – Vulnerable and Outdated Components<br>**CWE-1104**: Use of Unmaintained Third Party Components | **BAJA** | Las versiones están fijadas (`requests==2.34.2`, `urllib3==2.8.0`...), lo que es correcto. Faltaba un escaneo automático de vulnerabilidades conocidas (CVE) de esas versiones. |
 | **#7** | **Línea 118**<br>`clientes/cliente_http.py` → `_leer_json()` | **OWASP A05:2021** – Security Misconfiguration<br>**CWE-400**: Uncontrolled Resource Consumption | **BAJA** | El `timeout` de `requests` limita cada lectura, no la respuesta completa. Un servidor que envía la respuesta muy lenta, sin pasar nunca el timeout entre un pedazo y el siguiente, deja al programa esperando. Si envía un byte justo antes de que se cumplan los 3 s, la espera **no tiene un límite práctico** y el menú queda congelado. El tope de 1 MB (#3) no ayuda, porque mide tamaño y no tiempo. |
@@ -49,7 +49,7 @@
 ### Hallazgo 4: Redirección a HTTP no controlada (CWE-319)
 - **Mecanismo:** la regla "solo https" estaba en `obtener_json()`, pero se aplicaba a la URL que escribe el código, no a la URL final después de las redirecciones.
 - **Impacto:** si un proveedor redirigiera a `http://`, la consulta viajaría sin cifrar. En WeatherAPI eso incluye la clave, que va como parámetro de la URL.
-- **Remediación:** `ClienteHTTP._revisar_url_final()` exige que `respuesta.url`, la dirección final después de redirigir, también empiece con `https://`. Si no, se rechaza sin leer el cuerpo. Una redirección a otra dirección https se sigue aceptando.
+- **Remediación:** `ClienteHTTP._revisar_url_final()` exige que `respuesta.url`, la dirección final después de redirigir, también empiece con `https://`. Si no, se rechaza sin leer el cuerpo. **Reforzado el 2026-12-23** (`_revisar_redirecciones()`): cada paso de la redirección debe ser https y estar en la lista blanca `SITIOS_PERMITIDOS` (las 3 APIs); otro sitio https ya no se acepta.
 - **Estado: Corregido** (sección 3.1), vigilado por los tests `test_h04_...` de `tests/test_cliente_http.py`.
 
 ### Hallazgo 5: Datos personales sin cifrar en la base de datos (CWE-312)
@@ -94,7 +94,8 @@ import time
 from collections.abc import Callable, Mapping
 from decimal import Decimal
 from types import TracebackType
-from typing import Any, Self
+from typing import Any, NoReturn, Self
+from urllib.parse import urlsplit
 
 import requests
 
@@ -106,6 +107,11 @@ class ClienteHTTP:
     """Hace GET a una API con timeout y reintentos. Se usa con 'with', que
     cierra la sesión al salir: with ClienteHTTP() as cliente: ..."""
 
+    # Lista blanca: los ÚNICOS sitios a los que sale el programa, también
+    # después de redirigir. Una API nueva se agrega aquí
+    SITIOS_PERMITIDOS = frozenset(
+        {"mindicador.cl", "api.weatherapi.com", "api.boostr.cl"}
+    )
     # 429 = "demasiadas peticiones" y 5xx = falla del servidor: suelen
     # arreglarse solos. Otros (400, 401, 404...) son permanentes
     _CODIGOS_PASAJEROS = frozenset({429, 500, 502, 503, 504})
@@ -170,6 +176,8 @@ class ClienteHTTP:
         # ValueError: es un error de programación (la URL la escribe el código)
         if not url.startswith("https://"):
             raise ValueError("ClienteHTTP solo acepta direcciones https://")
+        if not self._es_sitio_permitido(url):
+            raise ValueError("ClienteHTTP: ese sitio no está en SITIOS_PERMITIDOS")
 
         mensaje = ""
         for intento in range(1, self.__max_intentos + 1):
@@ -199,7 +207,7 @@ class ClienteHTTP:
             try:
                 codigo = respuesta.status_code
                 if 200 <= codigo < 300:
-                    self._revisar_url_final(respuesta)
+                    self._revisar_redirecciones(respuesta)
                     return self._leer_json(respuesta)
                 if codigo not in self._CODIGOS_PASAJEROS:
                     raise ServicioExternoError(
@@ -215,14 +223,30 @@ class ClienteHTTP:
             f"{mensaje} Se intentó {self.__max_intentos} veces."
         )
 
+    @classmethod
+    def _es_sitio_permitido(cls, url: str) -> bool:
+        """El nombre EXACTO del sitio está en la lista. Con startswith pasarían
+        "https://mindicador.cl.malo.com" y "https://mindicador.cl@malo.com"."""
+        return urlsplit(url).hostname in cls.SITIOS_PERMITIDOS
+
+    @classmethod
+    def _revisar_redirecciones(cls, respuesta: requests.Response) -> None:
+        """requests sigue las redirecciones solo: cada paso (history) y la
+        dirección FINAL deben ser https (auditoría #4) y de la lista blanca."""
+        for paso in (*respuesta.history, respuesta):
+            if not paso.url.startswith("https://"):
+                raise ServicioExternoError(
+                    "El servicio externo redirigió a una dirección no segura."
+                )
+            if not cls._es_sitio_permitido(paso.url):
+                raise ServicioExternoError(
+                    "El servicio externo redirigió a un sitio no permitido."
+                )
+
     @staticmethod
-    def _revisar_url_final(respuesta: requests.Response) -> None:
-        """La dirección FINAL también debe ser https: requests sigue las
-        redirecciones solo y podría terminar en http (auditoría #4)."""
-        if not respuesta.url.startswith("https://"):
-            raise ServicioExternoError(
-                "El servicio externo redirigió a una dirección no segura."
-            )
+    def _rechazar_constante(texto: str) -> NoReturn:
+        """NaN, Infinity y -Infinity no son JSON válido, pero Python los acepta."""
+        raise ValueError(f"{texto} no es un número JSON válido")
 
     def _leer_json(self, respuesta: requests.Response) -> Any:
         """Texto JSON -> dict/list, con decimales EXACTOS (Decimal, no float).
@@ -252,7 +276,11 @@ class ClienteHTTP:
                 "Se cortó la conexión al recibir los datos del servicio externo."
             )
         try:
-            return json.loads(contenido, parse_float=Decimal)
+            return json.loads(
+                contenido,
+                parse_float=Decimal,
+                parse_constant=self._rechazar_constante,
+            )
         # Aquí sí "from error": este error trae el texto recibido, no la URL
         except ValueError as error:  # JSONDecodeError y UnicodeDecodeError lo son
             raise ServicioExternoError(

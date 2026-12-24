@@ -1408,7 +1408,7 @@ sigue intacta.
 | **Sin usuarios ni contraseñas escritos en el código** (no hay "superadmin" oculto) | todo el proyecto | Puertas traseras (CWE-798) |
 | **Clave de la API fuera del código**: en el `.env` (no se entrega), validada al iniciar y **nunca mostrada** (no sale en `repr` ni en los mensajes de error; un test lo revisa) | `config/configuracion.py`, `WeatherApiCliente` | Filtrar la credencial en el código entregado o en pantalla (CWE-798) |
 | **Solo `https://`** y **timeout** en toda petición | `ClienteHTTP` | Datos viajando sin cifrar (CWE-319); programa colgado esperando a un servidor |
-| **https también después de redirigir**: se revisa la dirección final (`respuesta.url`), no solo la inicial | `ClienteHTTP._revisar_url_final` | Que una redirección lleve la consulta (y la clave) a `http://` sin cifrar (CWE-319; hallazgo #4 de la auditoría) |
+| **https y lista blanca de sitios, también después de redirigir**: se revisa cada paso y la dirección final, no solo la inicial | `ClienteHTTP._revisar_redirecciones` | Que una redirección lleve la consulta (y la clave) a `http://` sin cifrar (CWE-319; hallazgo #4 de la auditoría) |
 | **Tope de 1 MB por respuesta**, leída por partes (`stream=True` + `iter_content`), y conexión cerrada siempre | `ClienteHTTP._leer_json` | Que una respuesta gigante o comprimida agote la memoria (CWE-770; hallazgo #3) |
 | **Plazo total de 10 s para recibir una respuesta**, medido con `time.monotonic()` (el `timeout` de requests vale por cada lectura, no por toda la respuesta) | `ClienteHTTP._leer_json` | Que un servidor que envía la respuesta de a poco deje el menú congelado (CWE-400; hallazgo #7) |
 | **Dependencias revisadas con `pip-audit`** (sin vulnerabilidades conocidas, 07-12-2026) | `requirements.txt` | Usar una librería con una vulnerabilidad publicada (CWE-1104; hallazgo #6) |
@@ -2135,7 +2135,8 @@ que `main.py` los entregue al menú; no tiene lógica. Cada pantalla recibe
   Correcciones de la auditoría: la respuesta se pide con `stream=True` y se
   lee por partes hasta `TAMANO_MAXIMO_RESPUESTA` (1 MB) y dentro de
   `PLAZO_TOTAL_LECTURA` (10 s); la dirección final,
-  después de redirigir, también debe ser `https://`; y la conexión se cierra
+  después de redirigir, también debe ser `https://` y de un sitio de la lista
+  blanca `SITIOS_PERMITIDOS`; se rechazan `NaN` e `Infinity`; y la conexión se cierra
   siempre (`finally`).
 - **`MindicadorCliente(cliente_http)`** → `obtener_dolar() -> Divisa`
   (URL fija `https://mindicador.cl/api/dolar`; rechaza otro indicador).
