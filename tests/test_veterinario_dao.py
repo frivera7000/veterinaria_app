@@ -270,15 +270,18 @@ class TestLeer(BaseVeterinarioDAO):
         for sql in self.conexion.selects:
             with self.subTest(sql=sql):
                 self.assertNotIn("json_each(NULL)", sql)
-                self.assertNotIn("NULL IS NULL", sql)
+                # Las 2 tablas intermedias se leen con la lista de IDs
+                if "FROM VETERINARIO_ESPECI" in sql:
+                    self.assertIn("json_each('[", sql)
 
-    def test_listar_por_ids_vacio_o_raros_no_va_a_la_bd(self) -> None:
+    def test_listar_por_ids_vacio_o_raros_no_trae_a_nadie(self) -> None:
         self.guardar(RUT_1)
         self.conexion.selects.clear()
         for ids in ([], ["1 OR 1=1", "' OR '1'='1", True, 1.0, None, 0, 10**20]):
             with self.subTest(ids=ids):
                 self.assertEqual(self.dao.listar_por_ids(ids), [])
-        self.assertEqual(self.conexion.selects, [])
+        # "[]" es un filtro que no deja pasar a nadie, nunca "sin filtro"
+        self.assertTodosFiltran()
 
     @staticmethod
     def rut_valido(cuerpo: str) -> str:

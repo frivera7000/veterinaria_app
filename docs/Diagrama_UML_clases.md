@@ -185,7 +185,7 @@ package dao {
     + {static} construir(clase: type[T], valores: Any, datos: Any): T
     + {static} texto_a_fecha(texto: object): date
     + {static} es_id_posible(id_buscado: object): bool
-    + {static} ids_en_json(ids: Iterable[object]): str | None
+    + {static} ids_en_json(ids: Iterable[object]): str
   }
   class PropietarioDAO {
     - conexion_db: ConexionDB
@@ -290,8 +290,8 @@ package dao {
 ' === services: reglas de negocio y casos de uso
 package services {
   class ayudantes <<utility>> {
-    + {static} buscar_o_none(leer: Callable, id_buscado: object): T | None
-    + {static} obtener(leer: Callable, id_buscado: object, mensaje: str): T
+    + {static} buscar_o_none(leer: Callable, id_buscado: int): T | None
+    + {static} obtener(leer: Callable, id_buscado: int, mensaje: str): T
     + {static} cambiar_datos_persona(persona: Persona, rut: str, nombre: str, apellido: str, telefono: str): None
   }
   class ServiciosClinica <<dataclass>> {

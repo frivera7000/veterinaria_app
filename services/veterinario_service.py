@@ -8,7 +8,7 @@ from exceptions import (
     OperacionInvalidaError,
 )
 from models import Especialidad, Veterinario
-from services.ayudantes import buscar_o_none, cambiar_datos_persona
+from services.ayudantes import buscar_o_none, cambiar_datos_persona, obtener
 from services.catalogo_service import CatalogoService
 from utils.mensajes import NO_EXISTE_CON_ID, NO_SE_PUEDE_ELIMINAR
 from utils.validaciones import validar_rut
@@ -196,12 +196,11 @@ class VeterinarioService:
 
     def _obtener_veterinario(self, id_veterinario: int) -> Veterinario:
         """El veterinario, o ElementoNoEncontradoError."""
-        veterinario = self.buscar_veterinario_por_id(id_veterinario)
-        if veterinario is None:
-            raise ElementoNoEncontradoError(
-                NO_EXISTE_CON_ID.format(elemento="El veterinario", id=id_veterinario)
-            )
-        return veterinario
+        return obtener(
+            self.__veterinarios.obtener_por_id_estricto,
+            id_veterinario,
+            NO_EXISTE_CON_ID.format(elemento="El veterinario", id=id_veterinario),
+        )
 
     def _obtener_especialidades(self, ids: object) -> list[Especialidad]:
         """IDs -> especialidades (al menos uno, sin repetidos, todos existentes)."""

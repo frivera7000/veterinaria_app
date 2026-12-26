@@ -15,13 +15,11 @@ Mañas de la API (probadas el 06-12-2026):
   revisa que cada feriado sea del año pedido.
 """
 
-import re
-from datetime import date
-
 from clientes.cliente_http import ClienteHTTP
 from exceptions import ServicioExternoError
 from models import Feriado
 from utils.mensajes import DATOS_MALOS_DE_SERVICIO
+from utils.validaciones import convertir_fecha_iso
 
 
 class FeriadosCliente:
@@ -32,9 +30,6 @@ class FeriadosCliente:
     # El año es lo único variable de la URL: solo un entero en este rango
     ANIO_MINIMO = 2000
     ANIO_MAXIMO = 2100
-    # Formato exacto de la API; fromisoformat solo también acepta
-    # "20261225" o "2026-W52-5" (probado)
-    _FORMATO_FECHA = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
     _MENSAJE_DATOS_MALOS = DATOS_MALOS_DE_SERVICIO.format(servicio="de feriados")
 
     def __init__(self, cliente_http: ClienteHTTP) -> None:
@@ -92,16 +87,9 @@ class FeriadosCliente:
             raise ServicioExternoError(cls._MENSAJE_DATOS_MALOS)
         try:
             return Feriado(
-                fecha=cls._texto_a_fecha(elemento.get("date")),  # <- "date"
+                fecha=convertir_fecha_iso(elemento.get("date")),  # <- "date"
                 nombre=elemento.get("title"),  # nuestro nombre <- "title"
                 irrenunciable=elemento.get("inalienable"),  # <- "inalienable"
             )
         except ValueError as error:
             raise ServicioExternoError(cls._MENSAJE_DATOS_MALOS) from error
-
-    @classmethod
-    def _texto_a_fecha(cls, texto: object) -> date:
-        """"2026-12-25" -> date(2026, 12, 25). Rechaza el 31-02 y la basura."""
-        if not isinstance(texto, str) or not cls._FORMATO_FECHA.fullmatch(texto):
-            raise ValueError("La fecha del feriado debe venir como AAAA-MM-DD.")
-        return date.fromisoformat(texto)  # el 31-02 da ValueError

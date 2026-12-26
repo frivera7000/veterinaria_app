@@ -6,11 +6,10 @@ from dao import ConsultaDAO, MascotaDAO, PropietarioDAO
 from exceptions import (
     DatosInvalidosError,
     ElementoDuplicadoError,
-    ElementoNoEncontradoError,
     OperacionInvalidaError,
 )
 from models import Mascota
-from services.ayudantes import buscar_o_none
+from services.ayudantes import buscar_o_none, obtener
 from services.catalogo_service import CatalogoService
 from utils.mensajes import NO_EXISTE_CON_ID, NO_SE_PUEDE_ELIMINAR
 
@@ -35,11 +34,7 @@ class MascotaService:
 
     def buscar_mascota_por_id(self, id_mascota: int) -> Mascota | None:
         """La mascota con su historial de consultas, o None."""
-        mascota = buscar_o_none(self.__mascotas.obtener_por_id_estricto, id_mascota)
-        if mascota is not None:
-            for consulta in self.__consultas.listar_por_mascota(id_mascota):
-                mascota.agregar_consulta(consulta)
-        return mascota
+        return buscar_o_none(self._obtener_mascota, id_mascota)
 
     def registrar_mascota(
         self,
@@ -50,14 +45,12 @@ class MascotaService:
     ) -> Mascota:
         """Registra una mascota de un dueño (sin repetir nombre + especie)."""
         # 1. El dueño y la especie deben existir
-        propietario = buscar_o_none(
-            self.__propietarios.obtener_por_id_estricto, id_propietario
+        propietario = obtener(
+            self.__propietarios.obtener_por_id_estricto,
+            id_propietario,
+            "No se puede registrar la mascota. "
+            f"El propietario ID {id_propietario} no existe.",
         )
-        if propietario is None:
-            raise ElementoNoEncontradoError(
-                f"No se puede registrar la mascota. "
-                f"El propietario ID {id_propietario} no existe."
-            )
 
         especie = self.__catalogo.obtener_especie(id_especie)
 
@@ -97,11 +90,7 @@ class MascotaService:
     ) -> Mascota:
         """Edita nombre, fecha y especie (la especie solo si NO tiene
         consultas)."""
-        mascota = self.buscar_mascota_por_id(id_mascota)  # con sus consultas
-        if mascota is None:
-            raise ElementoNoEncontradoError(
-                NO_EXISTE_CON_ID.format(elemento="La mascota", id=id_mascota)
-            )
+        mascota = self._obtener_mascota(id_mascota)
         nueva_especie = self.__catalogo.obtener_especie(id_especie)
         nombre_anterior = mascota.nombre
         especie_anterior = mascota.especie
@@ -135,11 +124,7 @@ class MascotaService:
 
     def eliminar_mascota(self, id_mascota: int) -> Mascota:
         """Elimina una mascota SIN consultas; devuelve la borrada (para el aviso)."""
-        mascota = self.buscar_mascota_por_id(id_mascota)
-        if mascota is None:
-            raise ElementoNoEncontradoError(
-                NO_EXISTE_CON_ID.format(elemento="La mascota", id=id_mascota)
-            )
+        mascota = self._obtener_mascota(id_mascota)
         if mascota.consultas:
             raise OperacionInvalidaError(
                 NO_SE_PUEDE_ELIMINAR.format(
@@ -149,4 +134,17 @@ class MascotaService:
                 )
             )
         self.__mascotas.eliminar(id_mascota)  # la FK es la segunda barrera
+        return mascota
+
+    # ---------- Internos ----------
+
+    def _obtener_mascota(self, id_mascota: int) -> Mascota:
+        """La mascota con sus consultas, o ElementoNoEncontradoError."""
+        mascota = obtener(
+            self.__mascotas.obtener_por_id_estricto,
+            id_mascota,
+            NO_EXISTE_CON_ID.format(elemento="La mascota", id=id_mascota),
+        )
+        for consulta in self.__consultas.listar_por_mascota(id_mascota):
+            mascota.agregar_consulta(consulta)
         return mascota

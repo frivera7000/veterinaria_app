@@ -126,8 +126,6 @@ class PropietarioDAO:
     def listar_por_ids(self, ids: Iterable[int]) -> list[Propietario]:
         """Solo los propietarios con esos IDs (los que no existen no vienen)."""
         ids_json = ids_en_json(ids)
-        if ids_json is None:
-            return []
         sql = """
             SELECT id_propietario, rut, nombre, apellido, telefono, comuna, email
             FROM PROPIETARIO

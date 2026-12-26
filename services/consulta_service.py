@@ -88,13 +88,11 @@ class ConsultaService:
         En un feriado, solo si 'confirmar_feriado' es True (hay quien atienda)."""
         # 1. La mascota y el veterinario deben existir
         mascota = self._obtener_mascota(id_mascota)
-        veterinario = buscar_o_none(
-            self.__veterinarios.obtener_por_id_estricto, id_veterinario
+        veterinario = obtener(
+            self.__veterinarios.obtener_por_id_estricto,
+            id_veterinario,
+            f"No se puede agendar. El veterinario ID {id_veterinario} no existe.",
         )
-        if veterinario is None:
-            raise ElementoNoEncontradoError(
-                f"No se puede agendar. El veterinario ID {id_veterinario} no existe."
-            )
 
         # 2. Datos limpios por el modelo (todavía no se guarda nada)
         fecha_consulta, motivo, valor_base, veterinario = Consulta.validar_datos(
@@ -327,12 +325,11 @@ class ConsultaService:
 
     def _obtener_consulta(self, id_consulta: int) -> Consulta:
         """La consulta, o ElementoNoEncontradoError."""
-        consulta = self.buscar_consulta_por_id(id_consulta)
-        if consulta is None:
-            raise ElementoNoEncontradoError(
-                NO_EXISTE_CON_ID.format(elemento="La consulta", id=id_consulta)
-            )
-        return consulta
+        return obtener(
+            self.__consultas.obtener_por_id_estricto,
+            id_consulta,
+            NO_EXISTE_CON_ID.format(elemento="La consulta", id=id_consulta),
+        )
 
     @staticmethod
     def _obtener_receta_de_consulta(
@@ -361,12 +358,11 @@ class ConsultaService:
 
     def _obtener_mascota(self, id_mascota: int) -> Mascota:
         """La mascota (sin consultas), o ElementoNoEncontradoError."""
-        mascota = buscar_o_none(self.__mascotas.obtener_por_id_estricto, id_mascota)
-        if mascota is None:
-            raise ElementoNoEncontradoError(
-                NO_EXISTE_CON_ID.format(elemento="La mascota", id=id_mascota)
-            )
-        return mascota
+        return obtener(
+            self.__mascotas.obtener_por_id_estricto,
+            id_mascota,
+            NO_EXISTE_CON_ID.format(elemento="La mascota", id=id_mascota),
+        )
 
     def _obtener_medicamento(self, id_medicamento: int) -> Medicamento:
         """El medicamento, o ElementoNoEncontradoError."""

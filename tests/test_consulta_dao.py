@@ -403,7 +403,9 @@ class TestFiltrosEnLaBD(BaseConsultaDAO):
         for raros in ([], ["1 OR 1=1", True, 1.0, None, 0]):
             with self.subTest(ids=raros):
                 self.assertEqual(mascotas.agrupar_por_consulta(raros), {})
-        self.assertEqual(self.conexion.selects, [])
+        # "[]" es un filtro que no deja pasar a nadie, nunca "sin filtro"
+        for sql in self.conexion.selects:
+            self.assertIn("json_each('[]')", sql)
 
     def test_lee_solo_el_veterinario_y_los_medicamentos_que_usa(self) -> None:
         # Antes traía TODOS los vets y TODO el catálogo para armar una consulta

@@ -61,44 +61,39 @@ class DolarService:
     def obtener_dolar(self) -> DolarObtenido:
         """El dólar a mostrar: el guardado si ya es de hoy, si no el de
         internet, y si internet falla el guardado como respaldo."""
-        guardado = self._leer_guardado()
-
         # 1. El guardado ya está al día: sin llamada a internet (más rápido
         #    y no se le pide de más a la API, que puede responder 429)
-        if guardado is not None and guardado.fecha >= self.__hoy():
-            return DolarObtenido(guardado)
-        return self._pedir_a_internet(guardado)
+        try:
+            guardado = self._leer_guardado()
+            if guardado.fecha >= self.__hoy():
+                return DolarObtenido(guardado)
+        except ElementoNoEncontradoError:
+            pass  # la primera vez no hay ninguno: se pide a internet
+        return self.actualizar_dolar()
 
     def actualizar_dolar(self) -> DolarObtenido:
-        """Como obtener_dolar, pero SIEMPRE va a internet aunque el guardado
-        sea de hoy (auditoría: comprueba que la API responde de verdad)."""
-        return self._pedir_a_internet(self._leer_guardado())
-
-    def _pedir_a_internet(self, guardado: Divisa | None) -> DolarObtenido:
-        """Reglas 2 y 3: pide a internet y guarda; si falla, el respaldo."""
+        """Reglas 2 y 3: SIEMPRE va a internet, aunque el guardado sea de hoy
+        (la auditoría comprueba así que la API responde de verdad)."""
         # 2. Pedirlo a internet (ClienteHTTP ya reintenta con timeout)
         try:
             nuevo = self.__cliente.obtener_dolar()
         except ServicioExternoError as error:
-            # 3. Respaldo: mejor un valor con fecha que nada
-            if guardado is None:
-                raise ServicioExternoError(
-                    f"{error} Tampoco hay un valor guardado para mostrar."
-                ) from error
-            return DolarObtenido(guardado, es_respaldo=True, motivo=str(error))
-
-        # El DAO no deja que uno más viejo pise al guardado
+            return self._usar_respaldo(error)
+        # El DAO no deja que uno más viejo pise al guardado: lo que queda en la
+        # BD es siempre el más reciente de los dos
         self.__divisa_dao.guardar(nuevo)
-        # Si la API entregó uno ATRASADO, sigue valiendo el guardado
-        if guardado is not None and guardado.fecha > nuevo.fecha:
-            return DolarObtenido(guardado)
-        return DolarObtenido(nuevo)
+        return DolarObtenido(self._leer_guardado())
 
-    def _leer_guardado(self) -> Divisa | None:
-        """El dólar guardado, o None si todavía no hay ninguno. Aquí SÍ se
-        usa None (como los buscar_* de los servicios): "no hay" es un caso
-        normal la primera vez, no un error."""
+    def _usar_respaldo(self, falla: ServicioExternoError) -> DolarObtenido:
+        """Regla 3: mejor un valor con fecha que nada; si no hay, el error."""
         try:
-            return self.__divisa_dao.obtener_por_codigo_estricto(self._CODIGO)
+            guardado = self._leer_guardado()
         except ElementoNoEncontradoError:
-            return None
+            raise ServicioExternoError(
+                f"{falla} Tampoco hay un valor guardado para mostrar."
+            ) from falla
+        return DolarObtenido(guardado, es_respaldo=True, motivo=str(falla))
+
+    def _leer_guardado(self) -> Divisa:
+        """El dólar guardado, o ElementoNoEncontradoError si no hay ninguno."""
+        return self.__divisa_dao.obtener_por_codigo_estricto(self._CODIGO)

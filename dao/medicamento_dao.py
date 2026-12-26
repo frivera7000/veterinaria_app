@@ -110,8 +110,6 @@ class MedicamentoDAO:
         """Solo los medicamentos con esos IDs (los que no existen no vienen).
         Lo usa ConsultaDAO para no traer TODO el catálogo."""
         ids_json = ids_en_json(ids)
-        if ids_json is None:
-            return []
         sql = """
             SELECT id_medicamento, nombre_comercial, precio, stock
             FROM MEDICAMENTO

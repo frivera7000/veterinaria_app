@@ -8,7 +8,7 @@ from exceptions import (
     OperacionInvalidaError,
 )
 from models import Consulta, Mascota, Propietario
-from services.ayudantes import buscar_o_none, cambiar_datos_persona
+from services.ayudantes import buscar_o_none, cambiar_datos_persona, obtener
 from utils.comunas import comunas_parecidas
 from utils.mensajes import NO_EXISTE_CON_ID, NO_SE_PUEDE_ELIMINAR
 from utils.validaciones import (
@@ -35,10 +35,7 @@ class PropietarioService:
 
     def buscar_propietario_por_id(self, id_propietario: int) -> Propietario | None:
         """El propietario con sus mascotas, o None."""
-        propietario = buscar_o_none(
-            self.__propietarios.obtener_por_id_estricto, id_propietario
-        )
-        return self._armar_propietario(propietario)
+        return buscar_o_none(self._obtener_con_mascotas, id_propietario)
 
     def buscar_propietario_por_rut(self, rut: str) -> Propietario | None:
         """Busca por RUT en cualquier formato ('12.345.678-5'); o None."""
@@ -110,9 +107,7 @@ class PropietarioService:
                 f"Ya existe un propietario con el RUT {propietario.rut}."
             )
         self.__propietarios.actualizar(propietario)
-        armado = self._armar_propietario(propietario)  # con sus mascotas
-        assert armado is not None
-        return armado
+        return self._armar_propietario(propietario)  # con sus mascotas
 
     def eliminar_propietario(self, id_propietario: int) -> Propietario:
         """Elimina un propietario SIN mascotas; devuelve el borrado (para el
@@ -137,8 +132,7 @@ class PropietarioService:
 
     def obtener_historial_facturacion(self, id_propietario: int) -> int:
         """Total cobrado a un dueño (solo consultas COMPLETADAS)."""
-        propietario = self._armar_propietario(self._obtener_propietario(id_propietario))
-        assert propietario is not None
+        propietario = self._obtener_con_mascotas(id_propietario)
         return propietario.obtener_historial_facturacion()
 
     # ---------- Ayudas para escribir bien la comuna (antes de registrar) ----------
@@ -164,14 +158,15 @@ class PropietarioService:
 
     def _obtener_propietario(self, id_propietario: int) -> Propietario:
         """El propietario, o ElementoNoEncontradoError."""
-        propietario = buscar_o_none(
-            self.__propietarios.obtener_por_id_estricto, id_propietario
+        return obtener(
+            self.__propietarios.obtener_por_id_estricto,
+            id_propietario,
+            NO_EXISTE_CON_ID.format(elemento="El propietario", id=id_propietario),
         )
-        if propietario is None:
-            raise ElementoNoEncontradoError(
-                NO_EXISTE_CON_ID.format(elemento="El propietario", id=id_propietario)
-            )
-        return propietario
+
+    def _obtener_con_mascotas(self, id_propietario: int) -> Propietario:
+        """El propietario con su ficha, o ElementoNoEncontradoError."""
+        return self._armar_propietario(self._obtener_propietario(id_propietario))
 
     def _armar_propietarios(self, propietarios: list[Propietario]) -> list[Propietario]:
         """Une propietarios -> mascotas -> consultas con 2 lecturas agrupadas
@@ -198,11 +193,9 @@ class PropietarioService:
                 propietario.asociar_mascota(mascota)
         return propietarios
 
-    def _armar_propietario(self, propietario: Propietario | None) -> Propietario | None:
-        """Arma un solo propietario (None sigue siendo None). Lee SOLO sus
-        mascotas y sus consultas (WHERE / JOIN), no las de toda la clínica."""
-        if propietario is None:
-            return propietario
+    def _armar_propietario(self, propietario: Propietario) -> Propietario:
+        """Arma un solo propietario. Lee SOLO sus mascotas y sus
+        consultas (WHERE / JOIN), no las de toda la clínica."""
         id_dueno = propietario.id_propietario
         return self._unir(
             [propietario],

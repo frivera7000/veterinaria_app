@@ -11,7 +11,7 @@ from exceptions import (
     OperacionInvalidaError,
 )
 from models import Medicamento
-from services.ayudantes import buscar_o_none
+from services.ayudantes import buscar_o_none, obtener
 from utils.mensajes import NO_EXISTE_CON_ID
 from utils.validaciones import (
     STOCK_MAXIMO,
@@ -214,9 +214,8 @@ class FarmaciaService:
 
     def _obtener_medicamento(self, id_medicamento: int) -> Medicamento:
         """El medicamento, o ElementoNoEncontradoError."""
-        medicamento = self.buscar_medicamento_por_id(id_medicamento)
-        if medicamento is None:
-            raise ElementoNoEncontradoError(
-                NO_EXISTE_CON_ID.format(elemento="El medicamento", id=id_medicamento)
-            )
-        return medicamento
+        return obtener(
+            self.__medicamentos.obtener_por_id_estricto,
+            id_medicamento,
+            NO_EXISTE_CON_ID.format(elemento="El medicamento", id=id_medicamento),
+        )

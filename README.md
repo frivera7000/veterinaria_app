@@ -2059,8 +2059,9 @@ comprueban mirando el SQL que llega a SQLite.
 ### Negocio (`services/`)
 
 Seis servicios, uno por tema. Importan las funciones que necesitan de
-**`services/ayudantes.py`** (`buscar_o_none`; `obtener`: busca o lanza
-`ElementoNoEncontradoError`; `cambiar_datos_persona`), limpian los datos con
+**`services/ayudantes.py`** (`obtener`: busca o lanza
+`ElementoNoEncontradoError`, la usan las reglas; `buscar_o_none`: solo para los
+`buscar_*` que llaman las pantallas; `cambiar_datos_persona`), limpian los datos con
 `validar_datos` del modelo y reciben por el constructor **solo** lo que usan:
 
 | Servicio (constructor) | Métodos |
@@ -2213,7 +2214,7 @@ Ver la [jerarquía en la sección 3](#3-flujo-y-manejo-de-excepciones-por-capas)
   `validar_texto`, `validar_nombre`, `validar_nombre_persona`,
   `validar_nombre_mascota`, `validar_nombre_en_mayusculas` (medicamentos,
   especies y especialidades), `validar_rut` (módulo 11, guarda `CUERPO-DV`),
-  `validar_telefono`, `validar_fecha`, `validar_fecha_no_futura`,
+  `validar_telefono`, `validar_fecha`, `convertir_fecha_iso`, `validar_fecha_no_futura`,
   `validar_entero_positivo`, `validar_entero_no_negativo`, `validar_booleano`,
   `validar_id`, `validar_email`, `validar_comuna` (devuelve el nombre
   oficial), `validar_decimal_positivo` y `validar_decimal_en_rango` (datos de

@@ -26,6 +26,10 @@ _PATRON_EMAIL = re.compile(
     flags=re.ASCII,
 )
 
+# Fecha AAAA-MM-DD exacta: date.fromisoformat solo también acepta "20261225"
+# y "2026-W52-5" (probado)
+_PATRON_FECHA_ISO = re.compile(r"\d{4}-\d{2}-\d{2}", flags=re.ASCII)
+
 # ----------------------------------------------------------------------
 # TOPES: solo aquí (no como CHECK en la BD): cambiar uno = cambiar una línea
 # ----------------------------------------------------------------------
@@ -332,6 +336,17 @@ def validar_fecha(valor: object, campo: str) -> date:
             f"El campo '{campo}' debe ser una fecha (año-mes-día)."
         )
     return valor
+
+
+def convertir_fecha_iso(texto: object) -> date:
+    """"2026-12-25" -> date(2026, 12, 25). La usan los DAO y el cliente de
+    feriados: primero la FORMA exacta, después que el día exista."""
+    if not isinstance(texto, str) or not _PATRON_FECHA_ISO.fullmatch(texto):
+        raise DatosInvalidosError("La fecha debe venir como AAAA-MM-DD.")
+    try:
+        return date.fromisoformat(texto)
+    except ValueError as error:  # 31-02
+        raise DatosInvalidosError(f"La fecha {texto} no existe.") from error
 
 
 def validar_fecha_no_futura(valor: object, campo: str) -> date:

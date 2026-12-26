@@ -336,5 +336,20 @@ class TestSeguridad(BaseMascotaDAO):
         self.assertEqual(len(self.dao.listar_todas()), 1)
 
 
+class TestFechaDanada(BaseMascotaDAO):
+    def test_fecha_con_otra_forma_se_rechaza_al_leer(self) -> None:
+        # date.fromisoformat solo aceptaría las dos primeras
+        mascota = self.guardar()
+        for fecha in ("20150315", "2015-W11-7", "2015-02-31", "2015-03-15x", ""):
+            with self.subTest(fecha=fecha):
+                with self.conexion.obtener_conexion() as conn:
+                    # Archivo modificado a mano: se apagan los CHECK
+                    conn.execute("PRAGMA ignore_check_constraints = ON;")
+                    conn.execute("UPDATE MASCOTA SET fecha_nacimiento = ?;", (fecha,))
+                with self.assertRaises(PersistenciaError) as error:
+                    self.dao.obtener_por_id_estricto(self.id_de(mascota))
+                self.assertIn("fecha dañada", str(error.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import dao
 from dao import MedicamentoDAO
+from dao.ayudantes import construir, ids_en_json
 from database import ConexionDB
 from exceptions import (
     DatosInvalidosError,
@@ -103,6 +104,33 @@ class TestTabla(BaseMedicamentoDAO):
                 with self.assertRaises(sqlite3.IntegrityError):
                     self.ejecutar_sql(sql, datos)
         self.assertEqual(self.dao.listar_todos(), [])
+
+
+# ======================================================================
+# AYUDANTE construir (fila -> objeto)
+# ======================================================================
+class TestConstruir(unittest.TestCase):
+    def test_lo_que_el_constructor_no_acepta_es_persistencia_error(self) -> None:
+        casos = {
+            "dato vacío": ((1, "X", None, 1), DatosInvalidosError),
+            "falta un dato": ((1, "X", 100), TypeError),
+            "sobra un dato": ((1, "X", 100, 1, "otro"), TypeError),
+        }
+        for caso, (valores, causa) in casos.items():
+            with self.subTest(caso=caso):
+                with self.assertRaises(PersistenciaError) as error:
+                    construir(Medicamento, *valores)
+                # La causa real no se pierde
+                self.assertIsInstance(error.exception.__cause__, causa)
+
+
+class TestIdsEnJson(unittest.TestCase):
+    def test_siempre_es_una_lista_nunca_none(self) -> None:
+        # None en el SQL podría leerse como "sin filtro" y traer TODO
+        self.assertEqual(ids_en_json([7, 2, 7]), "[2, 7]")
+        for ids in ([], [None, True, 0, "1 OR 1=1"]):
+            with self.subTest(ids=ids):
+                self.assertEqual(ids_en_json(ids), "[]")
 
 
 # ======================================================================

@@ -10,26 +10,27 @@ if TYPE_CHECKING:
     # Solo para el tipo: no todos los servicios trabajan con personas
     from models import Persona
 
-# "Cualquier tipo": buscar_o_none(dao.obtener_por_id_estricto, 1) -> Medicamento
+# "Cualquier tipo": obtener(dao.obtener_por_id_estricto, 1, "...") -> Medicamento
 T = TypeVar("T")
 
 
-def buscar_o_none(leer: Callable[[int], T], id_buscado: object) -> T | None:
-    """Lo lee con el DAO; si no existe (o el ID no es int) devuelve None."""
-    if not isinstance(id_buscado, int) or isinstance(id_buscado, bool):
-        return None
+def obtener(leer: Callable[[int], T], id_buscado: int, mensaje: str) -> T:
+    """Lo lee con el DAO; si no existe, ElementoNoEncontradoError con ese
+    mensaje. Es la que usan las reglas. (Un ID que no es int lo rechaza el
+    DAO: es_id_posible.)"""
     try:
         return leer(id_buscado)
+    except ElementoNoEncontradoError as error:
+        raise ElementoNoEncontradoError(mensaje) from error
+
+
+def buscar_o_none(leer: Callable[[int], T], id_buscado: int) -> T | None:
+    """Como obtener, pero None si no existe. SOLO para los buscar_* que llaman
+    las pantallas: ahí "no está" es una respuesta normal."""
+    try:
+        return obtener(leer, id_buscado, "")
     except ElementoNoEncontradoError:
         return None
-
-
-def obtener(leer: Callable[[int], T], id_buscado: object, mensaje: str) -> T:
-    """Lo lee con el DAO, o ElementoNoEncontradoError con ese mensaje."""
-    encontrado = buscar_o_none(leer, id_buscado)
-    if encontrado is None:
-        raise ElementoNoEncontradoError(mensaje)
-    return encontrado
 
 
 def cambiar_datos_persona(

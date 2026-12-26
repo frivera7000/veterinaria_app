@@ -135,8 +135,6 @@ class MascotaDAO:
         """{N° de consulta: (id del dueño, mascota)} SOLO de esas consultas, en
         una lectura (JOIN CONSULTA-MASCOTA-ESPECIE). Para las tablas de consultas."""
         ids_json = ids_en_json(ids_consulta)
-        if ids_json is None:
-            return {}
         sql = """
             SELECT c.id_consulta, m.id_mascota, m.id_propietario, m.nombre,
                    m.fecha_nacimiento, e.id_especie, e.nombre_especie,

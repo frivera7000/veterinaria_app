@@ -14,6 +14,7 @@ from exceptions import (
     VetCareError,
 )
 from utils.mensajes import DATO_DANADO
+from utils.validaciones import convertir_fecha_iso
 
 # Errores de la BD que todo DAO atrapa y traduce con traducir_error
 ERRORES_BD = (sqlite3.Error, OverflowError)
@@ -66,14 +67,16 @@ def construir(clase: type[T], *valores: Any, **datos: Any) -> T:
     da PersistenciaError en vez de cerrar el programa."""
     try:
         return clase(*valores, **datos)
-    except ValueError as error:
+    # TypeError: al constructor le falta o le sobra un dato, o no pudo operar
+    # con su tipo. La causa real queda en __cause__
+    except (ValueError, TypeError) as error:
         raise PersistenciaError(DATO_DANADO) from error
 
 
 def texto_a_fecha(texto: object) -> date:
     """'2015-03-15' -> date(2015, 3, 15) (SQLite guarda fechas como texto)."""
     try:
-        return date.fromisoformat(str(texto))
+        return convertir_fecha_iso(texto)
     except ValueError as error:
         raise PersistenciaError(
             "Hay un registro con una fecha dañada en la base de datos."
@@ -88,9 +91,8 @@ def es_id_posible(id_buscado: object) -> bool:
     return 0 < id_buscado <= ID_MAXIMO
 
 
-def ids_en_json(ids: Iterable[object]) -> str | None:
+def ids_en_json(ids: Iterable[object]) -> str:
     """IDs -> texto JSON '[2, 7]' para "IN (SELECT value FROM json_each(?))".
     La lista viaja como UN dato '?': el SQL no cambia con la cantidad.
-    Descarta lo que no puede ser ID; None si no queda ninguno."""
-    validos = sorted({i for i in ids if es_id_posible(i)})
-    return json.dumps(validos) if validos else None
+    Descarta lo que no puede ser ID; si no queda ninguno, '[]' (no trae nada)."""
+    return json.dumps(sorted({i for i in ids if es_id_posible(i)}))

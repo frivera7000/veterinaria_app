@@ -1,9 +1,9 @@
 """CatalogoService: catálogos fijos de especies y especialidades."""
 
 from dao import EspecialidadDAO, EspecieDAO
-from exceptions import DatosInvalidosError, ElementoNoEncontradoError
+from exceptions import DatosInvalidosError
 from models import Especialidad, Especie
-from services.ayudantes import buscar_o_none
+from services.ayudantes import buscar_o_none, obtener
 
 
 class CatalogoService:
@@ -69,12 +69,11 @@ class CatalogoService:
 
     def obtener_especie(self, id_especie: int) -> Especie:
         """La especie, o ElementoNoEncontradoError."""
-        especie = self.buscar_especie_por_id(id_especie)
-        if especie is None:
-            raise ElementoNoEncontradoError(
-                f"La especie ID {id_especie} no existe en el catálogo."
-            )
-        return especie
+        return obtener(
+            self.__especies.obtener_por_id_estricto,
+            id_especie,
+            f"La especie ID {id_especie} no existe en el catálogo.",
+        )
 
     def listar_especialidades(self) -> list[Especialidad]:
         """Todo el catálogo de especialidades."""
@@ -88,12 +87,11 @@ class CatalogoService:
 
     def obtener_especialidad(self, id_especialidad: int) -> Especialidad:
         """La especialidad, o ElementoNoEncontradoError."""
-        especialidad = self.buscar_especialidad_por_id(id_especialidad)
-        if especialidad is None:
-            raise ElementoNoEncontradoError(
-                f"La especialidad ID {id_especialidad} no existe en el catálogo."
-            )
-        return especialidad
+        return obtener(
+            self.__especialidades.obtener_por_id_estricto,
+            id_especialidad,
+            f"La especialidad ID {id_especialidad} no existe en el catálogo.",
+        )
 
     def actualizar_edad_geriatrica_especie(
         self, id_especie: int, nueva_edad: int

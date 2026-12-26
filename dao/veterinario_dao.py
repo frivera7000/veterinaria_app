@@ -181,7 +181,7 @@ class VeterinarioDAO:
         try:
             with self.__conexion_db.obtener_conexion() as conn:
                 filas = conn.execute(sql).fetchall()
-                return self._armar_veterinarios(conn, filas, ids_json=None)
+                return self._armar_veterinarios(conn, filas)
         except ERRORES_BD as error:
             raise traducir_error(error, "leer los veterinarios") from error
 
@@ -189,8 +189,6 @@ class VeterinarioDAO:
         """Solo los veterinarios con esos IDs (los que no existen no vienen).
         Lo usa ConsultaDAO para no traer a TODOS. Siempre 3 consultas."""
         ids_json = ids_en_json(ids)
-        if ids_json is None:
-            return []
         sql = """
             SELECT id_veterinario, rut, nombre, apellido, telefono
             FROM VETERINARIO
@@ -200,7 +198,7 @@ class VeterinarioDAO:
         try:
             with self.__conexion_db.obtener_conexion() as conn:
                 filas = conn.execute(sql, (ids_json,)).fetchall()
-                return self._armar_veterinarios(conn, filas, ids_json)
+                return self._armar_veterinarios(conn, filas)
         except ERRORES_BD as error:
             raise traducir_error(error, "leer los veterinarios") from error
 
@@ -221,9 +219,7 @@ class VeterinarioDAO:
                 filas = conn.execute(sql, (id_especie,)).fetchall()
                 if not filas:
                     return []
-                # Sus especialidades y especies: solo las de ESTOS veterinarios
-                ids_json = ids_en_json(f["id_veterinario"] for f in filas)
-                return self._armar_veterinarios(conn, filas, ids_json)
+                return self._armar_veterinarios(conn, filas)
         except ERRORES_BD as error:
             raise traducir_error(error, "leer los veterinarios") from error
 
@@ -239,9 +235,7 @@ class VeterinarioDAO:
             try:
                 with self.__conexion_db.obtener_conexion() as conn:
                     filas = conn.execute(sql, (id_veterinario,)).fetchall()
-                    veterinarios = self._armar_veterinarios(
-                        conn, filas, ids_en_json([id_veterinario])
-                    )
+                    veterinarios = self._armar_veterinarios(conn, filas)
             except ERRORES_BD as error:
                 raise traducir_error(error, "leer el veterinario") from error
         if not veterinarios:
@@ -361,22 +355,21 @@ class VeterinarioDAO:
         self,
         conn: sqlite3.Connection,
         filas: list[sqlite3.Row],
-        ids_json: str | None,
     ) -> list[Veterinario]:
         """Filas -> veterinarios con sus especialidades y especies.
 
         Siempre 2 consultas más (uno por uno sería el problema N+1: 50 vets =
-        101 consultas). ids_json: '[2, 7]' (ver _ids_en_json); None = todos.
+        101 consultas).
         """
         if not filas:
             return []
-        # "(? IS NULL OR ...)": None no filtra. ORDER BY rowid: orden de ingreso
+        # ORDER BY rowid: orden de ingreso
         sql_especialidades = """
             SELECT ve.id_veterinario, e.id_especialidad, e.nombre_especialidad,
                    e.es_quirurgica, e.atiende_exoticos
             FROM VETERINARIO_ESPECIALIDAD AS ve
             JOIN ESPECIALIDAD AS e ON e.id_especialidad = ve.id_especialidad
-            WHERE (? IS NULL OR ve.id_veterinario IN (SELECT value FROM json_each(?)))
+            WHERE ve.id_veterinario IN (SELECT value FROM json_each(?))
             ORDER BY ve.rowid;
         """
         sql_especies = """
@@ -384,10 +377,11 @@ class VeterinarioDAO:
                    e.es_exotica, e.edad_geriatrica
             FROM VETERINARIO_ESPECIE AS ve
             JOIN ESPECIE AS e ON e.id_especie = ve.id_especie
-            WHERE (? IS NULL OR ve.id_veterinario IN (SELECT value FROM json_each(?)))
+            WHERE ve.id_veterinario IN (SELECT value FROM json_each(?))
             ORDER BY ve.rowid;
         """
-        datos = (ids_json, ids_json)
+        # Solo lo de ESTOS veterinarios
+        datos = (ids_en_json(fila["id_veterinario"] for fila in filas),)
 
         # Mapa de identidad: dos vets con MEDICINA GENERAL comparten el objeto
         especialidades_leidas: dict[int, Especialidad] = {}
