@@ -12,7 +12,7 @@ from typing import get_args, get_type_hints
 from unittest.mock import patch
 
 import dao
-from dao import BaseDAO, MedicamentoDAO
+from dao import MedicamentoDAO
 from database import ConexionDB
 from exceptions import (
     DatosInvalidosError,
@@ -23,6 +23,7 @@ from exceptions import (
     ReferenciaIntegridadError,
     VetCareError,
 )
+from main import crear_tablas
 from models import Medicamento
 from utils.validaciones import STOCK_MAXIMO
 
@@ -46,6 +47,7 @@ class BaseMedicamentoDAO(unittest.TestCase):
     def setUp(self) -> None:
         self.carpeta = tempfile.TemporaryDirectory()
         self.conexion = ConexionDB(Path(self.carpeta.name) / "prueba.db")
+        crear_tablas(self.conexion)
         self.dao = MedicamentoDAO(self.conexion)
 
     def tearDown(self) -> None:
@@ -76,8 +78,8 @@ class TestTabla(BaseMedicamentoDAO):
     def test_crear_dos_veces_no_borra_los_datos(self) -> None:
         # Es lo que pasa cada vez que se inicia el programa
         self.guardar()
-        otro_dao = MedicamentoDAO(self.conexion)
-        self.assertEqual(self.nombres(otro_dao.listar_todos()), ["AMOXICILINA 500MG"])
+        crear_tablas(self.conexion)
+        self.assertEqual(self.nombres(self.dao.listar_todos()), ["AMOXICILINA 500MG"])
 
     def test_la_bd_rechaza_datos_invalidos_aunque_se_salte_el_modelo(self) -> None:
         sql = "INSERT INTO MEDICAMENTO (nombre_comercial, precio, stock) VALUES (?,?,?)"
@@ -203,7 +205,7 @@ class TestLeer(BaseMedicamentoDAO):
     def test_estricto_lanza_error_si_no_existe(self) -> None:
         self.guardar()
         # 10**20 no cabe en SQLite: también debe decir "no existe"
-        for id_inexistente in (99999, 0, -1, 10**20):
+        for id_inexistente in (99999, 0, -1, 2**63, 10**20):
             with self.subTest(id=id_inexistente):
                 with self.assertRaises(ElementoNoEncontradoError) as error:
                     self.dao.obtener_por_id_estricto(id_inexistente)
@@ -256,11 +258,6 @@ class TestLeer(BaseMedicamentoDAO):
                     self.assertFalse(
                         type(None) in get_args(tipo), f"{nombre} devuelve {tipo}"
                     )
-
-    def test_base_dao_es_abstracta(self) -> None:
-        # No se puede crear un DAO "a secas" sin su propia tabla
-        with self.assertRaises(TypeError):
-            BaseDAO(self.conexion)  # type: ignore[abstract]
 
     def test_buscar_por_termino(self) -> None:
         for nombre in ("Amoxicilina 500mg", "Amoxicilina 250mg", "Meloxicam"):

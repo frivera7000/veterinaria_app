@@ -15,6 +15,7 @@ from pathlib import Path
 from dao import DivisaDAO
 from database import ConexionDB
 from exceptions import ElementoNoEncontradoError, PersistenciaError
+from main import crear_tablas
 from models import Divisa
 
 
@@ -29,6 +30,7 @@ class BaseDivisaDAO(unittest.TestCase):
         self.addCleanup(carpeta.cleanup)
         self.ruta = Path(carpeta.name) / "prueba.db"
         self.conexion = ConexionDB(self.ruta)
+        crear_tablas(self.conexion)
         self.dao = DivisaDAO(self.conexion)
 
     def ejecutar_sql(self, sql: str, datos: tuple = ()) -> list:

@@ -7,9 +7,16 @@ DAO de los veterinarios: tabla VETERINARIO + 2 intermedias N:M
 import sqlite3
 from collections.abc import Iterable
 
-from dao.base_dao import ERRORES_BD, BaseDAO
+from dao.ayudantes import (
+    ERRORES_BD,
+    construir,
+    es_id_posible,
+    ids_en_json,
+    traducir_error,
+)
 from dao.especialidad_dao import EspecialidadDAO
 from dao.especie_dao import EspecieDAO
+from database import ConexionDB
 from exceptions import ElementoNoEncontradoError, PersistenciaError
 from models import Especialidad, Especie, Veterinario
 from utils.mensajes import (
@@ -20,8 +27,12 @@ from utils.mensajes import (
 )
 
 
-class VeterinarioDAO(BaseDAO):
+class VeterinarioDAO:
     """CRUD de veterinarios con sus especialidades y especies."""
+
+    def __init__(self, conexion_db: ConexionDB) -> None:
+        """Guarda la conexión (la tabla la crea crear_tablas, en main.py)."""
+        self.__conexion_db = conexion_db
 
     def crear_tabla(self) -> None:
         """Crea VETERINARIO y sus 2 tablas intermedias si no existen."""
@@ -72,12 +83,12 @@ class VeterinarioDAO(BaseDAO):
             ) STRICT;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 conn.execute(ddl_veterinario)
                 conn.execute(ddl_especialidades)
                 conn.execute(ddl_especies)
         except ERRORES_BD as error:
-            raise self._traducir_error(
+            raise traducir_error(
                 error, "preparar las tablas de veterinarios"
             ) from error
 
@@ -95,8 +106,8 @@ class VeterinarioDAO(BaseDAO):
         """Guarda el veterinario con sus especialidades en UNA transacción
         (nunca queda uno sin especialidades) y lo DEVUELVE armado con su ID.
         Nace sin especies: se asignan después (asignar_especie)."""
-        rut, nombre, apellido, telefono, especialidades = self._limpiar(
-            Veterinario.validar_datos, rut, nombre, apellido, telefono, especialidades
+        rut, nombre, apellido, telefono, especialidades = Veterinario.validar_datos(
+            rut, nombre, apellido, telefono, especialidades
         )
         sql_veterinario = """
             INSERT INTO VETERINARIO (rut, nombre, apellido, telefono)
@@ -107,7 +118,7 @@ class VeterinarioDAO(BaseDAO):
             VALUES (?, ?);
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 datos = (rut, nombre, apellido, telefono)
                 id_nuevo = conn.execute(sql_veterinario, datos).lastrowid
                 if id_nuevo is None:
@@ -117,9 +128,9 @@ class VeterinarioDAO(BaseDAO):
                         sql_especialidad, (id_nuevo, especialidad.id_especialidad)
                     )
                 # Dentro del with: si algo falla, se deshace TODO
-                return self._construir(Veterinario, id_nuevo, *datos, especialidades)
+                return construir(Veterinario, id_nuevo, *datos, especialidades)
         except ERRORES_BD as error:
-            raise self._traducir_error(
+            raise traducir_error(
                 error, "guardar el veterinario", duplicado=VETERINARIO_RUT_DUPLICADO
             ) from error
 
@@ -130,10 +141,10 @@ class VeterinarioDAO(BaseDAO):
             VALUES (?, ?);
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 conn.execute(sql, (id_veterinario, id_especialidad))
         except ERRORES_BD as error:
-            raise self._traducir_error(
+            raise traducir_error(
                 error,
                 "agregar la especialidad",
                 duplicado="El veterinario ya tiene esa especialidad.",
@@ -147,10 +158,10 @@ class VeterinarioDAO(BaseDAO):
             VALUES (?, ?);
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 conn.execute(sql, (id_veterinario, id_especie))
         except ERRORES_BD as error:
-            raise self._traducir_error(
+            raise traducir_error(
                 error,
                 "asignar la especie",
                 duplicado="El veterinario ya atiende esa especie.",
@@ -168,16 +179,16 @@ class VeterinarioDAO(BaseDAO):
             ORDER BY id_veterinario;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 filas = conn.execute(sql).fetchall()
                 return self._armar_veterinarios(conn, filas, ids_json=None)
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "leer los veterinarios") from error
+            raise traducir_error(error, "leer los veterinarios") from error
 
     def listar_por_ids(self, ids: Iterable[int]) -> list[Veterinario]:
         """Solo los veterinarios con esos IDs (los que no existen no vienen).
         Lo usa ConsultaDAO para no traer a TODOS. Siempre 3 consultas."""
-        ids_json = self._ids_en_json(ids)
+        ids_json = ids_en_json(ids)
         if ids_json is None:
             return []
         sql = """
@@ -187,16 +198,16 @@ class VeterinarioDAO(BaseDAO):
             ORDER BY id_veterinario;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 filas = conn.execute(sql, (ids_json,)).fetchall()
                 return self._armar_veterinarios(conn, filas, ids_json)
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "leer los veterinarios") from error
+            raise traducir_error(error, "leer los veterinarios") from error
 
     def listar_por_especie(self, id_especie: int) -> list[Veterinario]:
         """Los que atienden esa especie (JOIN con la intermedia): la BD filtra,
         no Python. Cada uno con TODAS sus especialidades y especies."""
-        if not self._es_id_posible(id_especie):
+        if not es_id_posible(id_especie):
             return []
         sql = """
             SELECT v.id_veterinario, v.rut, v.nombre, v.apellido, v.telefono
@@ -206,33 +217,33 @@ class VeterinarioDAO(BaseDAO):
             ORDER BY v.id_veterinario;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 filas = conn.execute(sql, (id_especie,)).fetchall()
                 if not filas:
                     return []
                 # Sus especialidades y especies: solo las de ESTOS veterinarios
-                ids_json = self._ids_en_json(f["id_veterinario"] for f in filas)
+                ids_json = ids_en_json(f["id_veterinario"] for f in filas)
                 return self._armar_veterinarios(conn, filas, ids_json)
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "leer los veterinarios") from error
+            raise traducir_error(error, "leer los veterinarios") from error
 
     def obtener_por_id_estricto(self, id_veterinario: int) -> Veterinario:
         """El veterinario con ese ID, o ElementoNoEncontradoError."""
         veterinarios: list[Veterinario] = []
-        if self._es_id_posible(id_veterinario):
+        if es_id_posible(id_veterinario):
             sql = """
                 SELECT id_veterinario, rut, nombre, apellido, telefono
                 FROM VETERINARIO
                 WHERE id_veterinario = ?;
             """
             try:
-                with self._conexion_db.obtener_conexion() as conn:
+                with self.__conexion_db.obtener_conexion() as conn:
                     filas = conn.execute(sql, (id_veterinario,)).fetchall()
                     veterinarios = self._armar_veterinarios(
-                        conn, filas, self._ids_en_json([id_veterinario])
+                        conn, filas, ids_en_json([id_veterinario])
                     )
             except ERRORES_BD as error:
-                raise self._traducir_error(error, "leer el veterinario") from error
+                raise traducir_error(error, "leer el veterinario") from error
         if not veterinarios:
             raise ElementoNoEncontradoError(
                 NO_EXISTE_CON_ID.format(elemento="El veterinario", id=id_veterinario)
@@ -243,10 +254,10 @@ class VeterinarioDAO(BaseDAO):
         """El veterinario con ese RUT (normalizado), o ElementoNoEncontradoError."""
         sql = "SELECT id_veterinario FROM VETERINARIO WHERE rut = ?;"
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 fila = conn.execute(sql, (rut,)).fetchone()
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "buscar el veterinario") from error
+            raise traducir_error(error, "buscar el veterinario") from error
         if fila is None:
             raise ElementoNoEncontradoError(
                 f"No se encontró un veterinario con el RUT '{rut}'."
@@ -257,10 +268,10 @@ class VeterinarioDAO(BaseDAO):
         """¿Hay un veterinario con ese RUT (normalizado)?"""
         sql = "SELECT EXISTS (SELECT 1 FROM VETERINARIO WHERE rut = ?);"
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 respuesta = conn.execute(sql, (rut,)).fetchone()[0]
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "buscar el veterinario") from error
+            raise traducir_error(error, "buscar el veterinario") from error
         return respuesta == 1
 
     # ------------------------------------------------------------------
@@ -275,7 +286,7 @@ class VeterinarioDAO(BaseDAO):
             WHERE id_veterinario = ?;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 cursor = conn.execute(
                     sql,
                     (
@@ -287,7 +298,7 @@ class VeterinarioDAO(BaseDAO):
                     ),
                 )
         except ERRORES_BD as error:
-            raise self._traducir_error(
+            raise traducir_error(
                 error, "actualizar el veterinario", duplicado=VETERINARIO_RUT_DUPLICADO
             ) from error
         if cursor.rowcount == 0:
@@ -311,7 +322,7 @@ class VeterinarioDAO(BaseDAO):
             SELECT COUNT(*) FROM VETERINARIO_ESPECIALIDAD WHERE id_veterinario = ?;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 cursor = conn.execute(sql_borrar, (id_veterinario, id_especialidad))
                 if cursor.rowcount == 0:
                     raise ElementoNoEncontradoError(VETERINARIO_SIN_ESA_ESPECIALIDAD)
@@ -321,17 +332,17 @@ class VeterinarioDAO(BaseDAO):
                         "No se puede quitar la única especialidad del veterinario."
                     )
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "quitar la especialidad") from error
+            raise traducir_error(error, "quitar la especialidad") from error
 
     def eliminar(self, id_veterinario: int) -> None:
         """Borra un veterinario sin consultas; sus filas intermedias se borran
         solas (ON DELETE CASCADE)."""
         sql = "DELETE FROM VETERINARIO WHERE id_veterinario = ?;"
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 cursor = conn.execute(sql, (id_veterinario,))
         except ERRORES_BD as error:
-            raise self._traducir_error(
+            raise traducir_error(
                 error,
                 "eliminar el veterinario",
                 referencia=(
@@ -405,7 +416,7 @@ class VeterinarioDAO(BaseDAO):
         for fila in filas:
             id_vet = fila["id_veterinario"]
             # Sin especialidades el constructor falla: se informa como dato dañado
-            veterinario = self._construir(
+            veterinario = construir(
                 Veterinario,
                 rut=fila["rut"],
                 nombre=fila["nombre"],

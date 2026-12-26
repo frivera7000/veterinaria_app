@@ -13,7 +13,13 @@ from collections.abc import Iterable
 from datetime import date
 from typing import TypeVar
 
-from dao.base_dao import ERRORES_BD, BaseDAO
+from dao.ayudantes import (
+    ERRORES_BD,
+    construir,
+    es_id_posible,
+    texto_a_fecha,
+    traducir_error,
+)
 from dao.medicamento_dao import MedicamentoDAO
 from dao.veterinario_dao import VeterinarioDAO
 from database import ConexionDB
@@ -42,7 +48,7 @@ from utils.mensajes import (
 T = TypeVar("T")
 
 
-class ConsultaDAO(BaseDAO):
+class ConsultaDAO:
     """Guarda y lee consultas con su diagnóstico y receta."""
 
     def __init__(
@@ -53,10 +59,9 @@ class ConsultaDAO(BaseDAO):
     ) -> None:
         """Recibe los DAO que arman veterinarios y medicamentos (no copia su
         código)."""
-        # Antes del super(): ese constructor llama a crear_tabla()
+        self.__conexion_db = conexion_db
         self.__veterinarios = veterinario_dao
         self.__medicamentos = medicamento_dao
-        super().__init__(conexion_db)
 
     # ------------------------------------------------------------------
     # TABLAS
@@ -122,14 +127,12 @@ class ConsultaDAO(BaseDAO):
             ) STRICT;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 conn.execute(ddl_consulta)
                 conn.execute(ddl_detalle)
                 conn.execute(ddl_receta)
         except ERRORES_BD as error:
-            raise self._traducir_error(
-                error, "preparar las tablas de consultas"
-            ) from error
+            raise traducir_error(error, "preparar las tablas de consultas") from error
 
     # ------------------------------------------------------------------
     # C: CONSULTA NUEVA
@@ -145,8 +148,8 @@ class ConsultaDAO(BaseDAO):
         """Guarda una consulta nueva (AGENDADA, sin detalle) de esa mascota y
         la DEVUELVE armada con el ID de la BD (la consulta no sabe de qué
         mascota es: llega aparte)."""
-        fecha_consulta, motivo, valor_base, veterinario = self._limpiar(
-            Consulta.validar_datos, fecha_consulta, motivo, valor_base, veterinario
+        fecha_consulta, motivo, valor_base, veterinario = Consulta.validar_datos(
+            fecha_consulta, motivo, valor_base, veterinario
         )
         sql = """
             INSERT INTO CONSULTA (id_mascota, id_veterinario, fecha_consulta,
@@ -154,7 +157,7 @@ class ConsultaDAO(BaseDAO):
             VALUES (?, ?, ?, ?, ?, ?);
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 cursor = conn.execute(
                     sql,
                     (
@@ -170,11 +173,11 @@ class ConsultaDAO(BaseDAO):
                 if id_nuevo is None:
                     raise PersistenciaError(ID_NO_ENTREGADO)
                 # Dentro del with: si algo falla, el INSERT se deshace
-                return self._construir(
+                return construir(
                     Consulta, id_nuevo, fecha_consulta, motivo, valor_base, veterinario
                 )
         except ERRORES_BD as error:
-            raise self._traducir_error(
+            raise traducir_error(
                 error,
                 "guardar la consulta",
                 referencia="La mascota o el veterinario no existen.",
@@ -219,7 +222,7 @@ class ConsultaDAO(BaseDAO):
     def obtener_por_id_estricto(self, id_consulta: int) -> Consulta:
         """La consulta con ese ID, o ElementoNoEncontradoError."""
         consultas: list[Consulta] = []
-        if self._es_id_posible(id_consulta):
+        if es_id_posible(id_consulta):
             consultas = self._solo_consultas(
                 self._leer_con_mascota(id_consulta=id_consulta)
             )
@@ -234,19 +237,19 @@ class ConsultaDAO(BaseDAO):
         Cuenta la BD: no se traen las consultas a Python para compararlas."""
         sql = "SELECT COUNT(*) FROM CONSULTA WHERE id_veterinario = ?;"
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 return conn.execute(sql, (id_veterinario,)).fetchone()[0]
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "contar las consultas") from error
+            raise traducir_error(error, "contar las consultas") from error
 
     def contar_recetas_con_medicamento(self, id_medicamento: int) -> int:
         """Cuántas líneas de receta usan ese medicamento (cobradas o no)."""
         sql = "SELECT COUNT(*) FROM RECETA_MEDICA WHERE id_medicamento = ?;"
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 return conn.execute(sql, (id_medicamento,)).fetchone()[0]
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "contar las recetas") from error
+            raise traducir_error(error, "contar las recetas") from error
 
     # ------------------------------------------------------------------
     # U: AVANZAR LA CONSULTA
@@ -257,8 +260,8 @@ class ConsultaDAO(BaseDAO):
         """Guarda el diagnóstico y pasa a EN_ATENCION, juntos (solo si sigue
         AGENDADA: otra ventana pudo atenderla o cancelarla). Devuelve el
         detalle armado con el ID de la BD."""
-        diagnostico, tratamiento = self._limpiar(
-            DetalleConsulta.validar_datos, diagnostico, tratamiento
+        diagnostico, tratamiento = DetalleConsulta.validar_datos(
+            diagnostico, tratamiento
         )
         sql_estado = """
             UPDATE CONSULTA SET estado = 'EN_ATENCION'
@@ -269,7 +272,7 @@ class ConsultaDAO(BaseDAO):
             VALUES (?, ?, ?);
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 cursor = conn.execute(sql_estado, (id_consulta,))
                 self._revisar_cambio(conn, cursor, id_consulta)
                 cursor = conn.execute(
@@ -278,11 +281,9 @@ class ConsultaDAO(BaseDAO):
                 id_nuevo = cursor.lastrowid
                 if id_nuevo is None:
                     raise PersistenciaError(ID_NO_ENTREGADO)
-                return self._construir(
-                    DetalleConsulta, id_nuevo, diagnostico, tratamiento
-                )
+                return construir(DetalleConsulta, id_nuevo, diagnostico, tratamiento)
         except ERRORES_BD as error:
-            raise self._traducir_error(
+            raise traducir_error(
                 error,
                 "guardar el diagnóstico",
                 duplicado="La consulta ya tiene un diagnóstico.",
@@ -295,11 +296,11 @@ class ConsultaDAO(BaseDAO):
             WHERE id_consulta = ? AND estado IN ('AGENDADA', 'EN_ATENCION');
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 cursor = conn.execute(sql, (id_consulta,))
                 self._revisar_cambio(conn, cursor, id_consulta)
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "cancelar la consulta") from error
+            raise traducir_error(error, "cancelar la consulta") from error
 
     def completar(self, consulta: Consulta) -> None:
         """Guarda estado, stock y precios congelados en UNA transacción (todo
@@ -335,7 +336,7 @@ class ConsultaDAO(BaseDAO):
             pedidos[id_med] = pedidos.get(id_med, 0) + receta.cantidad
 
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 # 1. Estado (si otra ventana la completó o canceló, se detiene)
                 cursor = conn.execute(sql_estado, (consulta.id_consulta,))
                 self._revisar_cambio(conn, cursor, consulta.id_consulta)
@@ -362,7 +363,7 @@ class ConsultaDAO(BaseDAO):
                 if conn.execute(sql_sin_cobrar, (detalle.id_detalle,)).fetchone()[0]:
                     raise OperacionInvalidaError(CONSULTA_CAMBIO_EN_OTRA_VENTANA)
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "completar la consulta") from error
+            raise traducir_error(error, "completar la consulta") from error
 
     # ------------------------------------------------------------------
     # RECETAS (solo mientras la consulta está EN_ATENCION)
@@ -376,8 +377,8 @@ class ConsultaDAO(BaseDAO):
     ) -> RecetaMedica:
         """Guarda una línea nueva y la DEVUELVE con el ID de la BD.
         INSERT ... SELECT: solo si la consulta sigue EN_ATENCION."""
-        cantidad, instrucciones, medicamento = self._limpiar(
-            RecetaMedica.validar_datos, cantidad, instrucciones, medicamento
+        cantidad, instrucciones, medicamento = RecetaMedica.validar_datos(
+            cantidad, instrucciones, medicamento
         )
         sql = """
             INSERT INTO RECETA_MEDICA
@@ -388,7 +389,7 @@ class ConsultaDAO(BaseDAO):
             WHERE d.id_detalle = ? AND c.estado = 'EN_ATENCION';
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 cursor = conn.execute(
                     sql,
                     (medicamento.id_medicamento, cantidad, instrucciones, id_detalle),
@@ -400,11 +401,11 @@ class ConsultaDAO(BaseDAO):
                 id_nuevo = cursor.lastrowid
                 if id_nuevo is None:
                     raise PersistenciaError(ID_NO_ENTREGADO)
-                return self._construir(
+                return construir(
                     RecetaMedica, id_nuevo, cantidad, instrucciones, medicamento
                 )
         except ERRORES_BD as error:
-            raise self._traducir_error(
+            raise traducir_error(
                 error, "guardar la receta", referencia="El medicamento no existe."
             ) from error
 
@@ -421,14 +422,14 @@ class ConsultaDAO(BaseDAO):
             );
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 cursor = conn.execute(
                     sql,
                     (receta.cantidad, receta.instrucciones, receta.id_receta_medica),
                 )
                 self._revisar_receta(conn, cursor, receta.id_receta_medica)
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "actualizar la receta") from error
+            raise traducir_error(error, "actualizar la receta") from error
 
     def eliminar_receta(self, id_receta_medica: int) -> None:
         """Anula una línea borrando la fila (aún no se cobró nada)."""
@@ -442,11 +443,11 @@ class ConsultaDAO(BaseDAO):
             );
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 cursor = conn.execute(sql, (id_receta_medica,))
                 self._revisar_receta(conn, cursor, id_receta_medica)
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "anular la receta") from error
+            raise traducir_error(error, "anular la receta") from error
 
     # ------------------------------------------------------------------
     # AYUDANTES INTERNOS
@@ -576,12 +577,12 @@ class ConsultaDAO(BaseDAO):
             estados_json,
         )
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 filas_c = conn.execute(sql_consultas, datos + (desde,)).fetchall()
                 filas_d = conn.execute(sql_detalles, datos).fetchall()
                 filas_r = conn.execute(sql_recetas, datos).fetchall()
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "leer las consultas") from error
+            raise traducir_error(error, "leer las consultas") from error
         if not filas_c:
             return []
 
@@ -604,7 +605,7 @@ class ConsultaDAO(BaseDAO):
         # De adentro hacia afuera: recetas -> detalle -> consulta
         recetas_de: dict[int, list[RecetaMedica]] = {}
         for fila in filas_r:
-            receta = self._construir(
+            receta = construir(
                 RecetaMedica,
                 cantidad=fila["cantidad"],
                 instrucciones=fila["instrucciones"],
@@ -618,7 +619,7 @@ class ConsultaDAO(BaseDAO):
         detalle_de: dict[int, tuple[DetalleConsulta, ...]] = {}
         for fila in filas_d:
             detalle_de[fila["id_consulta"]] = (
-                self._construir(
+                construir(
                     DetalleConsulta,
                     diagnostico=fila["diagnostico"],
                     tratamiento=fila["tratamiento"],
@@ -632,9 +633,9 @@ class ConsultaDAO(BaseDAO):
         return [
             (
                 fila["id_mascota"],
-                self._construir(
+                construir(
                     Consulta,
-                    fecha_consulta=self._texto_a_fecha(fila["fecha_consulta"]),
+                    fecha_consulta=texto_a_fecha(fila["fecha_consulta"]),
                     motivo=fila["motivo"],
                     valor_base=fila["valor_base"],
                     veterinario=self._buscar(veterinarios, fila["id_veterinario"]),

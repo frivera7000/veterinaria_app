@@ -31,7 +31,7 @@ from dao import (
 )
 from database import ConexionDB
 from exceptions import ElementoNoEncontradoError
-from main import armar_servicios
+from main import armar_servicios, crear_tablas
 from tests.test_feriado_service import crear_feriado_service
 from utils.datos_demo import cargar_datos_demo
 
@@ -101,6 +101,7 @@ class TestSeguridadDeTodosLosDAO(unittest.TestCase):
         carpeta = tempfile.TemporaryDirectory()
         self.addCleanup(carpeta.cleanup)
         conexion = ConexionDB(Path(carpeta.name) / "prueba.db")
+        crear_tablas(conexion)
         cargar_datos_demo(armar_servicios(conexion, crear_feriado_service()))
         veterinarios = VeterinarioDAO(conexion)
         medicamentos = MedicamentoDAO(conexion)

@@ -180,11 +180,16 @@ package models {
 
 ' === dao: acceso a la base de datos (un DAO por tabla o agregado)
 package dao {
-  abstract class BaseDAO <<abstract>> {
-    - conexion_db: ConexionDB
-    + {abstract} crear_tabla(): None
+  class "ayudantes" as ayudantes_dao <<utility>> {
+    + {static} traducir_error(error: Exception, accion: str, duplicado: str | None, referencia: str | None): VetCareError
+    + {static} construir(clase: type[T], valores: Any, datos: Any): T
+    + {static} texto_a_fecha(texto: object): date
+    + {static} es_id_posible(id_buscado: object): bool
+    + {static} ids_en_json(ids: Iterable[object]): str | None
   }
   class PropietarioDAO {
+    - conexion_db: ConexionDB
+    + crear_tabla(): None
     + insertar(rut: str, nombre: str, apellido: str, telefono: str, comuna: str, email: str): Propietario
     + listar_todos(): list[Propietario]
     + listar_por_ids(ids: Iterable[int]): list[Propietario]
@@ -195,6 +200,8 @@ package dao {
     + eliminar(id_propietario: int): None
   }
   class VeterinarioDAO {
+    - conexion_db: ConexionDB
+    + crear_tabla(): None
     + insertar(rut: str, nombre: str, apellido: str, telefono: str, especialidades: list[Especialidad]): Veterinario
     + agregar_especialidad(id_veterinario: int, id_especialidad: int): None
     + quitar_especialidad(id_veterinario: int, id_especialidad: int): None
@@ -209,17 +216,23 @@ package dao {
     + eliminar(id_veterinario: int): None
   }
   class EspecieDAO {
+    - conexion_db: ConexionDB
+    + crear_tabla(): None
     + cargar_catalogo(especies: list[Especie]): None
     + listar_todas(): list[Especie]
     + obtener_por_id_estricto(id_especie: int): Especie
     + actualizar(especie: Especie): None
   }
   class EspecialidadDAO {
+    - conexion_db: ConexionDB
+    + crear_tabla(): None
     + cargar_catalogo(especialidades: list[Especialidad]): None
     + listar_todas(): list[Especialidad]
     + obtener_por_id_estricto(id_especialidad: int): Especialidad
   }
   class MascotaDAO {
+    - conexion_db: ConexionDB
+    + crear_tabla(): None
     + insertar(id_propietario: int, nombre: str, fecha_nacimiento: date, especie: Especie): Mascota
     + listar_todas(): list[Mascota]
     + listar_por_propietario(id_propietario: int): list[Mascota]
@@ -232,6 +245,8 @@ package dao {
     + eliminar(id_mascota: int): None
   }
   class MedicamentoDAO {
+    - conexion_db: ConexionDB
+    + crear_tabla(): None
     + insertar(nombre_comercial: str, precio: int, stock: int): Medicamento
     + listar_todos(): list[Medicamento]
     + listar_por_ids(ids: Iterable[int]): list[Medicamento]
@@ -245,6 +260,8 @@ package dao {
     + eliminar(id_medicamento: int): None
   }
   class ConsultaDAO {
+    - conexion_db: ConexionDB
+    + crear_tabla(): None
     + insertar(id_mascota: int, fecha_consulta: date, motivo: str, valor_base: int, veterinario: Veterinario): Consulta
     + listar_todas(): list[Consulta]
     + listar_por_mascota(id_mascota: int): list[Consulta]
@@ -263,6 +280,8 @@ package dao {
     + agrupar_por_mascota(): dict[int, list[Consulta]]
   }
   class DivisaDAO {
+    - conexion_db: ConexionDB
+    + crear_tabla(): None
     + guardar(divisa: Divisa): None
     + obtener_por_codigo_estricto(codigo: str): Divisa
   }
@@ -270,7 +289,11 @@ package dao {
 
 ' === services: reglas de negocio y casos de uso
 package services {
-  class BaseService
+  class ayudantes <<utility>> {
+    + {static} buscar_o_none(leer: Callable, id_buscado: object): T | None
+    + {static} obtener(leer: Callable, id_buscado: object, mensaje: str): T
+    + {static} cambiar_datos_persona(persona: Persona, rut: str, nombre: str, apellido: str, telefono: str): None
+  }
   class ServiciosClinica <<dataclass>> {
     + catalogo: CatalogoService
     + propietarios: PropietarioService
@@ -511,15 +534,22 @@ RecetaMedica "*" o-- "1" Medicamento : usa
 Medicamento ..> Divisa : usa para el precio en USD
 
 ' --- relaciones de la capa dao
-BaseDAO <|-- PropietarioDAO
-BaseDAO <|-- VeterinarioDAO
-BaseDAO <|-- EspecieDAO
-BaseDAO <|-- EspecialidadDAO
-BaseDAO <|-- MascotaDAO
-BaseDAO <|-- MedicamentoDAO
-BaseDAO <|-- ConsultaDAO
-BaseDAO <|-- DivisaDAO
-BaseDAO --> ConexionDB
+PropietarioDAO --> ConexionDB
+PropietarioDAO ..> ayudantes_dao
+VeterinarioDAO --> ConexionDB
+VeterinarioDAO ..> ayudantes_dao
+EspecieDAO --> ConexionDB
+EspecieDAO ..> ayudantes_dao
+EspecialidadDAO --> ConexionDB
+EspecialidadDAO ..> ayudantes_dao
+MascotaDAO --> ConexionDB
+MascotaDAO ..> ayudantes_dao
+MedicamentoDAO --> ConexionDB
+MedicamentoDAO ..> ayudantes_dao
+ConsultaDAO --> ConexionDB
+ConsultaDAO ..> ayudantes_dao
+DivisaDAO --> ConexionDB
+DivisaDAO ..> ayudantes_dao
 ConsultaDAO --> VeterinarioDAO
 ConsultaDAO --> MedicamentoDAO
 MascotaDAO ..> EspecieDAO
@@ -529,12 +559,12 @@ dao ..> models
 dao ..> exceptions
 
 ' --- relaciones de la capa services
-BaseService <|-- CatalogoService
-BaseService <|-- PropietarioService
-BaseService <|-- VeterinarioService
-BaseService <|-- MascotaService
-BaseService <|-- FarmaciaService
-BaseService <|-- ConsultaService
+CatalogoService ..> ayudantes
+PropietarioService ..> ayudantes
+VeterinarioService ..> ayudantes
+MascotaService ..> ayudantes
+FarmaciaService ..> ayudantes
+ConsultaService ..> ayudantes
 ServiciosClinica o-- CatalogoService
 ServiciosClinica o-- PropietarioService
 ServiciosClinica o-- VeterinarioService

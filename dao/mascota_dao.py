@@ -8,15 +8,27 @@ import sqlite3
 from collections.abc import Iterable
 from datetime import date
 
-from dao.base_dao import ERRORES_BD, BaseDAO
+from dao.ayudantes import (
+    ERRORES_BD,
+    construir,
+    es_id_posible,
+    ids_en_json,
+    texto_a_fecha,
+    traducir_error,
+)
 from dao.especie_dao import EspecieDAO
+from database import ConexionDB
 from exceptions import ElementoNoEncontradoError, PersistenciaError
 from models import Especie, Mascota
 from utils.mensajes import ID_NO_ENTREGADO, MASCOTA_DUPLICADA, NO_EXISTE_CON_ID
 
 
-class MascotaDAO(BaseDAO):
+class MascotaDAO:
     """CRUD de mascotas (siempre junto al ID de su dueño)."""
+
+    def __init__(self, conexion_db: ConexionDB) -> None:
+        """Guarda la conexión (la tabla la crea crear_tablas, en main.py)."""
+        self.__conexion_db = conexion_db
 
     def crear_tabla(self) -> None:
         """Crea la tabla MASCOTA y su índice único si no existen."""
@@ -48,13 +60,11 @@ class MascotaDAO(BaseDAO):
             ON MASCOTA (id_propietario, id_especie, nombre);
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 conn.execute(ddl_tabla)
                 conn.execute(ddl_indice)
         except ERRORES_BD as error:
-            raise self._traducir_error(
-                error, "preparar la tabla de mascotas"
-            ) from error
+            raise traducir_error(error, "preparar la tabla de mascotas") from error
 
     # ------------------------------------------------------------------
     # C
@@ -68,8 +78,8 @@ class MascotaDAO(BaseDAO):
     ) -> Mascota:
         """Guarda una mascota nueva de ese dueño y la DEVUELVE armada con el ID
         de la BD (nace ya guardada: nunca existe sin ID)."""
-        nombre, fecha_nacimiento, especie = self._limpiar(
-            Mascota.validar_datos, nombre, fecha_nacimiento, especie
+        nombre, fecha_nacimiento, especie = Mascota.validar_datos(
+            nombre, fecha_nacimiento, especie
         )
         sql = """
             INSERT INTO MASCOTA
@@ -77,7 +87,7 @@ class MascotaDAO(BaseDAO):
             VALUES (?, ?, ?, ?);
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 cursor = conn.execute(
                     sql,
                     (
@@ -91,11 +101,9 @@ class MascotaDAO(BaseDAO):
                 if id_nuevo is None:
                     raise PersistenciaError(ID_NO_ENTREGADO)
                 # Dentro del with: si algo falla, el INSERT se deshace
-                return self._construir(
-                    Mascota, id_nuevo, nombre, fecha_nacimiento, especie
-                )
+                return construir(Mascota, id_nuevo, nombre, fecha_nacimiento, especie)
         except ERRORES_BD as error:
-            raise self._traducir_error(
+            raise traducir_error(
                 error,
                 "guardar la mascota",
                 duplicado=MASCOTA_DUPLICADA,
@@ -126,7 +134,7 @@ class MascotaDAO(BaseDAO):
     ) -> dict[int, tuple[int, Mascota]]:
         """{N° de consulta: (id del dueño, mascota)} SOLO de esas consultas, en
         una lectura (JOIN CONSULTA-MASCOTA-ESPECIE). Para las tablas de consultas."""
-        ids_json = self._ids_en_json(ids_consulta)
+        ids_json = ids_en_json(ids_consulta)
         if ids_json is None:
             return {}
         sql = """
@@ -140,10 +148,10 @@ class MascotaDAO(BaseDAO):
             ORDER BY c.id_consulta;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 filas = conn.execute(sql, (ids_json,)).fetchall()
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "leer las mascotas") from error
+            raise traducir_error(error, "leer las mascotas") from error
 
         # Mapa de identidad: 3 consultas de Firulais = un solo objeto Firulais
         especies_leidas: dict[int, Especie] = {}
@@ -166,7 +174,7 @@ class MascotaDAO(BaseDAO):
     def obtener_por_id_estricto(self, id_mascota: int) -> Mascota:
         """La mascota con ese ID, o ElementoNoEncontradoError."""
         fila = None
-        if self._es_id_posible(id_mascota):
+        if es_id_posible(id_mascota):
             sql = """
                 SELECT m.id_mascota, m.nombre, m.fecha_nacimiento,
                        e.id_especie, e.nombre_especie, e.es_exotica,
@@ -176,10 +184,10 @@ class MascotaDAO(BaseDAO):
                 WHERE m.id_mascota = ?;
             """
             try:
-                with self._conexion_db.obtener_conexion() as conn:
+                with self.__conexion_db.obtener_conexion() as conn:
                     fila = conn.execute(sql, (id_mascota,)).fetchone()
             except ERRORES_BD as error:
-                raise self._traducir_error(error, "leer la mascota") from error
+                raise traducir_error(error, "leer la mascota") from error
         if fila is None:
             raise ElementoNoEncontradoError(
                 NO_EXISTE_CON_ID.format(elemento="La mascota", id=id_mascota)
@@ -190,13 +198,13 @@ class MascotaDAO(BaseDAO):
         """ID del dueño de la mascota (la mascota no lo conoce: la relación vive
         en la columna id_propietario), o ElementoNoEncontradoError."""
         fila = None
-        if self._es_id_posible(id_mascota):
+        if es_id_posible(id_mascota):
             sql = "SELECT id_propietario FROM MASCOTA WHERE id_mascota = ?;"
             try:
-                with self._conexion_db.obtener_conexion() as conn:
+                with self.__conexion_db.obtener_conexion() as conn:
                     fila = conn.execute(sql, (id_mascota,)).fetchone()
             except ERRORES_BD as error:
-                raise self._traducir_error(error, "buscar el dueño") from error
+                raise traducir_error(error, "buscar el dueño") from error
         if fila is None:
             raise ElementoNoEncontradoError(
                 NO_EXISTE_CON_ID.format(elemento="La mascota", id=id_mascota)
@@ -213,12 +221,12 @@ class MascotaDAO(BaseDAO):
             );
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 respuesta = conn.execute(
                     sql, (id_propietario, id_especie, nombre)
                 ).fetchone()[0]
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "buscar la mascota") from error
+            raise traducir_error(error, "buscar la mascota") from error
         return respuesta == 1
 
     # ------------------------------------------------------------------
@@ -233,7 +241,7 @@ class MascotaDAO(BaseDAO):
             WHERE id_mascota = ?;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 cursor = conn.execute(
                     sql,
                     (
@@ -244,7 +252,7 @@ class MascotaDAO(BaseDAO):
                     ),
                 )
         except ERRORES_BD as error:
-            raise self._traducir_error(
+            raise traducir_error(
                 error,
                 "actualizar la mascota",
                 duplicado=MASCOTA_DUPLICADA,
@@ -262,10 +270,10 @@ class MascotaDAO(BaseDAO):
         """Borra una mascota sin consultas (con consultas, la FK lo impide)."""
         sql = "DELETE FROM MASCOTA WHERE id_mascota = ?;"
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 cursor = conn.execute(sql, (id_mascota,))
         except ERRORES_BD as error:
-            raise self._traducir_error(
+            raise traducir_error(
                 error,
                 "eliminar la mascota",
                 referencia=(
@@ -297,10 +305,10 @@ class MascotaDAO(BaseDAO):
             ORDER BY m.id_mascota;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 filas = conn.execute(sql, (id_propietario, id_propietario)).fetchall()
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "leer las mascotas") from error
+            raise traducir_error(error, "leer las mascotas") from error
 
         # Mapa de identidad: todas las mascotas PERRO comparten un solo objeto
         especies_leidas: dict[int, Especie] = {}
@@ -315,10 +323,10 @@ class MascotaDAO(BaseDAO):
 
     def _fila_a_mascota(self, fila: sqlite3.Row, especie: Especie) -> Mascota:
         """Fila -> Mascota (sin consultas)."""
-        return self._construir(
+        return construir(
             Mascota,
             nombre=fila["nombre"],
-            fecha_nacimiento=self._texto_a_fecha(fila["fecha_nacimiento"]),
+            fecha_nacimiento=texto_a_fecha(fila["fecha_nacimiento"]),
             especie=especie,
             id_mascota=fila["id_mascota"],
         )

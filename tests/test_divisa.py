@@ -14,6 +14,7 @@ from pathlib import Path
 from dao import MedicamentoDAO
 from database import ConexionDB
 from exceptions import DatosInvalidosError
+from main import crear_tablas
 from models import Divisa, Medicamento
 from utils.validaciones import VALOR_DIVISA_MAXIMO
 
@@ -168,6 +169,7 @@ class TestArancelUSD(unittest.TestCase):
         # 1. Se guarda en pesos; 2. se HIDRATA desde SQLite; 3. se calcula en RAM
         with tempfile.TemporaryDirectory() as carpeta:
             conexion = ConexionDB(Path(carpeta) / "prueba.db")
+            crear_tablas(conexion)
             dao = MedicamentoDAO(conexion)
             dao.insertar("MELOXICAM 0.5%", 14200, 35)
             hidratado = dao.obtener_por_id_estricto(1)

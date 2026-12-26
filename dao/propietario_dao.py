@@ -6,15 +6,26 @@ mascotas las junta el servicio con MascotaDAO.
 import sqlite3
 from collections.abc import Iterable
 
-from dao.base_dao import ERRORES_BD, BaseDAO
+from dao.ayudantes import (
+    ERRORES_BD,
+    construir,
+    es_id_posible,
+    ids_en_json,
+    traducir_error,
+)
+from database import ConexionDB
 from exceptions import ElementoNoEncontradoError, PersistenciaError
 from models import Propietario
 from utils.validaciones import SIN_EMAIL
 from utils.mensajes import ID_NO_ENTREGADO, NO_EXISTE_CON_ID, PROPIETARIO_RUT_DUPLICADO
 
 
-class PropietarioDAO(BaseDAO):
+class PropietarioDAO:
     """CRUD de propietarios (también por RUT)."""
+
+    def __init__(self, conexion_db: ConexionDB) -> None:
+        """Guarda la conexión (la tabla la crea crear_tablas, en main.py)."""
+        self.__conexion_db = conexion_db
 
     def crear_tabla(self) -> None:
         """Crea la tabla PROPIETARIO si no existe."""
@@ -57,12 +68,10 @@ class PropietarioDAO(BaseDAO):
             ) STRICT;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 conn.execute(ddl)
         except ERRORES_BD as error:
-            raise self._traducir_error(
-                error, "preparar la tabla de propietarios"
-            ) from error
+            raise traducir_error(error, "preparar la tabla de propietarios") from error
 
     # ------------------------------------------------------------------
     # C
@@ -78,22 +87,22 @@ class PropietarioDAO(BaseDAO):
     ) -> Propietario:
         """Guarda un propietario nuevo y lo DEVUELVE armado con el ID de la BD
         (el objeto nace ya guardado: nunca existe sin ID)."""
-        datos = self._limpiar(
-            Propietario.validar_datos, rut, nombre, apellido, telefono, comuna, email
+        datos = Propietario.validar_datos(
+            rut, nombre, apellido, telefono, comuna, email
         )
         sql = """
             INSERT INTO PROPIETARIO (rut, nombre, apellido, telefono, comuna, email)
             VALUES (?, ?, ?, ?, ?, ?);
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 id_nuevo = conn.execute(sql, datos).lastrowid
                 if id_nuevo is None:
                     raise PersistenciaError(ID_NO_ENTREGADO)
                 # Dentro del with: si algo falla, el INSERT se deshace
-                return self._construir(Propietario, id_nuevo, *datos)
+                return construir(Propietario, id_nuevo, *datos)
         except ERRORES_BD as error:
-            raise self._traducir_error(
+            raise traducir_error(
                 error, "guardar el propietario", duplicado=PROPIETARIO_RUT_DUPLICADO
             ) from error
 
@@ -108,15 +117,15 @@ class PropietarioDAO(BaseDAO):
             ORDER BY id_propietario;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 filas = conn.execute(sql).fetchall()
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "leer los propietarios") from error
+            raise traducir_error(error, "leer los propietarios") from error
         return [self._fila_a_propietario(fila) for fila in filas]
 
     def listar_por_ids(self, ids: Iterable[int]) -> list[Propietario]:
         """Solo los propietarios con esos IDs (los que no existen no vienen)."""
-        ids_json = self._ids_en_json(ids)
+        ids_json = ids_en_json(ids)
         if ids_json is None:
             return []
         sql = """
@@ -126,26 +135,26 @@ class PropietarioDAO(BaseDAO):
             ORDER BY id_propietario;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 filas = conn.execute(sql, (ids_json,)).fetchall()
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "leer los propietarios") from error
+            raise traducir_error(error, "leer los propietarios") from error
         return [self._fila_a_propietario(fila) for fila in filas]
 
     def obtener_por_id_estricto(self, id_propietario: int) -> Propietario:
         """El propietario con ese ID, o ElementoNoEncontradoError."""
         fila = None
-        if self._es_id_posible(id_propietario):
+        if es_id_posible(id_propietario):
             sql = """
                 SELECT id_propietario, rut, nombre, apellido, telefono, comuna, email
                 FROM PROPIETARIO
                 WHERE id_propietario = ?;
             """
             try:
-                with self._conexion_db.obtener_conexion() as conn:
+                with self.__conexion_db.obtener_conexion() as conn:
                     fila = conn.execute(sql, (id_propietario,)).fetchone()
             except ERRORES_BD as error:
-                raise self._traducir_error(error, "leer el propietario") from error
+                raise traducir_error(error, "leer el propietario") from error
         if fila is None:
             raise ElementoNoEncontradoError(
                 NO_EXISTE_CON_ID.format(elemento="El propietario", id=id_propietario)
@@ -160,10 +169,10 @@ class PropietarioDAO(BaseDAO):
             WHERE rut = ?;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 fila = conn.execute(sql, (rut,)).fetchone()
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "buscar el propietario") from error
+            raise traducir_error(error, "buscar el propietario") from error
         if fila is None:
             raise ElementoNoEncontradoError(
                 f"No se encontró un propietario con el RUT '{rut}'."
@@ -174,10 +183,10 @@ class PropietarioDAO(BaseDAO):
         """¿Hay un propietario con ese RUT (normalizado)?"""
         sql = "SELECT EXISTS (SELECT 1 FROM PROPIETARIO WHERE rut = ?);"
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 respuesta = conn.execute(sql, (rut,)).fetchone()[0]
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "buscar el propietario") from error
+            raise traducir_error(error, "buscar el propietario") from error
         return respuesta == 1
 
     # ------------------------------------------------------------------
@@ -193,7 +202,7 @@ class PropietarioDAO(BaseDAO):
             WHERE id_propietario = ?;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 cursor = conn.execute(
                     sql,
                     (
@@ -207,7 +216,7 @@ class PropietarioDAO(BaseDAO):
                     ),
                 )
         except ERRORES_BD as error:
-            raise self._traducir_error(
+            raise traducir_error(
                 error, "actualizar el propietario", duplicado=PROPIETARIO_RUT_DUPLICADO
             ) from error
         if cursor.rowcount == 0:
@@ -224,10 +233,10 @@ class PropietarioDAO(BaseDAO):
         """Borra un propietario sin mascotas (con mascotas, la FK lo impide)."""
         sql = "DELETE FROM PROPIETARIO WHERE id_propietario = ?;"
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 cursor = conn.execute(sql, (id_propietario,))
         except ERRORES_BD as error:
-            raise self._traducir_error(
+            raise traducir_error(
                 error,
                 "eliminar el propietario",
                 referencia=(
@@ -244,7 +253,7 @@ class PropietarioDAO(BaseDAO):
     # ------------------------------------------------------------------
     def _fila_a_propietario(self, fila: sqlite3.Row) -> Propietario:
         """Fila -> Propietario (sin mascotas; el modelo revalida el RUT)."""
-        return self._construir(
+        return construir(
             Propietario,
             rut=fila["rut"],
             nombre=fila["nombre"],

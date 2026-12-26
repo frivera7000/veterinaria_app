@@ -409,6 +409,41 @@ class TestMain(unittest.TestCase):
         for detalle in ("Traceback", "secreta", "RuntimeError", "_metodo"):
             self.assertNotIn(detalle, salida)
 
+    def test_las_tablas_se_crean_una_vez_antes_de_los_servicios(self) -> None:
+        orden = Mock()
+        with (
+            patch("main.Configuracion"),
+            patch("main.ConexionDB") as conexion,
+            patch("main.crear_tablas", orden.crear_tablas),
+            patch("main.armar_servicios", orden.armar_servicios),
+            patch("main.armar_servicio_dolar"),
+            patch("main.armar_servicio_clima"),
+            patch("main.iniciar_menu_principal") as menu,
+        ):
+            main.main()
+        menu.assert_called_once()  # llegó hasta el menú, sin errores
+        self.assertEqual(
+            [llamada[0] for llamada in orden.mock_calls],
+            ["crear_tablas", "armar_servicios"],
+        )
+        orden.crear_tablas.assert_called_once_with(conexion.return_value)
+
+    def test_construir_los_dao_no_toca_la_bd(self) -> None:
+        # Las tablas solo las crea crear_tablas; armar una pieza no escribe
+        conexion = Mock(spec=main.ConexionDB)
+        for clase in (
+            main.EspecieDAO,
+            main.EspecialidadDAO,
+            main.PropietarioDAO,
+            main.MascotaDAO,
+            main.DivisaDAO,
+        ):
+            clase(conexion)
+        main.ConsultaDAO(
+            conexion, main.VeterinarioDAO(conexion), main.MedicamentoDAO(conexion)
+        )
+        conexion.obtener_conexion.assert_not_called()
+
     def test_error_al_iniciar_la_bd_dice_que_paso(self) -> None:
         salida = io.StringIO()
         with (

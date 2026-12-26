@@ -7,13 +7,23 @@ de la API, una fila por moneda. Si la API falla, se muestra este
 import sqlite3
 from decimal import Decimal, InvalidOperation
 
-from dao.base_dao import ERRORES_BD, BaseDAO
+from dao.ayudantes import (
+    ERRORES_BD,
+    construir,
+    texto_a_fecha,
+    traducir_error,
+)
+from database import ConexionDB
 from exceptions import ElementoNoEncontradoError, PersistenciaError
 from models import Divisa
 
 
-class DivisaDAO(BaseDAO):
+class DivisaDAO:
     """Guarda y lee el último valor de cada divisa."""
+
+    def __init__(self, conexion_db: ConexionDB) -> None:
+        """Guarda la conexión (la tabla la crea crear_tablas, en main.py)."""
+        self.__conexion_db = conexion_db
 
     def crear_tabla(self) -> None:
         """Crea la tabla DIVISA si no existe."""
@@ -33,10 +43,10 @@ class DivisaDAO(BaseDAO):
             ) STRICT;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 conn.execute(ddl)
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "preparar la tabla del dólar") from error
+            raise traducir_error(error, "preparar la tabla del dólar") from error
 
     # ------------------------------------------------------------------
     # C / U: guardar (crea la fila o la reemplaza)
@@ -54,7 +64,7 @@ class DivisaDAO(BaseDAO):
             WHERE excluded.fecha >= DIVISA.fecha;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 conn.execute(
                     sql,
                     (
@@ -66,7 +76,7 @@ class DivisaDAO(BaseDAO):
                     ),
                 )
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "guardar el valor del dólar") from error
+            raise traducir_error(error, "guardar el valor del dólar") from error
 
     # ------------------------------------------------------------------
     # R
@@ -75,7 +85,7 @@ class DivisaDAO(BaseDAO):
         """La última divisa guardada con ese código, o ElementoNoEncontradoError
         (nunca None: regla de los DAO)."""
         fila = None
-        # Igual que _es_id_posible: algo que no es texto no puede ser un
+        # Igual que es_id_posible: algo que no es texto no puede ser un
         # código (y no debe cerrar el programa)
         if isinstance(codigo, str):
             sql = """
@@ -84,10 +94,10 @@ class DivisaDAO(BaseDAO):
                 WHERE codigo = ?;
             """
             try:
-                with self._conexion_db.obtener_conexion() as conn:
+                with self.__conexion_db.obtener_conexion() as conn:
                     fila = conn.execute(sql, (codigo.strip().lower(),)).fetchone()
             except ERRORES_BD as error:
-                raise self._traducir_error(
+                raise traducir_error(
                     error, "leer el valor guardado del dólar"
                 ) from error
         if fila is None:
@@ -103,12 +113,12 @@ class DivisaDAO(BaseDAO):
     def _fila_a_divisa(fila: sqlite3.Row) -> Divisa:
         """Fila de la tabla -> objeto Divisa."""
         # Hidratar por el constructor: Divisa vuelve a validar lo leído
-        return BaseDAO._construir(
+        return construir(
             Divisa,
             codigo=fila["codigo"],
             nombre=fila["nombre"],
             valor=DivisaDAO._texto_a_decimal(fila["valor"]),
-            fecha=BaseDAO._texto_a_fecha(fila["fecha"]),
+            fecha=texto_a_fecha(fila["fecha"]),
         )
 
     @staticmethod

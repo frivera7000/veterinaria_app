@@ -20,6 +20,7 @@ from exceptions import (
     PersistenciaError,
     ReferenciaIntegridadError,
 )
+from main import crear_tablas
 from models import Especialidad, Veterinario
 from services import CatalogoService
 
@@ -50,6 +51,7 @@ class BaseVeterinarioDAO(unittest.TestCase):
     def setUp(self) -> None:
         self.carpeta = tempfile.TemporaryDirectory()
         self.conexion = ConexionQueCuenta(Path(self.carpeta.name) / "prueba.db")
+        crear_tablas(self.conexion)
         # Padres antes que hijos: los catálogos primero (sus tablas y datos)
         self.especialidades = EspecialidadDAO(self.conexion)
         self.especialidades.cargar_catalogo(

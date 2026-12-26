@@ -10,12 +10,12 @@ from exceptions import (
     OperacionInvalidaError,
 )
 from models import Mascota
-from services.base_service import BaseService
+from services.ayudantes import buscar_o_none
 from services.catalogo_service import CatalogoService
 from utils.mensajes import NO_EXISTE_CON_ID, NO_SE_PUEDE_ELIMINAR
 
 
-class MascotaService(BaseService):
+class MascotaService:
     """Registrar, editar y eliminar mascotas (sin repetir nombre + especie en
     el mismo dueño)."""
 
@@ -35,9 +35,7 @@ class MascotaService(BaseService):
 
     def buscar_mascota_por_id(self, id_mascota: int) -> Mascota | None:
         """La mascota con su historial de consultas, o None."""
-        mascota = self._buscar_o_none(
-            self.__mascotas.obtener_por_id_estricto, id_mascota
-        )
+        mascota = buscar_o_none(self.__mascotas.obtener_por_id_estricto, id_mascota)
         if mascota is not None:
             for consulta in self.__consultas.listar_por_mascota(id_mascota):
                 mascota.agregar_consulta(consulta)
@@ -52,7 +50,7 @@ class MascotaService(BaseService):
     ) -> Mascota:
         """Registra una mascota de un dueño (sin repetir nombre + especie)."""
         # 1. El dueño y la especie deben existir
-        propietario = self._buscar_o_none(
+        propietario = buscar_o_none(
             self.__propietarios.obtener_por_id_estricto, id_propietario
         )
         if propietario is None:
@@ -64,8 +62,8 @@ class MascotaService(BaseService):
         especie = self.__catalogo.obtener_especie(id_especie)
 
         # 2. El modelo limpia y valida nombre y fecha (sin crear nada)
-        nombre, fecha_nacimiento, especie = self._validar_datos(
-            Mascota.validar_datos, nombre, fecha_nacimiento, especie
+        nombre, fecha_nacimiento, especie = Mascota.validar_datos(
+            nombre, fecha_nacimiento, especie
         )
 
         # 3. Mismo dueño + nombre + especie = duplicado (exacto: el modelo ya

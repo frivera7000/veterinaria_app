@@ -5,14 +5,24 @@ mascotas y veterinarios apuntan a ellos. Sin eliminar.
 
 import sqlite3
 
-from dao.base_dao import ERRORES_BD, BaseDAO
+from dao.ayudantes import (
+    ERRORES_BD,
+    construir,
+    es_id_posible,
+    traducir_error,
+)
+from database import ConexionDB
 from exceptions import ElementoNoEncontradoError, PersistenciaError
 from models import Especie
 from utils.mensajes import NO_EXISTE_CON_ID
 
 
-class EspecieDAO(BaseDAO):
+class EspecieDAO:
     """Carga, lee y actualiza el catálogo de especies."""
+
+    def __init__(self, conexion_db: ConexionDB) -> None:
+        """Guarda la conexión (la tabla la crea crear_tablas, en main.py)."""
+        self.__conexion_db = conexion_db
 
     def crear_tabla(self) -> None:
         """Crea la tabla ESPECIE si no existe."""
@@ -33,12 +43,10 @@ class EspecieDAO(BaseDAO):
             ) STRICT;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 conn.execute(ddl)
         except ERRORES_BD as error:
-            raise self._traducir_error(
-                error, "preparar la tabla de especies"
-            ) from error
+            raise traducir_error(error, "preparar la tabla de especies") from error
 
     # ------------------------------------------------------------------
     # C: cargar el catálogo
@@ -58,7 +66,7 @@ class EspecieDAO(BaseDAO):
         """
         # Una sesión = una transacción: entran todas o ninguna
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 for especie in especies:
                     conn.execute(
                         sql,
@@ -70,9 +78,7 @@ class EspecieDAO(BaseDAO):
                         ),
                     )
         except ERRORES_BD as error:
-            raise self._traducir_error(
-                error, "cargar el catálogo de especies"
-            ) from error
+            raise traducir_error(error, "cargar el catálogo de especies") from error
 
     # ------------------------------------------------------------------
     # R
@@ -85,26 +91,26 @@ class EspecieDAO(BaseDAO):
             ORDER BY id_especie;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 filas = conn.execute(sql).fetchall()
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "leer las especies") from error
+            raise traducir_error(error, "leer las especies") from error
         return [self._fila_a_especie(fila) for fila in filas]
 
     def obtener_por_id_estricto(self, id_especie: int) -> Especie:
         """La especie con ese ID, o ElementoNoEncontradoError."""
         fila = None
-        if self._es_id_posible(id_especie):
+        if es_id_posible(id_especie):
             sql = """
                 SELECT id_especie, nombre_especie, es_exotica, edad_geriatrica
                 FROM ESPECIE
                 WHERE id_especie = ?;
             """
             try:
-                with self._conexion_db.obtener_conexion() as conn:
+                with self.__conexion_db.obtener_conexion() as conn:
                     fila = conn.execute(sql, (id_especie,)).fetchone()
             except ERRORES_BD as error:
-                raise self._traducir_error(error, "leer la especie") from error
+                raise traducir_error(error, "leer la especie") from error
         if fila is None:
             raise ElementoNoEncontradoError(
                 NO_EXISTE_CON_ID.format(elemento="La especie", id=id_especie)
@@ -123,7 +129,7 @@ class EspecieDAO(BaseDAO):
             WHERE id_especie = ?;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 cursor = conn.execute(
                     sql,
                     (
@@ -134,7 +140,7 @@ class EspecieDAO(BaseDAO):
                     ),
                 )
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "actualizar la especie") from error
+            raise traducir_error(error, "actualizar la especie") from error
         if cursor.rowcount == 0:
             raise ElementoNoEncontradoError(
                 NO_EXISTE_CON_ID.format(elemento="La especie", id=especie.id_especie)
@@ -147,7 +153,7 @@ class EspecieDAO(BaseDAO):
     def _fila_a_especie(fila: sqlite3.Row) -> Especie:
         """Fila -> Especie (estático: VeterinarioDAO también lo usa)."""
         # "== 1" y no bool(): bool(5) también daría True
-        return BaseDAO._construir(
+        return construir(
             Especie,
             nombre_especie=fila["nombre_especie"],
             es_exotica=fila["es_exotica"] == 1,

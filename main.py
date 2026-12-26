@@ -1,6 +1,7 @@
 """
 Punto de entrada: arma las piezas y arranca el menú.
     .env -> configuración (si falta algo, no parte)
+    conexión -> crear_tablas (una vez, al iniciar)
     conexión -> DAOs -> 6 servicios de la clínica -> menú
     conexión -> cliente HTTP + DivisaDAO -> servicio del dólar -> menú
     configuración -> cliente HTTP + clave -> servicio del clima -> menú
@@ -44,13 +45,31 @@ from services import (
 from utils.mensajes import ERROR_INESPERADO, SALIDA
 
 
+def crear_tablas(conexion: ConexionDB) -> None:
+    """Crea las tablas que falten (UNA vez, al iniciar; también lo usan los
+    tests). El SQL de cada tabla está en su DAO.
+
+    El orden importa: una tabla con FOREIGN KEY va después de la que apunta.
+    """
+    veterinario_dao = VeterinarioDAO(conexion)
+    medicamento_dao = MedicamentoDAO(conexion)
+    EspecieDAO(conexion).crear_tabla()
+    EspecialidadDAO(conexion).crear_tabla()
+    PropietarioDAO(conexion).crear_tabla()
+    veterinario_dao.crear_tabla()
+    MascotaDAO(conexion).crear_tabla()
+    medicamento_dao.crear_tabla()
+    ConsultaDAO(conexion, veterinario_dao, medicamento_dao).crear_tabla()
+    DivisaDAO(conexion).crear_tabla()
+
+
 def armar_servicios(
     conexion: ConexionDB, servicio_feriados: FeriadoService
 ) -> ServiciosClinica:
     """Crea los DAO y los 6 servicios de la clínica (también lo usan los
     tests). Cada servicio recibe SOLO los DAO que usa.
 
-    El orden importa: una tabla con FOREIGN KEY va después de la que apunta.
+    Las tablas ya deben existir (crear_tablas): aquí se cargan los catálogos.
     """
     especie_dao = EspecieDAO(conexion)
     especialidad_dao = EspecialidadDAO(conexion)
@@ -113,6 +132,7 @@ def main() -> None:
         configuracion = Configuracion.cargar()
         # Una sola conexión (database/clinica_vetcare.db) para todos los servicios
         conexion = ConexionDB()
+        crear_tablas(conexion)
         # Un solo cliente HTTP para las 3 APIs; el 'with' lo cierra al salir.
         # Tiempos cortos: el usuario espera frente a la pantalla
         with ClienteHTTP(timeout_segundos=3, max_intentos=2) as cliente_http:

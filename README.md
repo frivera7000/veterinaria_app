@@ -635,9 +635,9 @@ Cuando se aplique cada tarjeta, se actualizarán el código, sus tests, el
 - **Herencia + abstracción:** `Persona` (abstracta) reúne RUT, nombre,
   apellido y teléfono con sus validaciones; `Propietario` y `Veterinario` las
   heredan y cada uno implementa `obtener_rol()`.
-- **Clases base por capa:** `BaseDAO` (traducir errores de SQLite, armar
-  objetos, revisar IDs) y `BaseService` (validar datos, buscar o lanzar) los
-  usan todos los DAO y servicios.
+- **Ayudantes por capa:** funciones sueltas, sin clase base porque no guardan
+  datos: `dao/ayudantes.py` (traducir errores de SQLite, armar objetos,
+  revisar IDs) y `services/ayudantes.py` (buscar o lanzar).
 - **Reglas en un solo lugar:** `utils/validaciones.py` (formato de RUT,
   teléfono, textos, topes...) la usan todos los modelos; `utils/mensajes.py`
   guarda los textos que se repetían.
@@ -686,8 +686,8 @@ Cuando se aplique cada tarjeta, se actualizarán el código, sus tests, el
   líneas con los 7 DAO): cada servicio tiene una responsabilidad y solo puede
   tocar las tablas de su tema (mínimo privilegio: Farmacia no puede leer
   propietarios). Los catálogos van en su propio servicio porque los usan
-  tanto Veterinarios como Mascotas. `BaseService` evita repetir los
-  ayudantes.
+  tanto Veterinarios como Mascotas. Los ayudantes comunes son
+  funciones (`services/ayudantes.py`), sin herencia: no guardan datos.
 - **La base de datos filtra, Python no:** para saber qué veterinarios
   atienden una especie, cuántas recetas tiene un medicamento o qué consultas
   caen en feriado se usa `WHERE`, `JOIN` y `COUNT`, en vez de traer todas las
@@ -982,7 +982,7 @@ Cuando hay un valor el sistema lo muestra con fecha y si es un respaldo también
   (especies y especialidades), `PropietarioService` (incluye la facturación),
   `VeterinarioService` (regla de exóticos), `MascotaService`,
   `FarmaciaService` (inventario) y `ConsultaService` (agenda, receta, cobro y
-  feriados). Todos heredan de `BaseService` los ayudantes comunes y cada uno
+  feriados). Importan los ayudantes de `services/ayudantes.py` y cada uno
   recibe **solo los DAO de su tema** (Farmacia no puede leer propietarios).
   `ServiciosClinica` solo los agrupa para que `main.py` los entregue al menú.
   No guardan listas en memoria: **la base de datos es la única fuente de
@@ -1396,11 +1396,11 @@ sigue intacta.
 | **Validación de entradas en el modelo** (lista blanca de símbolos en nombres de medicamentos, solo letras en nombres de personas, RUT con dígito verificador, teléfono de 9 dígitos) | `utils/validaciones.py` | Datos basura o con forma de ataque (`X'); DROP TABLE...` no es un nombre válido) |
 | **Rechazo de caracteres de control e invisibles** en todos los textos | `validar_texto` | *Inyección en la terminal* (CWE-150): un motivo con `\x1b[2J` borraría la consola y podría pintar un `[OK]` falso |
 | **Topes máximos** de largo de texto y de números (precio, stock, cantidad, valor base, edad) | sección `TOPES` de `utils/validaciones.py` | Textos de un millón de letras, precios absurdos, números que no caben en la BD |
-| **IDs revisados en el DAO** (`_es_id_posible`: solo `int` de 1 a 2⁶³−1, nunca `bool`) | `dao/base_dao.py` | Que un texto como ID cierre el programa, o que `True`/`1.0` traigan el registro 1 |
-| **Mensajes de error sin detalles técnicos** (tablas, SQL, rutas) y error original guardado con `raise ... from error` | `BaseDAO._traducir_error` | Darle pistas a un atacante sobre la estructura interna |
+| **IDs revisados en el DAO** (`es_id_posible`: solo `int` de 1 a 2⁶³−1, nunca `bool`) | `dao/ayudantes.py` | Que un texto como ID cierre el programa, o que `True`/`1.0` traigan el registro 1 |
+| **Mensajes de error sin detalles técnicos** (tablas, SQL, rutas) y error original guardado con `raise ... from error` | `traducir_error` (`dao/ayudantes.py`) | Darle pistas a un atacante sobre la estructura interna |
 | **Sin traceback para el usuario**: `main()` atrapa Ctrl+C y los errores inesperados y muestra un mensaje genérico | `main.py` | Exponer rutas, funciones y líneas del código (CWE-209) |
 | **Tablas `STRICT` + `CHECK` + `FOREIGN KEY` + índices `UNIQUE`** | cada DAO | Que un dato inválido llegue a la BD aunque alguien se salte el programa (segunda barrera) |
-| **Listas de IDs como UN solo parámetro** (`WHERE id IN (SELECT value FROM json_each(?))`): el SQL queda fijo aunque la lista cambie de largo | `BaseDAO._ids_en_json`, `listar_por_ids`, `listar_por_estados` | Armar `IN (?, ?, ?...)` pegando texto según el largo de la lista (lo que el revisor `ast` prohíbe) |
+| **Listas de IDs como UN solo parámetro** (`WHERE id IN (SELECT value FROM json_each(?))`): el SQL queda fijo aunque la lista cambie de largo | `ids_en_json` (`dao/ayudantes.py`), `listar_por_ids`, `listar_por_estados` | Armar `IN (?, ?, ?...)` pegando texto según el largo de la lista (lo que el revisor `ast` prohíbe) |
 | **Datos validados ANTES del INSERT** (`validar_datos` del modelo) y objeto armado por el DAO con el ID de la BD, dentro de la transacción | `models/`, cada `insertar` | Objetos a medias o sin ID; un ID gastado por un registro que falló |
 | **Transacciones atómicas** (todo o nada) | `ConexionDB` y `ConsultaDAO.completar` | Consultas cobradas a medias, stock descontado sin cobrar |
 | **Operaciones en SQL contra "actualización perdida"** (`stock = stock - ? WHERE stock >= ?`, `stock + ? <= ?`) | `ConsultaDAO`, `MedicamentoDAO` | Que dos ventanas abiertas descuenten o repongan el mismo stock y una pise a la otra |
@@ -1467,7 +1467,7 @@ traceback de Python.
    (Si otra ventana le registró una mascota justo ahora, la 2a barrera es la BD:)
 [ DAO: PropietarioDAO.eliminar ]
    ──► SQLite lanza sqlite3.IntegrityError (FOREIGN KEY)
-   ──► el except del DAO la traduce con BaseDAO._traducir_error:
+   ──► el except del DAO la traduce con traducir_error:
        raise ReferenciaIntegridadError("...tiene mascotas registradas.") from error
                      │
                      ▼
@@ -1486,10 +1486,10 @@ el `with` abre la transacción que entrega `ConexionDB` (el único
 def eliminar(self, id_propietario: int) -> None:
     sql = "DELETE FROM PROPIETARIO WHERE id_propietario = ?;"
     try:
-        with self._conexion_db.obtener_conexion() as conn:   # transacción
+        with self.__conexion_db.obtener_conexion() as conn:  # transacción
             cursor = conn.execute(sql, (id_propietario,))
     except ERRORES_BD as error:                              # sqlite3.Error, OverflowError
-        raise self._traducir_error(
+        raise traducir_error(
             error,
             "eliminar el propietario",
             referencia="No se puede eliminar el propietario: tiene mascotas registradas.",
@@ -1498,7 +1498,7 @@ def eliminar(self, id_propietario: int) -> None:
         raise ElementoNoEncontradoError(...)
 ```
 
-`_traducir_error` (en `BaseDAO`) solo **devuelve** el error propio según el
+`traducir_error` (en `dao/ayudantes.py`) solo **devuelve** el error propio según el
 tipo (UNIQUE, FOREIGN KEY u otro); el `raise ... from error` lo hace el método,
 a la vista.
 
@@ -1507,10 +1507,10 @@ a la vista.
 | Origen | Se traduce a | Dónde |
 |---|---|---|
 | `None`, tipo equivocado o dato mal escrito, en `validar_datos`, el constructor o un setter | `DatosInvalidosError`, **lanzada por el propio modelo** (excepción de dominio) | `utils/validaciones.py` y `models/` |
-| `sqlite3.IntegrityError` UNIQUE / PRIMARY KEY | `ElementoDuplicadoError` | `BaseDAO._traducir_error` |
-| `sqlite3.IntegrityError` FOREIGN KEY | `ReferenciaIntegridadError` | `BaseDAO._traducir_error` |
-| `sqlite3.IntegrityError` CHECK / NOT NULL, `sqlite3.Error`, `OverflowError` | `PersistenciaError` | `BaseDAO._traducir_error` |
-| Fila que el modelo rechaza al leer (archivo modificado a mano) | `PersistenciaError` ("dato dañado") | `BaseDAO._construir` |
+| `sqlite3.IntegrityError` UNIQUE / PRIMARY KEY | `ElementoDuplicadoError` | `traducir_error` (`dao/ayudantes.py`) |
+| `sqlite3.IntegrityError` FOREIGN KEY | `ReferenciaIntegridadError` | `traducir_error` (`dao/ayudantes.py`) |
+| `sqlite3.IntegrityError` CHECK / NOT NULL, `sqlite3.Error`, `OverflowError` | `PersistenciaError` | `traducir_error` (`dao/ayudantes.py`) |
+| Fila que el modelo rechaza al leer (archivo modificado a mano) | `PersistenciaError` ("dato dañado") | `construir` (`dao/ayudantes.py`) |
 | ID que no existe | `ElementoNoEncontradoError` | DAO (`obtener_por_id_estricto`) |
 | `requests.Timeout` / `ConnectionError` (tras reintentar), código HTTP de error, JSON ilegible | `ServicioExternoError` | `ClienteHTTP` |
 | JSON con llaves faltantes o datos que el modelo rechaza, lugar equivocado del clima, feriados de otro año o lista vacía | `ServicioExternoError` ("datos incompletos o no válidos", "no encontró la comuna", "aún no tiene los del año ...") | `MindicadorCliente`, `WeatherApiCliente`, `FeriadosCliente` |
@@ -1575,7 +1575,7 @@ VetCareError
 | `sqlite3` | Base de datos relacional y transacciones (`json_each` para listas de IDs) |
 | `json` | Lista de IDs como un solo parámetro SQL (`'[2, 7]'`) |
 | `contextlib.contextmanager` | Conexión y transacción con `with` (commit/rollback/close) |
-| `abc` (`ABC`, `abstractmethod`) | Clases abstractas: `Persona`, `BaseDAO` |
+| `abc` (`ABC`, `abstractmethod`) | Clase abstracta: `Persona` |
 | `enum` | `EstadoConsulta` (AGENDADA, EN_ATENCION, COMPLETADA, CANCELADA) |
 | `datetime` | Fechas de nacimiento, de consulta y de feriados |
 | `pathlib` | Ruta absoluta de la BD (funciona desde cualquier carpeta) |
@@ -1604,7 +1604,7 @@ VetCareError
 ```text
 Sistema Veterinarias/
 │
-├── main.py                      # Punto de entrada: carga .env, armar_servicios() y main()
+├── main.py                      # Punto de entrada: carga .env, crear_tablas(), armar_servicios() y main()
 ├── README.md                    # Este documento
 ├── requirements.txt             # requests y python-dotenv
 ├── .env.example                 # Plantilla de configuración (se entrega SIN clave)
@@ -1655,7 +1655,7 @@ Sistema Veterinarias/
 │
 ├── dao/                         # Acceso a datos (SQL parametrizado)
 │   ├── __init__.py
-│   ├── base_dao.py              # BaseDAO (ABC): traducción de errores, hidratación, listas de IDs
+│   ├── ayudantes.py             # Funciones comunes: traducción de errores, hidratación, listas de IDs
 │   ├── especie_dao.py           # ESPECIE
 │   ├── especialidad_dao.py      # ESPECIALIDAD
 │   ├── propietario_dao.py       # PROPIETARIO
@@ -1667,7 +1667,7 @@ Sistema Veterinarias/
 │
 ├── services/
 │   ├── __init__.py
-│   ├── base_service.py          # BaseService: ayudantes comunes de los servicios de la clínica
+│   ├── ayudantes.py             # Funciones comunes de los servicios de la clínica
 │   ├── catalogo_service.py      # CatalogoService: especies y especialidades
 │   ├── propietario_service.py   # PropietarioService: propietarios, ficha y facturación
 │   ├── veterinario_service.py   # VeterinarioService: especialidades, especies, regla de exóticos
@@ -1925,9 +1925,11 @@ clínica podría querer cambiar viven solo en el modelo.
 
 ### Punto de entrada (`main.py`)
 
+- **`crear_tablas(conexion)`**: crea las tablas que falten, una sola vez al
+  iniciar y en orden (primero las que otras referencian). El SQL de cada tabla
+  está en su DAO.
 - **`armar_servicios(conexion, servicio_feriados) -> ServiciosClinica`**:
-  crea los DAO en orden (catálogos y "padres" primero, porque cada uno crea
-  su tabla y las llaves foráneas apuntan a tablas ya creadas) y le entrega a
+  crea los DAO (con las tablas ya listas), carga los catálogos y le entrega a
   cada uno de los 6 servicios **solo los DAO que usa** (inyección de
   dependencias manual); `ConsultaService` recibe también el de feriados. Los
   tests usan esta misma función, con un servicio de feriados simulado.
@@ -2017,13 +2019,15 @@ Python):
 
 ### Acceso a datos (`dao/`)
 
-Todos heredan de **`BaseDAO` (ABC)**: `crear_tabla()` abstracto (cada DAO crea
-su tabla en el constructor), `_traducir_error` (devuelve el error propio que
-corresponde a un error de SQLite; el `raise ... from error` lo hace cada
-método), `_construir` (hidrata por el constructor, que vuelve a validar),
-`_limpiar` (`validar_datos` del modelo antes del `INSERT`), `_ids_en_json`
-(lista de IDs como un solo parámetro) y `_es_id_posible`. Cada método abre su
-transacción con `with self._conexion_db.obtener_conexion() as conn:` dentro
+Cada DAO guarda la conexión en su constructor (construirlo no toca la BD) y
+tiene el SQL de su tabla en `crear_tabla()`, que `main.py` llama una vez al
+iniciar (`crear_tablas`). Lo común son funciones de **`dao/ayudantes.py`**:
+`traducir_error` (devuelve el error propio que corresponde a un error de
+SQLite; el `raise ... from error` lo hace cada método), `construir` (hidrata
+por el constructor, que vuelve a validar), `ids_en_json` (lista de IDs como un
+solo parámetro), `texto_a_fecha` y `es_id_posible`. Antes de un `INSERT` se
+llama a `validar_datos` del modelo. Cada método abre su
+transacción con `with self.__conexion_db.obtener_conexion() as conn:` dentro
 de un `try/except` (ver sección 3). **Regla del proyecto: ningún DAO devuelve
 un opcional (`X | None`)**:
 no encontrado → `obtener_por_id_estricto` lanza `ElementoNoEncontradoError`;
@@ -2054,10 +2058,10 @@ comprueban mirando el SQL que llega a SQLite.
 
 ### Negocio (`services/`)
 
-Seis servicios, uno por tema. Todos heredan de **`BaseService`**
-(`_validar_datos`: limpia los datos con el modelo, que lanza `DatosInvalidosError`;
-`_buscar_o_none`; `_obtener`: busca o lanza `ElementoNoEncontradoError`;
-`_cambiar_datos_persona`) y reciben por el constructor **solo** lo que usan:
+Seis servicios, uno por tema. Importan las funciones que necesitan de
+**`services/ayudantes.py`** (`buscar_o_none`; `obtener`: busca o lanza
+`ElementoNoEncontradoError`; `cambiar_datos_persona`), limpian los datos con
+`validar_datos` del modelo y reciben por el constructor **solo** lo que usan:
 
 | Servicio (constructor) | Métodos |
 |---|---|
@@ -2481,7 +2485,7 @@ URL completa con `?key=...`, así que imprimirlo filtra la clave de la API
 
 - Un ID escrito como texto cerraba el programa, y `True` o `1.0` traían el
   registro 1. Lo encontraron los tests de seguridad (`test_seguridad_sqli`);
-  se arregló en `BaseDAO._es_id_posible`.
+  se arregló en `es_id_posible` (`dao/ayudantes.py`).
 - Al modificar una receta, el cambio se hacía en el objeto recibido y no en
   la línea guardada en la consulta. Apareció al reorganizar los modelos y se
   corrigió con `DetalleConsulta._receta_propia`.
@@ -2504,7 +2508,7 @@ IA acelera el trabajo, pero el criterio final es humano.
 | Carpeta | Origen | Qué se corrigió, adaptó o descartó |
 |---|---|---|
 | `models/` | **Escrito por el usuario**, revisado y corregido con IA | Validaciones reunidas en `utils/validaciones.py`; RUT y teléfono solo con dígitos ASCII; textos sin caracteres invisibles (CWE-150); topes de largo y valor; se **quitó** la clase `Entidad` y los `None` del dominio; `DatosInvalidosError` como excepción de dominio |
-| `dao/` | **Escrito por el usuario** (base: tutorial de clases), revisado y corregido con IA | Un ID escrito como texto cerraba el programa (`_es_id_posible`); `LIKE ? ESCAPE`; `ON CONFLICT DO NOTHING` en vez de `INSERT OR IGNORE`; stock restado en el SQL (dos ventanas); filtros y conteos en la BD (`JOIN`, `COUNT`, `json_each`); se **descartó** `@contextmanager` en los DAO |
+| `dao/` | **Escrito por el usuario** (base: tutorial de clases), revisado y corregido con IA | Un ID escrito como texto cerraba el programa (`es_id_posible`); `LIKE ? ESCAPE`; `ON CONFLICT DO NOTHING` en vez de `INSERT OR IGNORE`; stock restado en el SQL (dos ventanas); filtros y conteos en la BD (`JOIN`, `COUNT`, `json_each`); se **descartó** `@contextmanager` en los DAO |
 | `exceptions/` | **Escrito por el usuario** | Se agregaron `PersistenciaError`, `ReferenciaIntegridadError`, `ServicioExternoError` y `ConfiguracionError` al sumar la BD y las APIs; `DatosInvalidosError` pasó a ser la excepción de dominio (hereda también de `ValueError`) |
 | `database/conexion.py` | Tutorial de clases, ajustado con IA | Ruta absoluta; `rollback` también con Ctrl+C; se **quitó** el tipo `Iterator` (igual al ejemplo de clases) |
 | `services/` | Desarrollado en colaboración con la IA, con las reglas y decisiones del usuario | Se separó el servicio único en 6 servicios por tema; las reglas de negocio las definió el usuario (exóticos, stock al completar, feriados) |

@@ -8,13 +8,17 @@ from exceptions import (
     OperacionInvalidaError,
 )
 from models import Consulta, Mascota, Propietario
-from services.base_service import BaseService
+from services.ayudantes import buscar_o_none, cambiar_datos_persona
 from utils.comunas import comunas_parecidas
 from utils.mensajes import NO_EXISTE_CON_ID, NO_SE_PUEDE_ELIMINAR
-from utils.validaciones import SIN_EMAIL, validar_comuna, validar_rut
+from utils.validaciones import (
+    SIN_EMAIL,
+    validar_comuna,
+    validar_rut,
+)
 
 
-class PropietarioService(BaseService):
+class PropietarioService:
     """Registrar, editar, eliminar y ver la ficha de un propietario (con sus
     mascotas y consultas, para el total facturado)."""
 
@@ -31,7 +35,7 @@ class PropietarioService(BaseService):
 
     def buscar_propietario_por_id(self, id_propietario: int) -> Propietario | None:
         """El propietario con sus mascotas, o None."""
-        propietario = self._buscar_o_none(
+        propietario = buscar_o_none(
             self.__propietarios.obtener_por_id_estricto, id_propietario
         )
         return self._armar_propietario(propietario)
@@ -61,8 +65,8 @@ class PropietarioService(BaseService):
         email SIN_EMAIL ("") = sin correo."""
         # 1. El modelo limpia y valida todo (sin crear nada): normaliza el RUT
         #    y deja la comuna con su nombre oficial
-        datos = self._validar_datos(
-            Propietario.validar_datos, rut, nombre, apellido, telefono, comuna, email
+        datos = Propietario.validar_datos(
+            rut, nombre, apellido, telefono, comuna, email
         )
 
         # 2. Duplicado, con el RUT ya normalizado (2a barrera: UNIQUE de la BD)
@@ -91,7 +95,7 @@ class PropietarioService(BaseService):
         rut_anterior = propietario.rut
 
         # Si un setter falla, queda a medias solo en memoria: no se guarda nada
-        self._cambiar_datos_persona(propietario, rut, nombre, apellido, telefono)
+        cambiar_datos_persona(propietario, rut, nombre, apellido, telefono)
         try:
             propietario.comuna = comuna
             propietario.email = email
@@ -160,7 +164,7 @@ class PropietarioService(BaseService):
 
     def _obtener_propietario(self, id_propietario: int) -> Propietario:
         """El propietario, o ElementoNoEncontradoError."""
-        propietario = self._buscar_o_none(
+        propietario = buscar_o_none(
             self.__propietarios.obtener_por_id_estricto, id_propietario
         )
         if propietario is None:

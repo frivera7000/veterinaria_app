@@ -7,14 +7,24 @@ exóticos de los veterinarios ya asignados.
 
 import sqlite3
 
-from dao.base_dao import ERRORES_BD, BaseDAO
+from dao.ayudantes import (
+    ERRORES_BD,
+    construir,
+    es_id_posible,
+    traducir_error,
+)
+from database import ConexionDB
 from exceptions import ElementoNoEncontradoError, PersistenciaError
 from models import Especialidad
 from utils.mensajes import NO_EXISTE_CON_ID
 
 
-class EspecialidadDAO(BaseDAO):
+class EspecialidadDAO:
     """Carga y lee el catálogo de especialidades."""
+
+    def __init__(self, conexion_db: ConexionDB) -> None:
+        """Guarda la conexión (la tabla la crea crear_tablas, en main.py)."""
+        self.__conexion_db = conexion_db
 
     def crear_tabla(self) -> None:
         """Crea la tabla ESPECIALIDAD si no existe."""
@@ -34,10 +44,10 @@ class EspecialidadDAO(BaseDAO):
             ) STRICT;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 conn.execute(ddl)
         except ERRORES_BD as error:
-            raise self._traducir_error(
+            raise traducir_error(
                 error, "preparar la tabla de especialidades"
             ) from error
 
@@ -51,7 +61,7 @@ class EspecialidadDAO(BaseDAO):
             ON CONFLICT (id_especialidad) DO NOTHING;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 for especialidad in especialidades:
                     conn.execute(
                         sql,
@@ -63,7 +73,7 @@ class EspecialidadDAO(BaseDAO):
                         ),
                     )
         except ERRORES_BD as error:
-            raise self._traducir_error(
+            raise traducir_error(
                 error, "cargar el catálogo de especialidades"
             ) from error
 
@@ -76,16 +86,16 @@ class EspecialidadDAO(BaseDAO):
             ORDER BY id_especialidad;
         """
         try:
-            with self._conexion_db.obtener_conexion() as conn:
+            with self.__conexion_db.obtener_conexion() as conn:
                 filas = conn.execute(sql).fetchall()
         except ERRORES_BD as error:
-            raise self._traducir_error(error, "leer las especialidades") from error
+            raise traducir_error(error, "leer las especialidades") from error
         return [self._fila_a_especialidad(fila) for fila in filas]
 
     def obtener_por_id_estricto(self, id_especialidad: int) -> Especialidad:
         """La especialidad con ese ID, o ElementoNoEncontradoError."""
         fila = None
-        if self._es_id_posible(id_especialidad):
+        if es_id_posible(id_especialidad):
             sql = """
                 SELECT id_especialidad, nombre_especialidad, es_quirurgica,
                        atiende_exoticos
@@ -93,10 +103,10 @@ class EspecialidadDAO(BaseDAO):
                 WHERE id_especialidad = ?;
             """
             try:
-                with self._conexion_db.obtener_conexion() as conn:
+                with self.__conexion_db.obtener_conexion() as conn:
                     fila = conn.execute(sql, (id_especialidad,)).fetchone()
             except ERRORES_BD as error:
-                raise self._traducir_error(error, "leer la especialidad") from error
+                raise traducir_error(error, "leer la especialidad") from error
         if fila is None:
             raise ElementoNoEncontradoError(
                 NO_EXISTE_CON_ID.format(elemento="La especialidad", id=id_especialidad)
@@ -106,7 +116,7 @@ class EspecialidadDAO(BaseDAO):
     @staticmethod
     def _fila_a_especialidad(fila: sqlite3.Row) -> Especialidad:
         """Fila -> Especialidad (estático: VeterinarioDAO también lo usa)."""
-        return BaseDAO._construir(
+        return construir(
             Especialidad,
             nombre_especialidad=fila["nombre_especialidad"],
             es_quirurgica=fila["es_quirurgica"] == 1,

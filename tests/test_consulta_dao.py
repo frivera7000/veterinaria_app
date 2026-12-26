@@ -34,6 +34,7 @@ from exceptions import (
     ReferenciaIntegridadError,
     StockInsuficienteError,
 )
+from main import crear_tablas
 from models import (
     Consulta,
     EstadoConsulta,
@@ -52,6 +53,7 @@ class BaseConsultaDAO(unittest.TestCase):
     def setUp(self) -> None:
         self.carpeta = tempfile.TemporaryDirectory()
         self.conexion = ConexionQueCuenta(Path(self.carpeta.name) / "prueba.db")
+        crear_tablas(self.conexion)
         # Padres antes que hijos
         especialidades = EspecialidadDAO(self.conexion)
         especialidades.cargar_catalogo(CatalogoService.crear_catalogo_especialidades())

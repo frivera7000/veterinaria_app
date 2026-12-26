@@ -8,13 +8,13 @@ from exceptions import (
     OperacionInvalidaError,
 )
 from models import Especialidad, Veterinario
-from services.base_service import BaseService
+from services.ayudantes import buscar_o_none, cambiar_datos_persona
 from services.catalogo_service import CatalogoService
 from utils.mensajes import NO_EXISTE_CON_ID, NO_SE_PUEDE_ELIMINAR
 from utils.validaciones import validar_rut
 
 
-class VeterinarioService(BaseService):
+class VeterinarioService:
     """Registrar y editar veterinarios; la regla de exóticos al asignar una
     especie o quitar una especialidad."""
 
@@ -43,7 +43,7 @@ class VeterinarioService(BaseService):
 
     def buscar_veterinario_por_id(self, id_veterinario: int) -> Veterinario | None:
         """El veterinario, o None."""
-        return self._buscar_o_none(
+        return buscar_o_none(
             self.__veterinarios.obtener_por_id_estricto, id_veterinario
         )
 
@@ -60,8 +60,8 @@ class VeterinarioService(BaseService):
         especialidades = self._obtener_especialidades(ids_especialidades)
 
         # 2. El modelo limpia y valida los datos (sin crear nada)
-        datos = self._validar_datos(
-            Veterinario.validar_datos, rut, nombre, apellido, telefono, especialidades
+        datos = Veterinario.validar_datos(
+            rut, nombre, apellido, telefono, especialidades
         )
 
         # 3. Duplicados: RUT ya normalizado
@@ -89,7 +89,7 @@ class VeterinarioService(BaseService):
         """Edita los datos personales, incluido el RUT."""
         veterinario = self._obtener_veterinario(id_veterinario)
         rut_anterior = veterinario.rut
-        self._cambiar_datos_persona(veterinario, rut, nombre, apellido, telefono)
+        cambiar_datos_persona(veterinario, rut, nombre, apellido, telefono)
         if veterinario.rut != rut_anterior and self.__veterinarios.existe_rut(
             veterinario.rut
         ):

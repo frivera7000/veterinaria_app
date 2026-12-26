@@ -16,6 +16,7 @@ from exceptions import (
     PersistenciaError,
     ReferenciaIntegridadError,
 )
+from main import crear_tablas
 from models import Propietario
 
 # RUTs con dígito verificador correcto
@@ -26,6 +27,7 @@ class BasePropietarioDAO(unittest.TestCase):
     def setUp(self) -> None:
         self.carpeta = tempfile.TemporaryDirectory()
         self.conexion = ConexionDB(Path(self.carpeta.name) / "prueba.db")
+        crear_tablas(self.conexion)
         self.dao = PropietarioDAO(self.conexion)
 
     def tearDown(self) -> None:

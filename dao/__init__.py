@@ -1,4 +1,3 @@
-from dao.base_dao import BaseDAO
 from dao.consulta_dao import ConsultaDAO
 from dao.divisa_dao import DivisaDAO
 from dao.especialidad_dao import EspecialidadDAO
@@ -9,7 +8,6 @@ from dao.propietario_dao import PropietarioDAO
 from dao.veterinario_dao import VeterinarioDAO
 
 __all__ = [
-    "BaseDAO",
     "ConsultaDAO",
     "DivisaDAO",
     "EspecialidadDAO",

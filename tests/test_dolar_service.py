@@ -20,6 +20,7 @@ from clientes import MindicadorCliente
 from dao import DivisaDAO
 from database import ConexionDB
 from exceptions import ServicioExternoError, VetCareError
+from main import crear_tablas
 from models import Divisa
 from services import DolarObtenido, DolarService
 
@@ -35,7 +36,9 @@ class BaseDolarService(unittest.TestCase):
     def setUp(self) -> None:
         carpeta = tempfile.TemporaryDirectory()
         self.addCleanup(carpeta.cleanup)
-        self.dao = DivisaDAO(ConexionDB(Path(carpeta.name) / "prueba.db"))
+        conexion = ConexionDB(Path(carpeta.name) / "prueba.db")
+        crear_tablas(conexion)
+        self.dao = DivisaDAO(conexion)
         # spec: el Mock solo acepta los métodos que tiene el cliente real
         self.cliente = mock.Mock(spec=MindicadorCliente)
         self.servicio = DolarService(self.cliente, self.dao, hoy=lambda: HOY)

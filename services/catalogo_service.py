@@ -3,10 +3,10 @@
 from dao import EspecialidadDAO, EspecieDAO
 from exceptions import DatosInvalidosError, ElementoNoEncontradoError
 from models import Especialidad, Especie
-from services.base_service import BaseService
+from services.ayudantes import buscar_o_none
 
 
-class CatalogoService(BaseService):
+class CatalogoService:
     """Especies y especialidades (ID fijo; agregar una = una línea). Lo usan
     VeterinarioService y MascotaService; de las especies solo se edita la edad
     geriátrica."""
@@ -65,7 +65,7 @@ class CatalogoService(BaseService):
 
     def buscar_especie_por_id(self, id_especie: int) -> Especie | None:
         """La especie, o None."""
-        return self._buscar_o_none(self.__especies.obtener_por_id_estricto, id_especie)
+        return buscar_o_none(self.__especies.obtener_por_id_estricto, id_especie)
 
     def obtener_especie(self, id_especie: int) -> Especie:
         """La especie, o ElementoNoEncontradoError."""
@@ -82,7 +82,7 @@ class CatalogoService(BaseService):
 
     def buscar_especialidad_por_id(self, id_especialidad: int) -> Especialidad | None:
         """La especialidad, o None."""
-        return self._buscar_o_none(
+        return buscar_o_none(
             self.__especialidades.obtener_por_id_estricto, id_especialidad
         )
 

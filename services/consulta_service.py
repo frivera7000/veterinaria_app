@@ -28,7 +28,7 @@ from models import (
     Propietario,
     RecetaMedica,
 )
-from services.base_service import BaseService
+from services.ayudantes import buscar_o_none, obtener
 from services.feriado_service import FeriadoService
 from utils.mensajes import (
     NO_EXISTE_CON_ID,
@@ -49,7 +49,7 @@ class ConsultasEnFeriado:
     sin_verificar: tuple[Consulta, ...]
 
 
-class ConsultaService(BaseService):
+class ConsultaService:
     """Ciclo de una consulta: agendar -> diagnóstico -> receta -> completar
     (descuenta stock y cobra) o cancelar. Consulta es la raíz del agregado."""
 
@@ -73,9 +73,7 @@ class ConsultaService(BaseService):
 
     def buscar_consulta_por_id(self, id_consulta: int) -> Consulta | None:
         """La consulta, o None."""
-        return self._buscar_o_none(
-            self.__consultas.obtener_por_id_estricto, id_consulta
-        )
+        return buscar_o_none(self.__consultas.obtener_por_id_estricto, id_consulta)
 
     def agendar_consulta(
         self,
@@ -90,7 +88,7 @@ class ConsultaService(BaseService):
         En un feriado, solo si 'confirmar_feriado' es True (hay quien atienda)."""
         # 1. La mascota y el veterinario deben existir
         mascota = self._obtener_mascota(id_mascota)
-        veterinario = self._buscar_o_none(
+        veterinario = buscar_o_none(
             self.__veterinarios.obtener_por_id_estricto, id_veterinario
         )
         if veterinario is None:
@@ -99,8 +97,8 @@ class ConsultaService(BaseService):
             )
 
         # 2. Datos limpios por el modelo (todavía no se guarda nada)
-        fecha_consulta, motivo, valor_base, veterinario = self._validar_datos(
-            Consulta.validar_datos, fecha_consulta, motivo, valor_base, veterinario
+        fecha_consulta, motivo, valor_base, veterinario = Consulta.validar_datos(
+            fecha_consulta, motivo, valor_base, veterinario
         )
 
         # 3a. Hoy o futura (aquí y no en el modelo: el DAO carga las antiguas)
@@ -164,8 +162,8 @@ class ConsultaService(BaseService):
                 f"(la consulta ID {id_consulta} está {consulta.estado.value})."
             )
 
-        diagnostico, tratamiento = self._validar_datos(
-            DetalleConsulta.validar_datos, diagnostico, tratamiento
+        diagnostico, tratamiento = DetalleConsulta.validar_datos(
+            diagnostico, tratamiento
         )
 
         # Diagnóstico + EN_ATENCION juntos en la BD (el DAO repite la
@@ -185,8 +183,8 @@ class ConsultaService(BaseService):
         consulta = self._obtener_consulta(id_consulta)
         self._exigir_recetas_editables(consulta)
         medicamento = self._obtener_medicamento(id_medicamento)
-        cantidad, instrucciones, medicamento = self._validar_datos(
-            RecetaMedica.validar_datos, cantidad, instrucciones, medicamento
+        cantidad, instrucciones, medicamento = RecetaMedica.validar_datos(
+            cantidad, instrucciones, medicamento
         )
 
         # Se guarda en SU detalle (el DAO repite la condición EN_ATENCION)
@@ -363,9 +361,7 @@ class ConsultaService(BaseService):
 
     def _obtener_mascota(self, id_mascota: int) -> Mascota:
         """La mascota (sin consultas), o ElementoNoEncontradoError."""
-        mascota = self._buscar_o_none(
-            self.__mascotas.obtener_por_id_estricto, id_mascota
-        )
+        mascota = buscar_o_none(self.__mascotas.obtener_por_id_estricto, id_mascota)
         if mascota is None:
             raise ElementoNoEncontradoError(
                 NO_EXISTE_CON_ID.format(elemento="La mascota", id=id_mascota)
@@ -374,7 +370,7 @@ class ConsultaService(BaseService):
 
     def _obtener_medicamento(self, id_medicamento: int) -> Medicamento:
         """El medicamento, o ElementoNoEncontradoError."""
-        return self._obtener(
+        return obtener(
             self.__medicamentos.obtener_por_id_estricto,
             id_medicamento,
             NO_EXISTE_CON_ID.format(elemento="El medicamento", id=id_medicamento),

@@ -26,7 +26,7 @@ from models import (
     Veterinario,
 )
 from database import ConexionDB
-from main import armar_servicios
+from main import armar_servicios, crear_tablas
 from utils.validaciones import (
     CANTIDAD_RECETA_MAXIMA,
     EDAD_GERIATRICA_MAXIMA,
@@ -71,11 +71,10 @@ def crear_servicio(
     """
     carpeta = tempfile.TemporaryDirectory()
     test.addCleanup(carpeta.cleanup)
+    conexion = ConexionDB(Path(carpeta.name) / "prueba.db")
+    crear_tablas(conexion)
     # Sin feriados por defecto: TestAgendarEnFeriado pasa los suyos
-    return armar_servicios(
-        ConexionDB(Path(carpeta.name) / "prueba.db"),
-        feriados or crear_feriado_service(),
-    )
+    return armar_servicios(conexion, feriados or crear_feriado_service())
 
 
 # ======================================================================
@@ -2904,9 +2903,9 @@ class TestServicioConBaseDeDatos(unittest.TestCase):
 
     def abrir(self, conexion=None) -> ServiciosClinica:
         """Abre el programa sobre la misma BD (como ejecutar main.py otra vez)."""
-        return armar_servicios(
-            conexion or ConexionDB(self.ruta), crear_feriado_service()
-        )
+        conexion = conexion or ConexionDB(self.ruta)
+        crear_tablas(conexion)
+        return armar_servicios(conexion, crear_feriado_service())
 
     def atender_y_cobrar(self) -> tuple:
         """Ana, Firulais, Carlos, Amoxicilina (stock 10): consulta COMPLETADA

@@ -20,6 +20,7 @@ from exceptions import (
     PersistenciaError,
     ReferenciaIntegridadError,
 )
+from main import crear_tablas
 from models import Mascota, Propietario
 from services import CatalogoService
 
@@ -31,6 +32,7 @@ class BaseMascotaDAO(unittest.TestCase):
     def setUp(self) -> None:
         self.carpeta = tempfile.TemporaryDirectory()
         self.conexion = ConexionDB(Path(self.carpeta.name) / "prueba.db")
+        crear_tablas(self.conexion)
         # Padres antes que hijos
         self.especies = EspecieDAO(self.conexion)
         self.especies.cargar_catalogo(CatalogoService.crear_catalogo_especies())

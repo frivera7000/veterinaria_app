@@ -15,6 +15,7 @@ from exceptions import (
     ElementoNoEncontradoError,
     PersistenciaError,
 )
+from main import crear_tablas
 from models import Especialidad, Especie
 from services import CatalogoService
 
@@ -22,6 +23,7 @@ class BaseCatalogos(unittest.TestCase):
     def setUp(self) -> None:
         self.carpeta = tempfile.TemporaryDirectory()
         self.conexion = ConexionDB(Path(self.carpeta.name) / "prueba.db")
+        crear_tablas(self.conexion)
         self.especies = EspecieDAO(self.conexion)
         self.especialidades = EspecialidadDAO(self.conexion)
 

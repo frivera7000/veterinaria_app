@@ -11,7 +11,7 @@ from exceptions import (
     OperacionInvalidaError,
 )
 from models import Medicamento
-from services.base_service import BaseService
+from services.ayudantes import buscar_o_none
 from utils.mensajes import NO_EXISTE_CON_ID
 from utils.validaciones import (
     STOCK_MAXIMO,
@@ -26,7 +26,7 @@ SIMILITUD_MINIMA = 0.8
 UNIDADES_CONOCIDAS = frozenset({"MG", "MCG", "G", "KG", "ML", "L", "UI"})
 
 
-class FarmaciaService(BaseService):
+class FarmaciaService:
     """Registrar medicamentos, precio y stock. El stock solo BAJA al completar
     una consulta (lo hace ConsultaService)."""
 
@@ -40,7 +40,7 @@ class FarmaciaService(BaseService):
 
     def buscar_medicamento_por_id(self, id_medicamento: int) -> Medicamento | None:
         """El medicamento, o None."""
-        return self._buscar_o_none(
+        return buscar_o_none(
             self.__medicamentos.obtener_por_id_estricto, id_medicamento
         )
 
@@ -58,8 +58,8 @@ class FarmaciaService(BaseService):
     ) -> Medicamento:
         """Registra un medicamento nuevo (nombre único sin contar espacios)."""
         # 1. El modelo limpia y valida nombre, precio y stock (sin crear nada)
-        nombre_limpio, precio, stock = self._validar_datos(
-            Medicamento.validar_datos, nombre_comercial, precio, stock
+        nombre_limpio, precio, stock = Medicamento.validar_datos(
+            nombre_comercial, precio, stock
         )
 
         # 2. Duplicado, con el nombre ya limpio
