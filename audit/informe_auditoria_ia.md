@@ -119,8 +119,9 @@ class ClienteHTTP:
     # (auditoría #3: sin tope, una respuesta enorme agota la memoria)
     TAMANO_MAXIMO_RESPUESTA = 1_000_000  # 1 MB
     # Plazo para recibir el cuerpo COMPLETO: el timeout de requests vale
-    # por cada lectura, no por toda la respuesta (auditoría #7)
-    PLAZO_TOTAL_LECTURA = 10  # segundos
+    # por cada lectura, no por toda la respuesta (auditoría #7). Se calcula
+    # como timeout x 3: así nunca queda más corto que una sola espera
+    FACTOR_PLAZO_TOTAL = 3
 
     def __init__(
         self,
@@ -135,6 +136,7 @@ class ClienteHTTP:
         self.__timeout = validar_entero_positivo(
             timeout_segundos, "timeout en segundos"
         )
+        self.__plazo_total = self.__timeout * self.FACTOR_PLAZO_TOTAL
         self.__max_intentos = validar_entero_positivo(
             max_intentos, "máximo de intentos"
         )
@@ -265,7 +267,7 @@ class ClienteHTTP:
                     )
                 # Un servidor que envía de a poco nunca pasa el timeout
                 # de cada lectura: este plazo pone el límite total
-                if self.__reloj() - inicio > self.PLAZO_TOTAL_LECTURA:
+                if self.__reloj() - inicio > self.__plazo_total:
                     raise ServicioExternoError(
                         "El servicio externo tardó demasiado en enviar los datos."
                     )
@@ -288,7 +290,7 @@ class ClienteHTTP:
             ) from error
 ```
 
-> Hay 3 capas contra una respuesta que no termina nunca o que es enorme: el `timeout` de cada lectura (3 s), el tope de tamaño (1 MB) y el plazo total (10 s). El plazo se revisa entre una parte y la siguiente, así que la espera máxima es el plazo más un timeout (unos 13 s). Las APIs reales responden en menos de 1 s.
+> Hay 3 capas contra una respuesta que no termina nunca o que es enorme: el `timeout` de cada lectura (3 s), el tope de tamaño (1 MB) y el plazo total (9 s: el timeout × 3). El plazo se revisa entre una parte y la siguiente, así que la espera máxima es el plazo más un timeout (unos 12 s). El timeout se puede ajustar en el `.env` y el plazo lo sigue. Las APIs reales responden en menos de 1 s.
 
 ### 3.2 Propuesta para el hallazgo 2 (registro de eventos sin datos sensibles), para la versión con usuarios
 
@@ -323,7 +325,7 @@ registro.info("Propietario eliminado: id %s", id_propietario)
 | **Cifrado de extremo a extremo (#4)** | https solo en la URL inicial | **Aplicado:** https también en la URL final, después de redirigir |
 | **Datos personales en disco (#5)** | SQLite sin cifrar, fuera de Git (el entregado, solo con datos ficticios) | Cifrado del disco o SQLCipher (mejora futura) |
 | **Dependencias (#6)** | Versiones fijadas, sin escaneo | **Aplicado:** `pip-audit` sin vulnerabilidades (07-12-2026); repetir antes de cada entrega |
-| **Tiempo total de una respuesta (#7)** | Timeout por lectura, sin límite total | **Aplicado:** plazo total de 10 s medido con `time.monotonic()` |
+| **Tiempo total de una respuesta (#7)** | Timeout por lectura, sin límite total | **Aplicado:** plazo total (timeout × 3, 9 s por defecto) medido con `time.monotonic()` |
 
 ---
 

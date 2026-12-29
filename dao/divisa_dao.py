@@ -14,7 +14,11 @@ from dao.ayudantes import (
     traducir_error,
 )
 from database import ConexionDB
-from exceptions import ElementoNoEncontradoError, PersistenciaError
+from exceptions import (
+    DatosInvalidosError,
+    ElementoNoEncontradoError,
+    PersistenciaError,
+)
 from models import Divisa
 
 
@@ -27,8 +31,9 @@ class DivisaDAO:
 
     def crear_tabla(self) -> None:
         """Crea la tabla DIVISA si no existe."""
-        # valor TEXT y no REAL: REAL es float, no exacto. chk_valor: CAST da 0
-        # si no es número ("abc"); el resto lo revisa el modelo al leer
+        # valor TEXT y no REAL: REAL es float, no exacto. chk_valor: solo
+        # dígitos y UN punto, porque CAST se queda con el comienzo del texto
+        # ("1034,97" -> 1034, "100abc" -> 100) y eso solo no basta
         ddl = """
             CREATE TABLE IF NOT EXISTS DIVISA (
                 codigo TEXT NOT NULL PRIMARY KEY,
@@ -38,7 +43,11 @@ class DivisaDAO:
                 CONSTRAINT chk_codigo CHECK (
                     codigo <> '' AND codigo NOT GLOB '*[^a-z_]*'
                 ),
-                CONSTRAINT chk_valor CHECK (CAST(valor AS REAL) > 0),
+                CONSTRAINT chk_valor CHECK (
+                    valor NOT GLOB '*[^0-9.]*'
+                    AND valor NOT GLOB '*.*.*'
+                    AND CAST(valor AS REAL) > 0
+                ),
                 CONSTRAINT chk_fecha CHECK (fecha IS date(fecha))
             ) STRICT;
         """
@@ -70,8 +79,9 @@ class DivisaDAO:
                     (
                         divisa.codigo,
                         divisa.nombre,
-                        # sqlite3 no acepta Decimal: texto (conserva los decimales)
-                        str(divisa.valor),
+                        # sqlite3 no acepta Decimal: texto con todos sus
+                        # decimales. "f": str() puede dar "1E+3" y no "1000"
+                        format(divisa.valor, "f"),
                         divisa.fecha.isoformat(),  # date -> "2026-12-01"
                     ),
                 )
@@ -83,23 +93,20 @@ class DivisaDAO:
     # ------------------------------------------------------------------
     def obtener_por_codigo_estricto(self, codigo: str) -> Divisa:
         """La última divisa guardada con ese código, o ElementoNoEncontradoError
-        (nunca None: regla de los DAO)."""
-        fila = None
-        # Igual que es_id_posible: algo que no es texto no puede ser un
-        # código (y no debe cerrar el programa)
-        if isinstance(codigo, str):
-            sql = """
-                SELECT codigo, nombre, valor, fecha
-                FROM DIVISA
-                WHERE codigo = ?;
-            """
-            try:
-                with self.__conexion_db.obtener_conexion() as conn:
-                    fila = conn.execute(sql, (codigo.strip().lower(),)).fetchone()
-            except ERRORES_BD as error:
-                raise traducir_error(
-                    error, "leer el valor guardado del dólar"
-                ) from error
+        (nunca None: regla de los DAO). Si el código no es texto,
+        DatosInvalidosError: el problema es el código, no que falte el valor."""
+        if not isinstance(codigo, str):
+            raise DatosInvalidosError("El código de la divisa debe ser texto.")
+        sql = """
+            SELECT codigo, nombre, valor, fecha
+            FROM DIVISA
+            WHERE codigo = ?;
+        """
+        try:
+            with self.__conexion_db.obtener_conexion() as conn:
+                fila = conn.execute(sql, (codigo.strip().lower(),)).fetchone()
+        except ERRORES_BD as error:
+            raise traducir_error(error, "leer el valor guardado del dólar") from error
         if fila is None:
             raise ElementoNoEncontradoError(
                 "No hay un valor guardado del dólar todavía."
@@ -109,22 +116,22 @@ class DivisaDAO:
     # ------------------------------------------------------------------
     # AYUDANTES INTERNOS
     # ------------------------------------------------------------------
-    @staticmethod
-    def _fila_a_divisa(fila: sqlite3.Row) -> Divisa:
+    def _fila_a_divisa(self, fila: sqlite3.Row) -> Divisa:
         """Fila de la tabla -> objeto Divisa."""
         # Hidratar por el constructor: Divisa vuelve a validar lo leído
         return construir(
             Divisa,
             codigo=fila["codigo"],
             nombre=fila["nombre"],
-            valor=DivisaDAO._texto_a_decimal(fila["valor"]),
+            valor=self._texto_a_decimal(fila["valor"]),
             fecha=texto_a_fecha(fila["fecha"]),
         )
 
     @staticmethod
     def _texto_a_decimal(texto: object) -> Decimal:
-        """'1034.97' -> Decimal('1034.97'). Un texto dañado ("1034,97" pasa el
-        CHECK) lanza InvalidOperation, que NO es ValueError: se atrapa aquí."""
+        """'1034.97' -> Decimal('1034.97'). Un texto dañado (una tabla
+        creada antes del CHECK actual puede tener "1034,97") lanza
+        InvalidOperation, que NO es ValueError: se atrapa aquí."""
         try:
             return Decimal(str(texto))
         except InvalidOperation as error:

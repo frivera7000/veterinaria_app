@@ -272,15 +272,27 @@ class TestHallazgosAuditoria(unittest.TestCase):
         self.assertEqual(sesion.get.call_count, 1)  # no se reintenta
         simulada.close.assert_called_once_with()
 
-    def test_h07_justo_en_el_plazo_se_acepta(self) -> None:
-        # El reloj no parte en 0 (monotonic tampoco): inicio 1000 s, después
-        # siempre justo el plazo, sin pasarlo
-        tiempos = itertools.chain([1000], itertools.repeat(1010))
+    def test_h07_el_plazo_es_tres_veces_el_timeout(self) -> None:
+        for timeout, plazo in ((3, 9), (20, 60)):
+            with self.subTest(timeout=timeout):
+                # Justo en el plazo se acepta; un segundo más, se corta
+                self.assertEqual(
+                    self._leer_tardando(plazo, timeout), {"valor": Decimal("1034.97")}
+                )
+                with self.assertRaises(ServicioExternoError) as contexto:
+                    self._leer_tardando(plazo + 1, timeout)
+                self.assertIn("tardó demasiado", str(contexto.exception))
+
+    def _leer_tardando(self, segundos: int, timeout: int) -> object:
+        """Pide con un reloj falso donde la lectura tarda 'segundos'."""
+        # El reloj no parte en 0 (monotonic tampoco)
+        tiempos = itertools.chain([1000], itertools.repeat(1000 + segundos))
         sesion = mock.Mock(spec=requests.Session)
         sesion.get.side_effect = [respuesta(200)]
-        cliente = ClienteHTTP(sesion=sesion, reloj=lambda: next(tiempos))
-        self.assertEqual(ClienteHTTP.PLAZO_TOTAL_LECTURA, 10)
-        self.assertEqual(cliente.obtener_json(URL), {"valor": Decimal("1034.97")})
+        cliente = ClienteHTTP(
+            timeout_segundos=timeout, sesion=sesion, reloj=lambda: next(tiempos)
+        )
+        return cliente.obtener_json(URL)
 
     def test_conexion_cortada_a_mitad_de_la_respuesta(self) -> None:
         simulada = respuesta(200)

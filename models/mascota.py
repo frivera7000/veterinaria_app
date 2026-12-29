@@ -4,6 +4,7 @@ from datetime import date
 from typing import TYPE_CHECKING
 from exceptions import DatosInvalidosError
 from models.especie import Especie
+from models.raza import Raza
 from utils.validaciones import (
     validar_fecha_no_futura,
     validar_id,
@@ -16,32 +17,33 @@ if TYPE_CHECKING:
 
 
 class Mascota:
-    """Paciente: nombre, nacimiento, especie y sus consultas."""
+    """Paciente: nombre, nacimiento, raza (y con ella su especie) y sus
+    consultas."""
 
     def __init__(
         self,
         id_mascota: int,
         nombre: str,
         fecha_nacimiento: date,
-        especie: Especie,
+        raza: Raza,
     ) -> None:
         """Crea la mascota YA GUARDADA (la arma el DAO): ID obligatorio."""
         self.__id_mascota = validar_id(id_mascota, "ID de la mascota")
         self.nombre = nombre  # sin '__': pasa por el setter y se valida
         self.fecha_nacimiento = fecha_nacimiento
-        self.especie = especie
+        self.raza = raza
         self.__consultas: list["Consulta"] = []
 
     @staticmethod
     def validar_datos(
-        nombre: str, fecha_nacimiento: date, especie: Especie
-    ) -> tuple[str, date, Especie]:
+        nombre: str, fecha_nacimiento: date, raza: Raza
+    ) -> tuple[str, date, Raza]:
         """Datos de una mascota NUEVA, limpios y validados ANTES de guardarla
         (mismas reglas que los setters). DatosInvalidosError si alguno no sirve."""
         return (
             Mascota._limpiar_nombre(nombre),
             Mascota._limpiar_fecha(fecha_nacimiento),
-            Mascota._limpiar_especie(especie),
+            Mascota._limpiar_raza(raza),
         )
 
     @property
@@ -70,14 +72,20 @@ class Mascota:
         self.__fecha_nacimiento = self._limpiar_fecha(valor)
 
     @property
-    def especie(self) -> Especie:
-        """Especie del catálogo."""
-        return self.__especie
+    def raza(self) -> Raza:
+        """Raza del catálogo (NO ESPECIFICADA si no se sabe)."""
+        return self.__raza
 
-    @especie.setter
-    def especie(self, valor: Especie) -> None:
-        """Debe ser un objeto Especie."""
-        self.__especie = self._limpiar_especie(valor)
+    @raza.setter
+    def raza(self, valor: Raza) -> None:
+        """Debe ser un objeto Raza."""
+        self.__raza = self._limpiar_raza(valor)
+
+    @property
+    def especie(self) -> Especie:
+        """La especie de su raza. No se guarda aparte: así nunca se contradicen
+        (un gato no puede ser PUG)."""
+        return self.__raza.especie
 
     # Una regla por dato, usada por el setter y por validar_datos
     @staticmethod
@@ -89,9 +97,9 @@ class Mascota:
         return validar_fecha_no_futura(valor, "fecha de nacimiento")
 
     @staticmethod
-    def _limpiar_especie(valor: object) -> Especie:
-        if not isinstance(valor, Especie):
-            raise DatosInvalidosError("Debe asignarse un objeto Especie válido.")
+    def _limpiar_raza(valor: object) -> Raza:
+        if not isinstance(valor, Raza):
+            raise DatosInvalidosError("Debe asignarse un objeto Raza válido.")
         return valor
 
     @property
@@ -123,4 +131,4 @@ class Mascota:
 
     def es_paciente_geriatrico(self) -> bool:
         """¿Ya llegó a la edad geriátrica de su especie?"""
-        return self.calcular_edad() >= self.__especie.edad_geriatrica
+        return self.calcular_edad() >= self.especie.edad_geriatrica

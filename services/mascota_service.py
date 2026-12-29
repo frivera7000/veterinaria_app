@@ -40,11 +40,12 @@ class MascotaService:
         self,
         nombre: str,
         fecha_nacimiento: date,
-        id_especie: int,
+        id_raza: int,
         id_propietario: int,
     ) -> Mascota:
-        """Registra una mascota de un dueño (sin repetir nombre + especie)."""
-        # 1. El dueño y la especie deben existir
+        """Registra una mascota de un dueño (sin repetir nombre + especie). La
+        especie es la de la raza."""
+        # 1. El dueño y la raza deben existir
         propietario = obtener(
             self.__propietarios.obtener_por_id_estricto,
             id_propietario,
@@ -52,25 +53,24 @@ class MascotaService:
             f"El propietario ID {id_propietario} no existe.",
         )
 
-        especie = self.__catalogo.obtener_especie(id_especie)
+        raza = self.__catalogo.obtener_raza(id_raza)
 
         # 2. El modelo limpia y valida nombre y fecha (sin crear nada)
-        nombre, fecha_nacimiento, especie = Mascota.validar_datos(
-            nombre, fecha_nacimiento, especie
+        nombre, fecha_nacimiento, raza = Mascota.validar_datos(
+            nombre, fecha_nacimiento, raza
         )
 
         # 3. Mismo dueño + nombre + especie = duplicado (exacto: el modelo ya
         #    normalizó el nombre)
-        if self.__mascotas.existe_igual(id_propietario, nombre, id_especie):
+        especie = raza.especie
+        if self.__mascotas.existe_igual(id_propietario, nombre, especie.id_especie):
             raise ElementoDuplicadoError(
                 f"{propietario.nombre_completo} ya tiene una mascota "
                 f"'{nombre}' de especie {especie.nombre_especie}."
             )
 
         # 4. Guardar con su dueño: el DAO la devuelve armada con su ID
-        return self.__mascotas.insertar(
-            id_propietario, nombre, fecha_nacimiento, especie
-        )
+        return self.__mascotas.insertar(id_propietario, nombre, fecha_nacimiento, raza)
 
     def listar_mascotas(self) -> list[Mascota]:
         """Todas, con sus consultas (2 lecturas fijas, sin N+1)."""
@@ -86,12 +86,13 @@ class MascotaService:
         id_mascota: int,
         nombre: str,
         fecha_nacimiento: date,
-        id_especie: int,
+        id_raza: int,
     ) -> Mascota:
-        """Edita nombre, fecha y especie (la especie solo si NO tiene
-        consultas)."""
+        """Edita nombre, fecha y raza. Una raza de OTRA especie, solo si NO
+        tiene consultas."""
         mascota = self._obtener_mascota(id_mascota)
-        nueva_especie = self.__catalogo.obtener_especie(id_especie)
+        nueva_raza = self.__catalogo.obtener_raza(id_raza)
+        nueva_especie = nueva_raza.especie
         nombre_anterior = mascota.nombre
         especie_anterior = mascota.especie
 
@@ -104,7 +105,7 @@ class MascotaService:
         try:
             mascota.nombre = nombre
             mascota.fecha_nacimiento = fecha_nacimiento
-            mascota.especie = nueva_especie
+            mascota.raza = nueva_raza
         except ValueError as e:
             raise DatosInvalidosError(str(e)) from e
 
@@ -113,7 +114,7 @@ class MascotaService:
         cambio_clave = cambia_especie or mascota.nombre != nombre_anterior
         id_dueno = self.__mascotas.obtener_id_propietario(id_mascota)
         if cambio_clave and self.__mascotas.existe_igual(
-            id_dueno, mascota.nombre, id_especie
+            id_dueno, mascota.nombre, nueva_especie.id_especie
         ):
             raise ElementoDuplicadoError(
                 f"El dueño ya tiene una mascota '{mascota.nombre}' de especie "

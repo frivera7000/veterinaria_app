@@ -22,6 +22,7 @@ from models import (
     Mascota,
     Medicamento,
     Propietario,
+    Raza,
     RecetaMedica,
     Veterinario,
 )
@@ -376,7 +377,7 @@ class TestPropietarios(unittest.TestCase):
 
     def test_editar_no_pierde_las_mascotas(self) -> None:
         self.registrar()
-        self.servicio.mascotas.registrar_mascota("Luna", hace_anios(2), 1, 1)
+        self.servicio.mascotas.registrar_mascota("Luna", hace_anios(2), RAZA_PERRO, 1)
         p = self.editar(rut=RUT_3)
         self.assertEqual([m.nombre for m in p.mascotas], ["Luna"])
 
@@ -394,7 +395,7 @@ class TestPropietarios(unittest.TestCase):
 
     def test_no_se_elimina_con_mascotas(self) -> None:
         self.registrar()
-        self.servicio.mascotas.registrar_mascota("Luna", hace_anios(2), 1, 1)
+        self.servicio.mascotas.registrar_mascota("Luna", hace_anios(2), RAZA_PERRO, 1)
         with self.assertRaises(OperacionInvalidaError) as error:
             self.servicio.propietarios.eliminar_propietario(1)
         # El servicio pregunta antes y dice cuáles (la FK es la 2a barrera)
@@ -426,6 +427,9 @@ class TestPropietarios(unittest.TestCase):
 ESPECIE_PERRO = 1  # tradicional
 ESPECIE_GATO = 2  # tradicional
 ESPECIE_CONEJO = 3  # exótica
+# NO ESPECIFICADA de cada especie (tiene su mismo ID)
+RAZA_PERRO, RAZA_GATO, RAZA_CONEJO = 1, 2, 3
+RAZA_PUG = 104
 ESPECIALIDAD_GENERAL = 1  # NO atiende exóticos
 ESPECIALIDAD_CIRUGIA = 2  # NO atiende exóticos
 ESPECIALIDAD_EXOTICOS = 3  # SÍ atiende exóticos
@@ -863,7 +867,7 @@ class TestMascotas(unittest.TestCase):
         datos = {
             "nombre": "Firulais",
             "fecha_nacimiento": hace_anios(3),
-            "id_especie": ESPECIE_PERRO,
+            "id_raza": RAZA_PERRO,
             "id_propietario": self.dueno.id_propietario,
         }
         datos.update(cambios)
@@ -910,9 +914,42 @@ class TestMascotas(unittest.TestCase):
                     RUT_1, "Ana", "Pérez", "912345678", "Los Ángeles"
                 )
                 m = servicio.mascotas.registrar_mascota(
-                    escrito, hace_anios(3), ESPECIE_PERRO, dueno.id_propietario
+                    escrito, hace_anios(3), RAZA_PERRO, dueno.id_propietario
                 )
                 self.assertEqual(m.nombre, esperado)
+
+    def test_la_especie_es_la_de_su_raza(self) -> None:
+        pug = self.registrar(id_raza=RAZA_PUG)
+        self.assertEqual(pug.raza.nombre_raza, "PUG")
+        self.assertIs(pug.especie, pug.raza.especie)
+        guardada = self.mascotas_de(self.dueno)[0]
+        self.assertEqual(
+            (guardada.raza.nombre_raza, guardada.especie.nombre_especie),
+            ("PUG", "PERRO"),
+        )
+
+    def test_mismo_nombre_y_especie_con_otra_raza_es_duplicado(self) -> None:
+        self.registrar(id_raza=RAZA_PERRO)
+        with self.assertRaises(ElementoDuplicadoError):
+            self.registrar(id_raza=RAZA_PUG)
+        self.assertEqual(len(self.mascotas_de(self.dueno)), 1)
+
+    def test_la_mascota_solo_acepta_una_raza(self) -> None:
+        pug = self.registrar(id_raza=RAZA_PUG)
+        for malo in (None, "PUG", 104, pug.especie):
+            with self.subTest(raza=malo):
+                with self.assertRaises(DatosInvalidosError):
+                    pug.raza = malo  # type: ignore[assignment]
+        self.assertEqual(pug.raza.id_raza, RAZA_PUG)
+
+    def test_raza_no_especificada_de_una_especie(self) -> None:
+        catalogo = self.servicio.catalogo
+        raza = catalogo.obtener_raza_no_especificada(ESPECIE_CONEJO)
+        self.assertFalse(raza.esta_especificada())
+        self.assertEqual(raza.especie.id_especie, ESPECIE_CONEJO)
+        # 104 es una raza (PUG) pero no una especie
+        with self.assertRaises(ElementoNoEncontradoError):
+            catalogo.obtener_raza_no_especificada(RAZA_PUG)
 
     def test_nacida_hoy_es_valida(self) -> None:
         self.assertEqual(self.registrar(fecha_nacimiento=date.today()).id_mascota, 1)
@@ -941,7 +978,7 @@ class TestMascotas(unittest.TestCase):
         with self.assertRaises(ElementoNoEncontradoError):
             self.registrar(id_propietario=99)
         with self.assertRaises(ElementoNoEncontradoError):
-            self.registrar(id_especie=99)
+            self.registrar(id_raza=99)
         self.assertEqual(self.servicio.mascotas.listar_mascotas(), [])
 
     # ---------- Duplicados: mismo dueño + misma especie + mismo nombre ----------
@@ -965,8 +1002,8 @@ class TestMascotas(unittest.TestCase):
         self.assertEqual(len(self.mascotas_de(self.dueno)), 2)
 
     def test_mismo_nombre_con_otra_especie_es_valido(self) -> None:
-        self.registrar(nombre="Luna", id_especie=ESPECIE_PERRO)
-        self.registrar(nombre="Luna", id_especie=ESPECIE_GATO)
+        self.registrar(nombre="Luna", id_raza=RAZA_PERRO)
+        self.registrar(nombre="Luna", id_raza=RAZA_GATO)
         self.assertEqual(len(self.mascotas_de(self.dueno)), 2)
 
     def test_mismo_nombre_con_otro_dueno_es_valido(self) -> None:
@@ -1238,10 +1275,10 @@ class BaseConsultas(unittest.TestCase):
             self.vet.id_veterinario, ESPECIE_PERRO
         )
         self.perro = self.servicio.mascotas.registrar_mascota(
-            "Firulais", hace_anios(3), ESPECIE_PERRO, self.dueno.id_propietario
+            "Firulais", hace_anios(3), RAZA_PERRO, self.dueno.id_propietario
         )
         self.conejo = self.servicio.mascotas.registrar_mascota(
-            "Tambor", hace_anios(1), ESPECIE_CONEJO, self.dueno.id_propietario
+            "Tambor", hace_anios(1), RAZA_CONEJO, self.dueno.id_propietario
         )
         self.amoxicilina = self.servicio.farmacia.registrar_medicamento(
             "Amoxicilina", 5000, 10
@@ -1881,7 +1918,7 @@ class TestTablasDeConsultas(BaseConsultas):
             RUT_3, "Pedro", "Rojas", "987654321", "Talca"
         )
         rocky = self.servicio.mascotas.registrar_mascota(
-            "Rocky", hace_anios(2), ESPECIE_PERRO, pedro.id_propietario
+            "Rocky", hace_anios(2), RAZA_PERRO, pedro.id_propietario
         )
         de_firulais = self.agendar()
         de_rocky = self.agendar(id_mascota=rocky.id_mascota)
@@ -2059,7 +2096,7 @@ class TestFacturacion(BaseConsultas):
     def test_historial_suma_solo_consultas_completadas(self) -> None:
         # Segunda mascota del mismo dueño (otro perro, para que Carlos la atienda)
         rex = self.servicio.mascotas.registrar_mascota(
-            "Rex", hace_anios(5), ESPECIE_PERRO, self.dueno.id_propietario
+            "Rex", hace_anios(5), RAZA_PERRO, self.dueno.id_propietario
         )
         completada_1 = self.agendar(valor_base=20000)  # Firulais
         completada_2 = self.agendar(id_mascota=rex.id_mascota, valor_base=10000)
@@ -2278,7 +2315,9 @@ class TestReconstruirConsulta(BaseConsultas):
         c = self.leer(consulta)
         vet = c.veterinario
         med = self.amoxicilina
-        mascota = Mascota(1, "Firulais", date(2020, 1, 1), vet.especies[0])
+        mascota = Mascota(
+            1, "Firulais", date(2020, 1, 1), Raza(1, "PUG", vet.especies[0], True)
+        )
         dueno = Propietario(1, RUT_1, "Ana", "Pérez", "912345678", "Nacimiento")
         metodos = {
             "Consulta.puede_cambiar_a": c.puede_cambiar_a,
@@ -2414,7 +2453,7 @@ class TestEditarMascota(BaseConsultas):
             "id_mascota": mascota.id_mascota,
             "nombre": mascota.nombre,
             "fecha_nacimiento": mascota.fecha_nacimiento,
-            "id_especie": mascota.especie.id_especie,
+            "id_raza": mascota.raza.id_raza,
         }
         datos.update(cambios)
         return self.servicio.mascotas.actualizar_mascota(**datos)
@@ -2435,20 +2474,32 @@ class TestEditarMascota(BaseConsultas):
         self.assertEqual(len(self.consultas_de(self.perro)), 1)  # no las pierde
 
     def test_cambiar_especie_sin_consultas(self) -> None:
-        self.editar(self.conejo, id_especie=ESPECIE_GATO)
+        self.editar(self.conejo, id_raza=RAZA_GATO)
         especie = self.leer_mascota(self.conejo).especie
         self.assertEqual(especie.id_especie, ESPECIE_GATO)
 
     def test_no_cambia_especie_con_consultas(self) -> None:
         self.agendar()
         with self.assertRaises(OperacionInvalidaError):
-            self.editar(nombre="Rex", id_especie=ESPECIE_GATO)
+            self.editar(nombre="Rex", id_raza=RAZA_GATO)
         m = self.leer_mascota(self.perro)  # no se guardó NADA (ni el nombre)
         self.assertEqual((m.nombre, m.especie.id_especie), ("Firulais", ESPECIE_PERRO))
 
+    def test_la_raza_se_corrige_aunque_tenga_consultas(self) -> None:
+        # Misma especie: solo se corrige un dato, el historial sigue válido
+        self.agendar()
+        self.assertEqual(self.editar(id_raza=RAZA_PUG).raza.nombre_raza, "PUG")
+        m = self.leer_mascota(self.perro)
+        self.assertEqual((m.raza.id_raza, m.especie.nombre_especie), (104, "PERRO"))
+        self.assertEqual(len(m.consultas), 1)
+
+    def test_cambiar_solo_la_raza_no_es_duplicado_de_si_misma(self) -> None:
+        self.editar(id_raza=RAZA_PUG)
+        self.assertEqual(self.editar(id_raza=RAZA_PERRO).raza.id_raza, RAZA_PERRO)
+
     def test_nombre_repetido_mismo_dueno_y_especie(self) -> None:
         self.servicio.mascotas.registrar_mascota(
-            "Rex", hace_anios(2), ESPECIE_PERRO, self.dueno.id_propietario
+            "Rex", hace_anios(2), RAZA_PERRO, self.dueno.id_propietario
         )
         with self.assertRaises(ElementoDuplicadoError) as error:
             self.editar(nombre="REX")
@@ -2460,10 +2511,10 @@ class TestEditarMascota(BaseConsultas):
         # Mismo nombre, otra especie: el servicio debe revisarlo (no solo el
         # UNIQUE de la BD, que da un mensaje genérico)
         self.servicio.mascotas.registrar_mascota(
-            "Tambor", hace_anios(2), ESPECIE_PERRO, self.dueno.id_propietario
+            "Tambor", hace_anios(2), RAZA_PERRO, self.dueno.id_propietario
         )
         with self.assertRaises(ElementoDuplicadoError) as error:
-            self.editar(self.conejo, id_especie=ESPECIE_PERRO)
+            self.editar(self.conejo, id_raza=RAZA_PERRO)
         self.assertIn("'Tambor' de especie PERRO", str(error.exception))
 
     def test_editar_solo_la_fecha_no_es_duplicado_de_si_misma(self) -> None:
@@ -2479,7 +2530,7 @@ class TestEditarMascota(BaseConsultas):
             RUT_3, "Pedro", "Lagos", "955555555", "Los Ángeles"
         )
         self.servicio.mascotas.registrar_mascota(
-            "Bobby", hace_anios(2), ESPECIE_PERRO, pedro.id_propietario
+            "Bobby", hace_anios(2), RAZA_PERRO, pedro.id_propietario
         )
         self.assertEqual(self.editar(nombre="Bobby").nombre, "Bobby")
 
@@ -2498,10 +2549,10 @@ class TestEditarMascota(BaseConsultas):
     def test_mascota_o_especie_inexistente(self) -> None:
         with self.assertRaises(ElementoNoEncontradoError):
             self.servicio.mascotas.actualizar_mascota(
-                99, "Rex", hace_anios(1), ESPECIE_PERRO
+                99, "Rex", hace_anios(1), RAZA_PERRO
             )
         with self.assertRaises(ElementoNoEncontradoError):
-            self.editar(id_especie=99)
+            self.editar(id_raza=99)
 
 
 class TestEliminarMascota(BaseConsultas):
@@ -2630,7 +2681,7 @@ class TestTextosYTopes(BaseConsultas):
                 RUT_3, "Ana\x1b[2J", "Pérez", "912345678", "Los Ángeles"
             ),
             "nombre mascota": lambda: s.mascotas.registrar_mascota(
-                "Luna\x1b[2J", hace_anios(1), ESPECIE_PERRO, id_dueno
+                "Luna\x1b[2J", hace_anios(1), RAZA_PERRO, id_dueno
             ),
             "medicamento con tabulador": lambda: s.farmacia.registrar_medicamento(
                 "Amoxi\tcilina", 1000, 1
@@ -2665,7 +2716,7 @@ class TestTextosYTopes(BaseConsultas):
             "nombre mascota": (
                 LARGO_NOMBRE_MASCOTA,
                 lambda t: s.mascotas.actualizar_mascota(
-                    self.perro.id_mascota, "A" * t, hace_anios(3), ESPECIE_PERRO
+                    self.perro.id_mascota, "A" * t, hace_anios(3), RAZA_PERRO
                 ),
             ),
             "nombre medicamento": (
@@ -2921,7 +2972,7 @@ class TestServicioConBaseDeDatos(unittest.TestCase):
             carlos.id_veterinario, ESPECIE_PERRO
         )
         firulais = s.mascotas.registrar_mascota(
-            "Firulais", hace_anios(3), ESPECIE_PERRO, ana.id_propietario
+            "Firulais", hace_anios(3), RAZA_PERRO, ana.id_propietario
         )
         amoxicilina = s.farmacia.registrar_medicamento("Amoxicilina", 5000, 10)
         c = s.consultas.agendar_consulta(
@@ -3012,7 +3063,7 @@ class TestServicioConBaseDeDatos(unittest.TestCase):
                 rut, nombre, "Vega", "933333333", "Los Ángeles"
             )
             rex = self.servicio.mascotas.registrar_mascota(
-                "Rex", hace_anios(2), ESPECIE_PERRO, dueno.id_propietario
+                "Rex", hace_anios(2), RAZA_PERRO, dueno.id_propietario
             )
             self.servicio.consultas.agendar_consulta(
                 rex.id_mascota, 1, date.today(), "Control", 0
@@ -3095,7 +3146,9 @@ class TestComparacionPorId(unittest.TestCase):
 
     def test_no_se_repiten_mascotas_ni_consultas_de_otra_lectura(self) -> None:
         def luna() -> Mascota:
-            return Mascota(7, "Luna", date(2020, 1, 1), self.perro(1))
+            return Mascota(
+                7, "Luna", date(2020, 1, 1), Raza(1, "PUG", self.perro(1), True)
+            )
 
         ana = Propietario(1, RUT_1, "Ana", "Pérez", "912345678", "Los Ángeles")
         ana.asociar_mascota(luna())
@@ -3148,6 +3201,7 @@ class TestComparacionPorId(unittest.TestCase):
             Mascota,
             Medicamento,
             Propietario,
+            Raza,
             RecetaMedica,
             Veterinario,
         ):

@@ -1,5 +1,6 @@
 """
-Tests de dao/especie_dao.py y dao/especialidad_dao.py con una BD temporal.
+Tests de los DAO de catálogos (especie, especialidad y raza) con una BD
+temporal.
 """
 
 import sqlite3
@@ -7,16 +8,18 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
-from dao import EspecialidadDAO, EspecieDAO
+from dao import EspecialidadDAO, EspecieDAO, RazaDAO
 from database import ConexionDB
 from exceptions import (
     DatosInvalidosError,
+    ElementoDuplicadoError,
     ElementoNoEncontradoError,
     PersistenciaError,
 )
 from main import crear_tablas
-from models import Especialidad, Especie
+from models import Especialidad, Especie, Raza
 from services import CatalogoService
 
 class BaseCatalogos(unittest.TestCase):
@@ -26,6 +29,7 @@ class BaseCatalogos(unittest.TestCase):
         crear_tablas(self.conexion)
         self.especies = EspecieDAO(self.conexion)
         self.especialidades = EspecialidadDAO(self.conexion)
+        self.razas = RazaDAO(self.conexion)
 
     def tearDown(self) -> None:
         self.carpeta.cleanup()
@@ -205,6 +209,137 @@ class TestEspecialidadDAO(BaseCatalogos):
         for metodo in ("actualizar", "eliminar"):
             with self.subTest(metodo=metodo):
                 self.assertFalse(hasattr(EspecialidadDAO, metodo))
+
+
+# ======================================================================
+# RAZAS
+# ======================================================================
+PERRO = Especie(1, "Perro", False, 7)
+GATO = Especie(2, "Gato", False, 10)
+
+
+class TestRaza(unittest.TestCase):
+    """El modelo, sin BD."""
+
+    def test_datos_validos(self) -> None:
+        pug = Raza(104, "pug", PERRO, True)
+        self.assertEqual((pug.id_raza, pug.nombre_raza), (104, "PUG"))
+        self.assertIs(pug.especie, PERRO)
+        self.assertIs(pug.es_braquicefala, True)
+        self.assertTrue(pug.esta_especificada())
+
+    def test_datos_invalidos(self) -> None:
+        casos: dict[str, tuple[Any, ...]] = {
+            "sin ID": (None, "PUG", PERRO, True),
+            "con tilde": (107, "PEKINÉS", PERRO, True),
+            "vacía": (107, " ", PERRO, True),
+            "especie como texto": (104, "PUG", "PERRO", True),
+            "sin especie": (104, "PUG", None, True),
+            "braquicéfala = 1": (104, "PUG", PERRO, 1),
+        }
+        for caso, datos in casos.items():
+            with self.subTest(caso=caso):
+                with self.assertRaises(DatosInvalidosError):
+                    Raza(*datos)
+
+    def test_no_especificada_nunca_es_braquicefala(self) -> None:
+        # "No sé la raza" no es "sé que es braquicéfala"
+        self.assertFalse(Raza(1, "no especificada", PERRO, False).esta_especificada())
+        with self.assertRaises(DatosInvalidosError):
+            Raza(1, Raza.NO_ESPECIFICADA, PERRO, True)
+
+
+class TestRazaDAO(BaseCatalogos):
+    def setUp(self) -> None:
+        super().setUp()
+        self.especies.cargar_catalogo(CatalogoService.crear_catalogo_especies())
+
+    def test_carga_el_catalogo_real_del_servicio(self) -> None:
+        catalogo = CatalogoService.crear_catalogo_razas()
+        self.razas.cargar_catalogo(catalogo)
+        self.razas.cargar_catalogo(catalogo)  # reinicio: no duplica
+        for especie in CatalogoService.crear_catalogo_especies():
+            with self.subTest(especie=especie.nombre_especie):
+                leidas = self.razas.listar_por_especie(especie.id_especie)
+                esperadas = [
+                    (r.id_raza, r.nombre_raza, r.es_braquicefala)
+                    for r in catalogo
+                    if r.especie.id_especie == especie.id_especie
+                ]
+                self.assertEqual(
+                    [(r.id_raza, r.nombre_raza, r.es_braquicefala) for r in leidas],
+                    esperadas,
+                )
+                # Toda especie tiene UNA para cuando no se sabe la raza
+                sin_especificar = [r for r in leidas if not r.esta_especificada()]
+                self.assertEqual(
+                    [r.id_raza for r in sin_especificar], [especie.id_especie]
+                )
+
+    def test_solo_perros_y_gatos_tienen_braquicefalas(self) -> None:
+        especies = {
+            r.especie.nombre_especie
+            for r in CatalogoService.crear_catalogo_razas()
+            if r.es_braquicefala
+        }
+        self.assertEqual(especies, {"PERRO", "GATO"})
+
+    def test_obtener_trae_la_especie_completa(self) -> None:
+        self.razas.cargar_catalogo([Raza(202, "Persa", GATO, True)])
+        persa = self.razas.obtener_por_id_estricto(202)
+        self.assertEqual(persa.nombre_raza, "PERSA")
+        self.assertIs(persa.es_braquicefala, True)
+        self.assertEqual(persa.especie.id_especie, 2)
+        self.assertEqual(persa.especie.edad_geriatrica, 10)
+        for inexistente in (1, 999, 0, 10**20):
+            with self.subTest(id=inexistente):
+                with self.assertRaises(ElementoNoEncontradoError):
+                    self.razas.obtener_por_id_estricto(inexistente)
+
+    def test_listar_de_una_especie_rara_no_trae_nada(self) -> None:
+        self.razas.cargar_catalogo(CatalogoService.crear_catalogo_razas())
+        raros: tuple[Any, ...] = (99, 0, "1 OR 1=1", None, True, 1.0)
+        for raro in raros:
+            with self.subTest(id=raro):
+                self.assertEqual(self.razas.listar_por_especie(raro), [])
+
+    def test_catalogo_con_un_error_no_carga_nada(self) -> None:
+        # Un nombre repetido con otro ID es un error al editar el catálogo
+        repetidas = [Raza(104, "Pug", PERRO, True), Raza(150, "Pug", PERRO, False)]
+        with self.assertRaises(ElementoDuplicadoError):
+            self.razas.cargar_catalogo(repetidas)
+        self.assertEqual(self.razas.listar_por_especie(1), [])
+
+    def test_mestizo_puede_existir_en_dos_especies(self) -> None:
+        self.razas.cargar_catalogo(
+            [Raza(101, "Mestizo", PERRO, False), Raza(201, "Mestizo", GATO, False)]
+        )
+        self.assertEqual(len(self.razas.listar_por_especie(1)), 1)
+        self.assertEqual(len(self.razas.listar_por_especie(2)), 1)
+
+    def test_la_bd_rechaza_datos_invalidos(self) -> None:
+        sql = "INSERT INTO RAZA VALUES (?, ?, ?, ?)"
+        for caso, datos in {
+            "braquicéfala = 2": (104, "PUG", 1, 2),
+            "especie que no existe": (104, "PUG", 99, 1),
+            "sin especie": (104, "PUG", None, 1),
+            "nombre vacío": (104, "", 1, 1),
+            "nombre con tilde": (107, "PEKINÉS", 1, 1),
+            "nombre con minúsculas": (104, "Pug", 1, 1),
+        }.items():
+            with self.subTest(caso=caso):
+                with self.assertRaises(sqlite3.IntegrityError):
+                    self.ejecutar_sql(sql, datos)
+
+    def test_el_servicio_carga_y_entrega_las_razas(self) -> None:
+        servicio = CatalogoService(self.especies, self.especialidades, self.razas)
+        self.assertEqual(len(servicio.listar_razas_de(1)), 24)
+        self.assertEqual(len(servicio.listar_razas_de(2)), 11)
+        self.assertEqual(len(servicio.listar_razas_de(3)), 1)
+        self.assertEqual(servicio.obtener_raza(104).nombre_raza, "PUG")
+        with self.assertRaises(ElementoNoEncontradoError) as error:
+            servicio.obtener_raza(999)
+        self.assertIn("no existe en el catálogo", str(error.exception))
 
 
 if __name__ == "__main__":

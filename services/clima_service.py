@@ -24,21 +24,21 @@ class AlertasClima:
     """
 
     clima: Clima
-    # Perros y gatos con calor: se nombran como "posibles" (aún no hay raza)
-    posibles_braquicefalos: tuple[Mascota, ...] = ()
+    # Con calor: razas braquicéfalas y perros o gatos sin raza registrada
+    riesgo_calor: tuple[Mascota, ...] = ()
     # Geriátricos (de cualquier especie) con frío o lluvia
     geriatricos: tuple[Mascota, ...] = ()
 
     def hay_alertas(self) -> bool:
         """True si hay al menos una mascota a la que avisarle."""
-        return bool(self.posibles_braquicefalos or self.geriatricos)
+        return bool(self.riesgo_calor or self.geriatricos)
 
 
 class ClimaService:
     """Pide el clima (sucursal o comuna de un dueño) y decide a quién alertar."""
 
-    # Las razas braquicéfalas (bulldog, pug, persa...) solo existen en estas
-    # especies del catálogo
+    # Solo estas especies tienen razas braquicéfalas en el catálogo: a un
+    # conejo sin raza registrada no se le avisa
     ESPECIES_CON_RAZAS_BRAQUICEFALAS = frozenset({"PERRO", "GATO"})
 
     def __init__(self, cliente: WeatherApiCliente, comuna_sucursal: str) -> None:
@@ -63,18 +63,18 @@ class ClimaService:
         mascotas = propietario.mascotas
 
         # Cada regla de temperatura la decide Clima; aquí solo a QUIÉN aplica
-        braquicefalos: tuple[Mascota, ...] = ()
+        riesgo_calor: tuple[Mascota, ...] = ()
         if clima.es_riesgoso_para_braquicefalos():
-            braquicefalos = tuple(
-                m for m in mascotas if self._puede_ser_braquicefalo(m)
-            )
+            riesgo_calor = tuple(m for m in mascotas if self._sufre_el_calor(m))
         geriatricos: tuple[Mascota, ...] = ()
         if clima.es_riesgoso_para_geriatricos():
             geriatricos = tuple(m for m in mascotas if m.es_paciente_geriatrico())
 
-        return AlertasClima(clima, braquicefalos, geriatricos)
+        return AlertasClima(clima, riesgo_calor, geriatricos)
 
     @classmethod
-    def _puede_ser_braquicefalo(cls, mascota: Mascota) -> bool:
-        """Perro o gato: podría ser de raza braquicéfala (no sabemos la raza)."""
+    def _sufre_el_calor(cls, mascota: Mascota) -> bool:
+        """Lo dice su raza; si no está registrada, se avisa por si acaso."""
+        if mascota.raza.esta_especificada():
+            return mascota.raza.es_braquicefala
         return mascota.especie.nombre_especie in cls.ESPECIES_CON_RAZAS_BRAQUICEFALAS

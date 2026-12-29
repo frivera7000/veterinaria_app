@@ -18,6 +18,7 @@ from services import (
 )
 from screens.dolar_screen import mostrar_total_en_dolares
 from screens.farmacia_screen import mostrar_tabla_medicamentos
+from screens.mascotas_screen import texto_especie
 from screens.veterinarios_screen import nombres_especialidades
 from utils import (
     formatear_fecha,
@@ -138,7 +139,7 @@ def mostrar_ficha_consulta(servicio: ConsultaService, consulta: Consulta) -> Non
         dueno, mascota = ficha  # desempaqueta la tupla (dueño, mascota)
         print(f"Propietario  : {dueno.nombre_completo} (RUT {dueno.rut})")
         print(f"Teléfono     : {dueno.telefono}")
-        print(f"Mascota      : {mascota.nombre} ({mascota.especie.nombre_especie})")
+        print(f"Mascota      : {mascota.nombre} ({texto_especie(mascota)})")
     print(f"Veterinario  : {consulta.veterinario.nombre_completo}")
     print(f"Motivo       : {consulta.motivo}")
     if consulta.tiene_detalle():

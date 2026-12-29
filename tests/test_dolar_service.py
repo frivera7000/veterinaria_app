@@ -19,13 +19,14 @@ from unittest import mock
 from clientes import MindicadorCliente
 from dao import DivisaDAO
 from database import ConexionDB
-from exceptions import ServicioExternoError, VetCareError
+from exceptions import PersistenciaError, ServicioExternoError, VetCareError
 from main import crear_tablas
 from models import Divisa
 from services import DolarObtenido, DolarService
 
 HOY = date(2026, 12, 3)
 FALLA_INTERNET = ServicioExternoError("El servicio del dólar no respondió a tiempo.")
+FALLA_BD = PersistenciaError("Problema con la base de datos.")
 
 
 def dolar(valor: str = "1034.97", fecha: date = HOY) -> Divisa:
@@ -124,6 +125,42 @@ class TestYaHayUnoGuardado(BaseDolarService):
         self.assertFalse(resultado.es_respaldo)
         # Tampoco lo pisó en la BD
         self.assertEqual(self.guardado().valor, Decimal("1000"))
+
+
+class TestFallaLaBaseDeDatos(BaseDolarService):
+    """La BD solo guarda una copia: si falla, no se pierde el valor bueno."""
+
+    def test_si_no_se_puede_guardar_muestra_el_de_internet(self) -> None:
+        self.internet_responde(dolar("1034.97"))
+        with mock.patch.object(self.dao, "guardar", side_effect=FALLA_BD):
+            for pedir in (self.servicio.obtener_dolar, self.servicio.actualizar_dolar):
+                with self.subTest(metodo=pedir.__name__):
+                    resultado = pedir()
+                    self.assertEqual(resultado.divisa.valor, Decimal("1034.97"))
+                    self.assertFalse(resultado.es_respaldo)
+
+    def test_si_no_se_puede_leer_va_a_internet(self) -> None:
+        self.internet_responde(dolar("1034.97"))
+        with mock.patch.object(
+            self.dao, "obtener_por_codigo_estricto", side_effect=FALLA_BD
+        ):
+            resultado = self.servicio.obtener_dolar()
+        self.assertEqual(resultado.divisa.valor, Decimal("1034.97"))
+        self.cliente.obtener_dolar.assert_called_once_with()
+        # Guardar sí funcionó: queda para la próxima vez
+        self.assertEqual(self.guardado().valor, Decimal("1034.97"))
+
+    def test_sin_bd_ni_internet_el_error_nombra_las_dos_fallas(self) -> None:
+        self.internet_falla()
+        with mock.patch.object(
+            self.dao, "obtener_por_codigo_estricto", side_effect=FALLA_BD
+        ):
+            with self.assertRaises(ServicioExternoError) as contexto:
+                self.servicio.obtener_dolar()
+        mensaje = str(contexto.exception)
+        self.assertIn("no respondió a tiempo", mensaje)
+        self.assertIn("Tampoco se pudo leer el valor guardado", mensaje)
+        self.assertIs(contexto.exception.__cause__, FALLA_INTERNET)
 
 
 class TestOtrosErroresNoSeEsconden(BaseDolarService):

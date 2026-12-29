@@ -90,11 +90,19 @@ package models {
     - es_exotica: bool
     - edad_geriatrica: int
   }
+  class Raza {
+    - id_raza: int
+    - nombre_raza: str
+    - especie: Especie
+    - es_braquicefala: bool
+    + esta_especificada(): bool
+  }
   class Mascota {
     - id_mascota: int
     - nombre: str
     - fecha_nacimiento: date
-    - especie: Especie
+    - raza: Raza
+    + especie(): Especie
     - consultas: list[Consulta]
     + agregar_consulta(consulta: Consulta): None
     + calcular_edad(): int
@@ -230,10 +238,17 @@ package dao {
     + listar_todas(): list[Especialidad]
     + obtener_por_id_estricto(id_especialidad: int): Especialidad
   }
+  class RazaDAO {
+    - conexion_db: ConexionDB
+    + crear_tabla(): None
+    + cargar_catalogo(razas: list[Raza]): None
+    + listar_por_especie(id_especie: int): list[Raza]
+    + obtener_por_id_estricto(id_raza: int): Raza
+  }
   class MascotaDAO {
     - conexion_db: ConexionDB
     + crear_tabla(): None
-    + insertar(id_propietario: int, nombre: str, fecha_nacimiento: date, especie: Especie): Mascota
+    + insertar(id_propietario: int, nombre: str, fecha_nacimiento: date, raza: Raza): Mascota
     + listar_todas(): list[Mascota]
     + listar_por_propietario(id_propietario: int): list[Mascota]
     + agrupar_por_propietario(): dict[int, list[Mascota]]
@@ -302,6 +317,12 @@ package services {
     + farmacia: FarmaciaService
     + consultas: ConsultaService
   }
+  class ServiciosExternos <<dataclass>> {
+    + dolar: DolarService
+    + clima: ClimaService
+    + feriados: FeriadoService
+    + auditoria: AuditoriaService
+  }
   class CatalogoService {
     + listar_especies(): list[Especie]
     + obtener_especie(id_especie: int): Especie
@@ -312,6 +333,10 @@ package services {
     + buscar_especialidad_por_id(id_especialidad: int): Especialidad | None
     + {static} crear_catalogo_especies(): list[Especie]
     + {static} crear_catalogo_especialidades(): list[Especialidad]
+    + {static} crear_catalogo_razas(): list[Raza]
+    + listar_razas_de(id_especie: int): list[Raza]
+    + obtener_raza(id_raza: int): Raza
+    + obtener_raza_no_especificada(id_especie: int): Raza
   }
   class PropietarioService {
     + registrar_propietario(rut: str, nombre: str, apellido: str, telefono: str, comuna: str, email: str): Propietario
@@ -337,8 +362,8 @@ package services {
     + buscar_veterinario_por_rut(rut: str): Veterinario | None
   }
   class MascotaService {
-    + registrar_mascota(nombre: str, fecha_nacimiento: date, id_especie: int, id_propietario: int): Mascota
-    + actualizar_mascota(id_mascota: int, nombre: str, fecha_nacimiento: date, id_especie: int): Mascota
+    + registrar_mascota(nombre: str, fecha_nacimiento: date, id_raza: int, id_propietario: int): Mascota
+    + actualizar_mascota(id_mascota: int, nombre: str, fecha_nacimiento: date, id_raza: int): Mascota
     + eliminar_mascota(id_mascota: int): Mascota
     + listar_mascotas(): list[Mascota]
     + buscar_mascota_por_id(id_mascota: int): Mascota | None
@@ -395,7 +420,7 @@ package services {
   }
   class AlertasClima <<dataclass>> {
     + clima: Clima
-    + posibles_braquicefalos: tuple[Mascota, ...]
+    + riesgo_calor: tuple[Mascota, ...]
     + geriatricos: tuple[Mascota, ...]
     + hay_alertas(): bool
   }
@@ -439,7 +464,7 @@ package clientes {
 ' === screens: menús de consola (módulos con funciones, no clases)
 package screens {
   class menu_principal_screen <<module>> {
-    + iniciar_menu_principal(servicios: ServiciosClinica, servicio_dolar: DolarService, servicio_clima: ClimaService, servicio_feriados: FeriadoService, servicio_auditoria: AuditoriaService): None
+    + iniciar_menu_principal(servicios: ServiciosClinica, externos: ServiciosExternos): None
   }
   class propietarios_screen <<module>> {
     + ejecutar_submenu_propietarios(servicio: PropietarioService, servicio_clima: ClimaService): None
@@ -521,7 +546,8 @@ package utils {
 Persona <|-- Propietario
 Persona <|-- Veterinario
 Propietario "1" --> "*" Mascota : tiene
-Mascota "*" --> "1" Especie : es de
+Mascota "*" --> "1" Raza : es de
+Raza "*" --> "1" Especie : pertenece a
 Mascota "1" --> "*" Consulta : historial
 Veterinario "*" --> "1..*" Especialidad : tiene
 Veterinario "*" --> "*" Especie : habilitado para
@@ -542,6 +568,9 @@ EspecieDAO --> ConexionDB
 EspecieDAO ..> ayudantes_dao
 EspecialidadDAO --> ConexionDB
 EspecialidadDAO ..> ayudantes_dao
+RazaDAO --> ConexionDB
+RazaDAO ..> ayudantes_dao
+RazaDAO ..> EspecieDAO
 MascotaDAO --> ConexionDB
 MascotaDAO ..> ayudantes_dao
 MedicamentoDAO --> ConexionDB
@@ -553,6 +582,7 @@ DivisaDAO ..> ayudantes_dao
 ConsultaDAO --> VeterinarioDAO
 ConsultaDAO --> MedicamentoDAO
 MascotaDAO ..> EspecieDAO
+MascotaDAO ..> RazaDAO
 VeterinarioDAO ..> EspecialidadDAO
 VeterinarioDAO ..> EspecieDAO
 dao ..> models
@@ -571,8 +601,13 @@ ServiciosClinica o-- VeterinarioService
 ServiciosClinica o-- MascotaService
 ServiciosClinica o-- FarmaciaService
 ServiciosClinica o-- ConsultaService
+ServiciosExternos o-- DolarService
+ServiciosExternos o-- ClimaService
+ServiciosExternos o-- FeriadoService
+ServiciosExternos o-- AuditoriaService
 CatalogoService o-- EspecieDAO
 CatalogoService o-- EspecialidadDAO
+CatalogoService o-- RazaDAO
 PropietarioService o-- PropietarioDAO
 PropietarioService o-- MascotaDAO
 PropietarioService o-- ConsultaDAO
@@ -613,7 +648,7 @@ clientes ..> exceptions
 
 ' --- relaciones de la capa screens
 menu_principal_screen ..> ServiciosClinica
-menu_principal_screen ..> AuditoriaService
+menu_principal_screen ..> ServiciosExternos
 menu_principal_screen ..> propietarios_screen
 menu_principal_screen ..> veterinarios_screen
 menu_principal_screen ..> mascotas_screen

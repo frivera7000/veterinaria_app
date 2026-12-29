@@ -10,14 +10,7 @@ from datetime import date
 
 from exceptions import VetCareError
 from models import Clima, Feriado
-from services import (
-    AuditoriaService,
-    ClimaService,
-    DolarObtenido,
-    DolarService,
-    FeriadoService,
-    ServiciosClinica,
-)
+from services import DolarObtenido, ServiciosClinica, ServiciosExternos
 from screens.auditoria_screen import subflujo_auditoria
 from screens.clima_screen import (
     consultar_clima_para_encabezado,
@@ -107,31 +100,28 @@ def subflujo_cargar_demo(servicios: ServiciosClinica) -> None:
 
 
 def iniciar_menu_principal(
-    servicios: ServiciosClinica,
-    servicio_dolar: DolarService,
-    servicio_clima: ClimaService,
-    servicio_feriados: FeriadoService,
-    servicio_auditoria: AuditoriaService,
+    servicios: ServiciosClinica, externos: ServiciosExternos
 ) -> None:
-    """Bucle del menú principal: deriva a cada sección hasta elegir 0."""
+    """Bucle del menú principal: deriva a cada sección hasta elegir 0. Cada
+    pantalla recibe solo el servicio que usa, no el grupo completo."""
     # Clima, dólar y feriado se piden UNA vez al iniciar; la opción 4
     # (auditoría) actualiza los tres y la opción 8, el dólar
-    clima = consultar_clima_para_encabezado(servicio_clima)
-    dolar = consultar_dolar_para_encabezado(servicio_dolar)
-    feriado = consultar_feriado_para_encabezado(servicio_feriados)
+    clima = consultar_clima_para_encabezado(externos.clima)
+    dolar = consultar_dolar_para_encabezado(externos.dolar)
+    feriado = consultar_feriado_para_encabezado(externos.feriados)
     while True:
-        mostrar_menu_principal(servicio_clima.comuna_sucursal, clima, dolar, feriado)
+        mostrar_menu_principal(externos.clima.comuna_sucursal, clima, dolar, feriado)
         opcion = pedir_opcion(SELECCIONE_OPCION, 0, 9)
 
         if opcion == 1:
-            ejecutar_submenu_farmacia(servicios.farmacia, servicio_dolar)
+            ejecutar_submenu_farmacia(servicios.farmacia, externos.dolar)
         elif opcion == 2:
-            ejecutar_submenu_propietarios(servicios.propietarios, servicio_clima)
+            ejecutar_submenu_propietarios(servicios.propietarios, externos.clima)
         elif opcion == 3:
             subflujo_consultas_en_feriados(servicios.consultas)
         elif opcion == 4:
             # El encabezado queda con lo último revisado (None = "no disponible")
-            revision = subflujo_auditoria(servicio_auditoria)
+            revision = subflujo_auditoria(externos.auditoria)
             clima = revision.valor_clima
             dolar = revision.valor_dolar
             feriado = revision.proximo_feriado
@@ -142,9 +132,9 @@ def iniciar_menu_principal(
                 servicios.mascotas, servicios.catalogo, servicios.propietarios
             )
         elif opcion == 7:
-            ejecutar_submenu_consultas(servicios, servicio_dolar)
+            ejecutar_submenu_consultas(servicios, externos.dolar)
         elif opcion == 8:
-            dolar = subflujo_ver_dolar(servicio_dolar)
+            dolar = subflujo_ver_dolar(externos.dolar)
         elif opcion == 9:
             subflujo_cargar_demo(servicios)
         else:

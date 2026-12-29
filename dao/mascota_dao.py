@@ -1,7 +1,7 @@
 """
 DAO de las mascotas (tabla MASCOTA). La Mascota no sabe quién es su dueño
-(relación en un solo sentido): el ID del dueño se recibe aparte. La especie
-se lee con un JOIN.
+(relación en un solo sentido): el ID del dueño se recibe aparte. La raza y
+la especie se leen con JOIN.
 """
 
 import sqlite3
@@ -17,9 +17,10 @@ from dao.ayudantes import (
     traducir_error,
 )
 from dao.especie_dao import EspecieDAO
+from dao.raza_dao import RazaDAO
 from database import ConexionDB
 from exceptions import ElementoNoEncontradoError, PersistenciaError
-from models import Especie, Mascota
+from models import Especie, Mascota, Raza
 from utils.mensajes import ID_NO_ENTREGADO, MASCOTA_DUPLICADA, NO_EXISTE_CON_ID
 
 
@@ -34,6 +35,8 @@ class MascotaDAO:
         """Crea la tabla MASCOTA y su índice único si no existen."""
         # "fecha IS date(fecha)": rechaza 2025-02-31 y formatos malos. "No
         # futura" no puede ir en un CHECK (SQLite prohíbe la fecha de hoy)
+        # id_especie se puede deducir de la raza, pero el índice único la
+        # necesita: la FK de 2 columnas asegura que ambas calcen
         ddl_tabla = """
             CREATE TABLE IF NOT EXISTS MASCOTA (
                 id_mascota       INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -41,6 +44,7 @@ class MascotaDAO:
                 fecha_nacimiento TEXT    NOT NULL,
                 id_propietario   INTEGER NOT NULL,
                 id_especie       INTEGER NOT NULL,
+                id_raza          INTEGER NOT NULL,
                 CONSTRAINT chk_nombre CHECK (
                     nombre <> '' AND nombre = trim(nombre)
                     AND instr(nombre, '  ') = 0
@@ -50,7 +54,9 @@ class MascotaDAO:
                 ),
                 FOREIGN KEY (id_propietario)
                     REFERENCES PROPIETARIO (id_propietario),
-                FOREIGN KEY (id_especie) REFERENCES ESPECIE (id_especie)
+                FOREIGN KEY (id_especie) REFERENCES ESPECIE (id_especie),
+                FOREIGN KEY (id_raza, id_especie)
+                    REFERENCES RAZA (id_raza, id_especie)
             ) STRICT;
         """
         # Mismo dueño + especie + nombre = duplicado (exacto: el modelo guarda
@@ -74,17 +80,17 @@ class MascotaDAO:
         id_propietario: int,
         nombre: str,
         fecha_nacimiento: date,
-        especie: Especie,
+        raza: Raza,
     ) -> Mascota:
         """Guarda una mascota nueva de ese dueño y la DEVUELVE armada con el ID
         de la BD (nace ya guardada: nunca existe sin ID)."""
-        nombre, fecha_nacimiento, especie = Mascota.validar_datos(
-            nombre, fecha_nacimiento, especie
+        nombre, fecha_nacimiento, raza = Mascota.validar_datos(
+            nombre, fecha_nacimiento, raza
         )
         sql = """
             INSERT INTO MASCOTA
-                (nombre, fecha_nacimiento, id_propietario, id_especie)
-            VALUES (?, ?, ?, ?);
+                (nombre, fecha_nacimiento, id_propietario, id_especie, id_raza)
+            VALUES (?, ?, ?, ?, ?);
         """
         try:
             with self.__conexion_db.obtener_conexion() as conn:
@@ -94,20 +100,21 @@ class MascotaDAO:
                         nombre,
                         fecha_nacimiento.isoformat(),  # date -> '2015-03-15'
                         id_propietario,
-                        especie.id_especie,
+                        raza.especie.id_especie,
+                        raza.id_raza,
                     ),
                 )
                 id_nuevo = cursor.lastrowid
                 if id_nuevo is None:
                     raise PersistenciaError(ID_NO_ENTREGADO)
                 # Dentro del with: si algo falla, el INSERT se deshace
-                return construir(Mascota, id_nuevo, nombre, fecha_nacimiento, especie)
+                return construir(Mascota, id_nuevo, nombre, fecha_nacimiento, raza)
         except ERRORES_BD as error:
             raise traducir_error(
                 error,
                 "guardar la mascota",
                 duplicado=MASCOTA_DUPLICADA,
-                referencia="El propietario o la especie no existen.",
+                referencia="El propietario o la raza no existen.",
             ) from error
 
     # ------------------------------------------------------------------
@@ -133,15 +140,17 @@ class MascotaDAO:
         self, ids_consulta: Iterable[int]
     ) -> dict[int, tuple[int, Mascota]]:
         """{N° de consulta: (id del dueño, mascota)} SOLO de esas consultas, en
-        una lectura (JOIN CONSULTA-MASCOTA-ESPECIE). Para las tablas de consultas."""
+        una lectura (JOIN CONSULTA-MASCOTA-ESPECIE-RAZA). Para las tablas de consultas."""
         ids_json = ids_en_json(ids_consulta)
         sql = """
             SELECT c.id_consulta, m.id_mascota, m.id_propietario, m.nombre,
                    m.fecha_nacimiento, e.id_especie, e.nombre_especie,
-                   e.es_exotica, e.edad_geriatrica
+                   e.es_exotica, e.edad_geriatrica,
+                   r.id_raza, r.nombre_raza, r.es_braquicefala
             FROM CONSULTA AS c
             JOIN MASCOTA AS m ON m.id_mascota = c.id_mascota
             JOIN ESPECIE AS e ON e.id_especie = m.id_especie
+            JOIN RAZA AS r ON r.id_raza = m.id_raza
             WHERE c.id_consulta IN (SELECT value FROM json_each(?))
             ORDER BY c.id_consulta;
         """
@@ -153,15 +162,14 @@ class MascotaDAO:
 
         # Mapa de identidad: 3 consultas de Firulais = un solo objeto Firulais
         especies_leidas: dict[int, Especie] = {}
+        razas_leidas: dict[int, Raza] = {}
         mascotas_leidas: dict[int, Mascota] = {}
         resultado: dict[int, tuple[int, Mascota]] = {}
         for fila in filas:
-            id_especie, id_mascota = fila["id_especie"], fila["id_mascota"]
-            if id_especie not in especies_leidas:
-                especies_leidas[id_especie] = EspecieDAO._fila_a_especie(fila)
+            id_mascota = fila["id_mascota"]
             if id_mascota not in mascotas_leidas:
                 mascotas_leidas[id_mascota] = self._fila_a_mascota(
-                    fila, especies_leidas[id_especie]
+                    fila, especies_leidas, razas_leidas
                 )
             resultado[fila["id_consulta"]] = (
                 fila["id_propietario"],
@@ -176,9 +184,11 @@ class MascotaDAO:
             sql = """
                 SELECT m.id_mascota, m.nombre, m.fecha_nacimiento,
                        e.id_especie, e.nombre_especie, e.es_exotica,
-                       e.edad_geriatrica
+                       e.edad_geriatrica,
+                       r.id_raza, r.nombre_raza, r.es_braquicefala
                 FROM MASCOTA AS m
                 JOIN ESPECIE AS e ON e.id_especie = m.id_especie
+                JOIN RAZA AS r ON r.id_raza = m.id_raza
                 WHERE m.id_mascota = ?;
             """
             try:
@@ -190,7 +200,7 @@ class MascotaDAO:
             raise ElementoNoEncontradoError(
                 NO_EXISTE_CON_ID.format(elemento="La mascota", id=id_mascota)
             )
-        return self._fila_a_mascota(fila, EspecieDAO._fila_a_especie(fila))
+        return self._fila_a_mascota(fila, {}, {})
 
     def obtener_id_propietario(self, id_mascota: int) -> int:
         """ID del dueño de la mascota (la mascota no lo conoce: la relación vive
@@ -231,11 +241,11 @@ class MascotaDAO:
     # U
     # ------------------------------------------------------------------
     def actualizar(self, mascota: Mascota) -> None:
-        """Guarda nombre, fecha y especie (qué se puede cambiar lo decide el
-        servicio). El dueño no cambia."""
+        """Guarda nombre, fecha y raza con su especie (qué se puede cambiar lo
+        decide el servicio). El dueño no cambia."""
         sql = """
             UPDATE MASCOTA
-            SET nombre = ?, fecha_nacimiento = ?, id_especie = ?
+            SET nombre = ?, fecha_nacimiento = ?, id_especie = ?, id_raza = ?
             WHERE id_mascota = ?;
         """
         try:
@@ -246,6 +256,7 @@ class MascotaDAO:
                         mascota.nombre,
                         mascota.fecha_nacimiento.isoformat(),
                         mascota.especie.id_especie,
+                        mascota.raza.id_raza,
                         mascota.id_mascota,
                     ),
                 )
@@ -254,7 +265,7 @@ class MascotaDAO:
                 error,
                 "actualizar la mascota",
                 duplicado=MASCOTA_DUPLICADA,
-                referencia="La especie no existe.",
+                referencia="La raza no existe.",
             ) from error
         if cursor.rowcount == 0:
             raise ElementoNoEncontradoError(
@@ -296,9 +307,11 @@ class MascotaDAO:
         # "(? IS NULL OR ...)": con None no filtra; con un número, solo ese dueño
         sql = """
             SELECT m.id_mascota, m.id_propietario, m.nombre, m.fecha_nacimiento,
-                   e.id_especie, e.nombre_especie, e.es_exotica, e.edad_geriatrica
+                   e.id_especie, e.nombre_especie, e.es_exotica, e.edad_geriatrica,
+                   r.id_raza, r.nombre_raza, r.es_braquicefala
             FROM MASCOTA AS m
             JOIN ESPECIE AS e ON e.id_especie = m.id_especie
+            JOIN RAZA AS r ON r.id_raza = m.id_raza
             WHERE (? IS NULL OR m.id_propietario = ?)
             ORDER BY m.id_mascota;
         """
@@ -310,21 +323,32 @@ class MascotaDAO:
 
         # Mapa de identidad: todas las mascotas PERRO comparten un solo objeto
         especies_leidas: dict[int, Especie] = {}
+        razas_leidas: dict[int, Raza] = {}
         pares = []
         for fila in filas:
-            clave = fila["id_especie"]
-            if clave not in especies_leidas:
-                especies_leidas[clave] = EspecieDAO._fila_a_especie(fila)
-            mascota = self._fila_a_mascota(fila, especies_leidas[clave])
+            mascota = self._fila_a_mascota(fila, especies_leidas, razas_leidas)
             pares.append((fila["id_propietario"], mascota))
         return pares
 
-    def _fila_a_mascota(self, fila: sqlite3.Row, especie: Especie) -> Mascota:
-        """Fila -> Mascota (sin consultas)."""
+    def _fila_a_mascota(
+        self,
+        fila: sqlite3.Row,
+        especies_leidas: dict[int, Especie],
+        razas_leidas: dict[int, Raza],
+    ) -> Mascota:
+        """Fila -> Mascota (sin consultas). Reutiliza las especies y razas ya
+        armadas en esta lectura y anota las nuevas (mapa de identidad)."""
+        id_especie, id_raza = fila["id_especie"], fila["id_raza"]
+        if id_especie not in especies_leidas:
+            especies_leidas[id_especie] = EspecieDAO._fila_a_especie(fila)
+        if id_raza not in razas_leidas:
+            razas_leidas[id_raza] = RazaDAO._fila_a_raza(
+                fila, especies_leidas[id_especie]
+            )
         return construir(
             Mascota,
             nombre=fila["nombre"],
             fecha_nacimiento=texto_a_fecha(fila["fecha_nacimiento"]),
-            especie=especie,
+            raza=razas_leidas[id_raza],
             id_mascota=fila["id_mascota"],
         )

@@ -24,6 +24,7 @@ from dao import (
     MascotaDAO,
     MedicamentoDAO,
     PropietarioDAO,
+    RazaDAO,
     VeterinarioDAO,
 )
 from database import ConexionDB
@@ -40,6 +41,7 @@ from services import (
     MascotaService,
     PropietarioService,
     ServiciosClinica,
+    ServiciosExternos,
     VeterinarioService,
 )
 from utils.mensajes import ERROR_INESPERADO, SALIDA
@@ -54,6 +56,7 @@ def crear_tablas(conexion: ConexionDB) -> None:
     veterinario_dao = VeterinarioDAO(conexion)
     medicamento_dao = MedicamentoDAO(conexion)
     EspecieDAO(conexion).crear_tabla()
+    RazaDAO(conexion).crear_tabla()
     EspecialidadDAO(conexion).crear_tabla()
     PropietarioDAO(conexion).crear_tabla()
     veterinario_dao.crear_tabla()
@@ -73,14 +76,15 @@ def armar_servicios(
     """
     especie_dao = EspecieDAO(conexion)
     especialidad_dao = EspecialidadDAO(conexion)
+    raza_dao = RazaDAO(conexion)
     propietario_dao = PropietarioDAO(conexion)
     veterinario_dao = VeterinarioDAO(conexion)
     mascota_dao = MascotaDAO(conexion)
     medicamento_dao = MedicamentoDAO(conexion)
     # ConsultaDAO arma veterinarios y medicamentos con SUS DAO
     consulta_dao = ConsultaDAO(conexion, veterinario_dao, medicamento_dao)
-    # Primero el catálogo: carga especies y especialidades si faltan
-    catalogo = CatalogoService(especie_dao, especialidad_dao)
+    # Primero el catálogo: carga especies, especialidades y razas si faltan
+    catalogo = CatalogoService(especie_dao, especialidad_dao, raza_dao)
     return ServiciosClinica(
         catalogo=catalogo,
         propietarios=PropietarioService(propietario_dao, mascota_dao, consulta_dao),
@@ -125,6 +129,22 @@ def armar_servicio_feriados(cliente_http: ClienteHTTP) -> FeriadoService:
     return FeriadoService(cliente=FeriadosCliente(cliente_http))
 
 
+def armar_servicios_externos(
+    conexion: ConexionDB, configuracion: Configuracion, cliente_http: ClienteHTTP
+) -> ServiciosExternos:
+    """Junta los 4 servicios que dependen de internet."""
+    dolar = armar_servicio_dolar(conexion, cliente_http)
+    clima = armar_servicio_clima(configuracion, cliente_http)
+    feriados = armar_servicio_feriados(cliente_http)
+    return ServiciosExternos(
+        dolar=dolar,
+        clima=clima,
+        feriados=feriados,
+        # La auditoría revisa las MISMAS piezas que usa el programa
+        auditoria=AuditoriaService(conexion, dolar, clima, feriados),
+    )
+
+
 def main() -> None:
     """Arranca VetCare; si algo falla, avisa sin mostrar el traceback."""
     try:
@@ -133,24 +153,15 @@ def main() -> None:
         # Una sola conexión (database/clinica_vetcare.db) para todos los servicios
         conexion = ConexionDB()
         crear_tablas(conexion)
-        # Un solo cliente HTTP para las 3 APIs; el 'with' lo cierra al salir.
-        # Tiempos cortos: el usuario espera frente a la pantalla
-        with ClienteHTTP(timeout_segundos=3, max_intentos=2) as cliente_http:
-            servicio_feriados = armar_servicio_feriados(cliente_http)
-            servicios = armar_servicios(conexion, servicio_feriados)
-            servicio_dolar = armar_servicio_dolar(conexion, cliente_http)
-            servicio_clima = armar_servicio_clima(configuracion, cliente_http)
-            # La auditoría revisa las MISMAS piezas que usa el programa
-            servicio_auditoria = AuditoriaService(
-                conexion, servicio_dolar, servicio_clima, servicio_feriados
-            )
-            iniciar_menu_principal(
-                servicios,
-                servicio_dolar,
-                servicio_clima,
-                servicio_feriados,
-                servicio_auditoria,
-            )
+        # Un solo cliente HTTP para las 3 APIs; el 'with' lo cierra al salir
+        with ClienteHTTP(
+            timeout_segundos=configuracion.timeout_segundos,
+            max_intentos=configuracion.max_intentos,
+        ) as cliente_http:
+            externos = armar_servicios_externos(conexion, configuracion, cliente_http)
+            # Los de la clínica van después: agendar revisa los feriados
+            servicios = armar_servicios(conexion, externos.feriados)
+            iniciar_menu_principal(servicios, externos)
     except VetCareError as error:
         # Falla al iniciar (.env incompleto, BD bloqueada o dañada)
         print(f"[!] No se pudo iniciar VetCare: {error}")

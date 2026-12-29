@@ -37,8 +37,9 @@ class ClienteHTTP:
     # (auditoría #3: sin tope, una respuesta enorme agota la memoria)
     TAMANO_MAXIMO_RESPUESTA = 1_000_000  # 1 MB
     # Plazo para recibir el cuerpo COMPLETO: el timeout de requests vale
-    # por cada lectura, no por toda la respuesta (auditoría #7)
-    PLAZO_TOTAL_LECTURA = 10  # segundos
+    # por cada lectura, no por toda la respuesta (auditoría #7). Se calcula
+    # como timeout x 3: así nunca queda más corto que una sola espera
+    FACTOR_PLAZO_TOTAL = 3
 
     def __init__(
         self,
@@ -53,6 +54,7 @@ class ClienteHTTP:
         self.__timeout = validar_entero_positivo(
             timeout_segundos, "timeout en segundos"
         )
+        self.__plazo_total = self.__timeout * self.FACTOR_PLAZO_TOTAL
         self.__max_intentos = validar_entero_positivo(
             max_intentos, "máximo de intentos"
         )
@@ -183,7 +185,7 @@ class ClienteHTTP:
                     )
                 # Un servidor que envía de a poco nunca pasa el timeout
                 # de cada lectura: este plazo pone el límite total
-                if self.__reloj() - inicio > self.PLAZO_TOTAL_LECTURA:
+                if self.__reloj() - inicio > self.__plazo_total:
                     raise ServicioExternoError(
                         "El servicio externo tardó demasiado en enviar los datos."
                     )

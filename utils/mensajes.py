@@ -69,6 +69,7 @@ DATOS_MALOS_DE_SERVICIO = (
 AYUDA_CONFIGURACION = "Copie .env.example como .env y complete sus datos."
 
 # Recomendaciones numeradas de cada alerta climática (las de calor, del enunciado)
+RAZA_NO_REGISTRADA = "raza no registrada. Si es bulldog, pug o persa, también."
 RECOMENDACIONES_CALOR = (
     "Prohibir paseos en asfalto caliente y ejercicio intenso entre 11:00 y "
     "19:00 hrs.",

@@ -11,7 +11,7 @@ import unittest
 from datetime import date, timedelta
 from pathlib import Path
 
-from dao import EspecieDAO, MascotaDAO, PropietarioDAO
+from dao import EspecieDAO, MascotaDAO, PropietarioDAO, RazaDAO
 from database import ConexionDB
 from exceptions import (
     DatosInvalidosError,
@@ -24,7 +24,9 @@ from main import crear_tablas
 from models import Mascota, Propietario
 from services import CatalogoService
 
-PERRO, GATO, CONEJO = 1, 2, 3
+# IDs de especie y también de su raza NO ESPECIFICADA
+PERRO, GATO = 1, 2
+PUG, BEAGLE, PERSA = 104, 117, 202
 NACIMIENTO = date(2015, 3, 15)
 
 
@@ -36,6 +38,8 @@ class BaseMascotaDAO(unittest.TestCase):
         # Padres antes que hijos
         self.especies = EspecieDAO(self.conexion)
         self.especies.cargar_catalogo(CatalogoService.crear_catalogo_especies())
+        self.razas = RazaDAO(self.conexion)
+        self.razas.cargar_catalogo(CatalogoService.crear_catalogo_razas())
         self.propietarios = PropietarioDAO(self.conexion)
         self.ana = self.propietarios.insertar(
             "12345678-5", "Ana", "Pérez", "912345678", "Los Ángeles"
@@ -54,12 +58,12 @@ class BaseMascotaDAO(unittest.TestCase):
         assert valor is not None
         return valor
 
-    def guardar(self, nombre="Firulais", id_especie=PERRO, dueno=None, nacio=None):
+    def guardar(self, nombre="Firulais", id_raza=PERRO, dueno=None, nacio=None):
         return self.dao.insertar(
             self.id_de(dueno or self.ana),
             nombre,
             nacio or NACIMIENTO,
-            self.especies.obtener_por_id_estricto(id_especie),
+            self.razas.obtener_por_id_estricto(id_raza),
         )
 
     def ejecutar_sql(self, sql: str, datos=()) -> None:
@@ -76,8 +80,9 @@ class BaseMascotaDAO(unittest.TestCase):
 # ======================================================================
 class TestTabla(BaseMascotaDAO):
     SQL = (
-        "INSERT INTO MASCOTA (nombre, fecha_nacimiento, id_propietario, id_especie)"
-        " VALUES (?, ?, ?, ?)"
+        "INSERT INTO MASCOTA"
+        " (nombre, fecha_nacimiento, id_propietario, id_especie, id_raza)"
+        " VALUES (?1, ?2, ?3, ?4, ?4)"  # la raza NO ESPECIFICADA de esa especie
     )
 
     def test_la_bd_rechaza_fechas_imposibles_o_mal_escritas(self) -> None:
@@ -109,6 +114,22 @@ class TestTabla(BaseMascotaDAO):
                     self.ejecutar_sql(self.SQL, datos)
 
 
+    def test_la_bd_exige_que_raza_y_especie_calcen(self) -> None:
+        # Aunque alguien escriba directo en la tabla: un gato no puede ser PUG
+        sql = (
+            "INSERT INTO MASCOTA"
+            " (nombre, fecha_nacimiento, id_propietario, id_especie, id_raza)"
+            " VALUES ('Luna', '2015-03-15', 1, ?, ?)"
+        )
+        for especie, raza in ((GATO, PUG), (PERRO, 999), (PERRO, None)):
+            with self.subTest(especie=especie, raza=raza):
+                with self.assertRaises(sqlite3.IntegrityError):
+                    self.ejecutar_sql(sql, (especie, raza))
+        self.ejecutar_sql(sql, (PERRO, PUG))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.ejecutar_sql("UPDATE MASCOTA SET id_especie = ?", (GATO,))
+
+
 # ======================================================================
 # C: INSERTAR
 # ======================================================================
@@ -135,7 +156,7 @@ class TestInsertar(BaseMascotaDAO):
         self.guardar("Ñoño", GATO)
         for repetido in ("Ñoño", "ñoño", "ÑOÑO", "  ñoño "):
             with self.subTest(nombre=repetido):
-                gato = self.especies.obtener_por_id_estricto(GATO)
+                gato = self.razas.obtener_por_id_estricto(GATO)
                 with self.assertRaises(ElementoDuplicadoError):
                     self.dao.insertar(self.id_de(self.ana), repetido, NACIMIENTO, gato)
         self.assertEqual(len(self.dao.listar_todas()), 1)
@@ -147,13 +168,13 @@ class TestInsertar(BaseMascotaDAO):
         self.assertEqual(len(self.dao.listar_todas()), 3)
 
     def test_dueno_inexistente(self) -> None:
-        perro = self.especies.obtener_por_id_estricto(1)
+        perro = self.razas.obtener_por_id_estricto(1)
         with self.assertRaises(ReferenciaIntegridadError):
             self.dao.insertar(99, "Luna", NACIMIENTO, perro)
         self.assertEqual(self.dao.listar_todas(), [])
 
     def test_datos_invalidos_no_llegan_a_la_bd(self) -> None:
-        perro = self.especies.obtener_por_id_estricto(1)
+        perro = self.razas.obtener_por_id_estricto(1)
         with self.assertRaises(DatosInvalidosError):
             self.dao.insertar(self.id_de(self.ana), "12345", NACIMIENTO, perro)
         with self.assertRaises(DatosInvalidosError):  # sin ID no existe una mascota
@@ -206,6 +227,23 @@ class TestLeer(BaseMascotaDAO):
         self.guardar("Rocky", PERRO, dueno=self.pedro)
         firulais, rocky = self.dao.listar_todas()
         self.assertIs(firulais.especie, rocky.especie)
+
+    def test_dos_razas_comparten_la_especie_pero_no_la_raza(self) -> None:
+        self.guardar("Firulais", PUG)
+        self.guardar("Rocky", BEAGLE)
+        self.guardar("Toby", PUG)
+        self.guardar("Michi", PERSA)
+        firulais, rocky, toby, michi = self.dao.listar_todas()
+        self.assertIs(firulais.raza, toby.raza)
+        self.assertIs(firulais.especie, rocky.especie)
+        self.assertEqual(
+            [m.raza.nombre_raza for m in (firulais, rocky, toby, michi)],
+            ["PUG", "BEAGLE", "PUG", "PERSA"],
+        )
+        self.assertEqual(michi.especie.nombre_especie, "GATO")
+        self.assertIs(michi.raza.es_braquicefala, True)
+        # Leer una sola trae lo mismo
+        self.assertEqual(self.dao.obtener_por_id_estricto(2).raza.id_raza, BEAGLE)
 
     def test_obtener_inexistente(self) -> None:
         for id_inexistente in (99, 0, -1, 10**20):
@@ -265,16 +303,17 @@ class TestLeer(BaseMascotaDAO):
 # U y D
 # ======================================================================
 class TestActualizarYEliminar(BaseMascotaDAO):
-    def test_actualiza_nombre_fecha_y_especie(self) -> None:
+    def test_actualiza_nombre_fecha_raza_y_especie(self) -> None:
         mascota = self.guardar("Firulais", PERRO)
         mascota.nombre = "firulais segundo"
         mascota.fecha_nacimiento = date(2016, 1, 1)
-        mascota.especie = self.especies.obtener_por_id_estricto(CONEJO)
+        mascota.raza = self.razas.obtener_por_id_estricto(PERSA)
         self.dao.actualizar(mascota)
         leida = self.dao.obtener_por_id_estricto(self.id_de(mascota))
         self.assertEqual(leida.nombre, "Firulais Segundo")
         self.assertEqual(leida.fecha_nacimiento, date(2016, 1, 1))
-        self.assertEqual(leida.especie.id_especie, CONEJO)
+        self.assertEqual(leida.raza.id_raza, PERSA)
+        self.assertEqual(leida.especie.id_especie, GATO)
 
     def test_no_puede_quedar_igual_a_otra_del_mismo_dueno(self) -> None:
         self.guardar("Luna", PERRO)
@@ -286,7 +325,7 @@ class TestActualizarYEliminar(BaseMascotaDAO):
         self.assertEqual(leida.nombre, "Rocky")
 
     def test_actualizar_inexistente(self) -> None:
-        perro = self.especies.obtener_por_id_estricto(PERRO)
+        perro = self.razas.obtener_por_id_estricto(PERRO)
         with self.assertRaises(ElementoNoEncontradoError):
             self.dao.actualizar(Mascota(99, "Luna", NACIMIENTO, perro))
 

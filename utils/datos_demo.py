@@ -12,6 +12,9 @@ from services import ServiciosClinica
 # IDs fijos de los catálogos precargados en el servicio
 _PERRO, _GATO, _CONEJO, _HURON = 1, 2, 3, 8
 _MEDICINA_GENERAL, _EXOTICOS = 1, 3
+_BULLDOG_FRANCES, _GATO_MESTIZO = 102, 201
+# NO ESPECIFICADA: tiene el mismo ID que su especie
+_PERRO_SIN_RAZA, _CONEJO_SIN_RAZA = _PERRO, _CONEJO
 
 # Feriados de Chile de fecha FIJA que no son irrenunciables (mes, día):
 # Glorias Navales, Virgen del Carmen, Asunción, Todos los Santos, Inmaculada
@@ -73,16 +76,16 @@ def cargar_datos_demo(servicios: ServiciosClinica) -> dict[str, int]:
 
     # --- Mascotas (Firulais es geriátrico: perro de más de 7 años) ---
     firulais = servicios.mascotas.registrar_mascota(
-        "Firulais", date(2015, 3, 15), _PERRO, ana.id_propietario
+        "Firulais", date(2015, 3, 15), _BULLDOG_FRANCES, ana.id_propietario
     )
     luna = servicios.mascotas.registrar_mascota(
-        "Luna", date(2022, 6, 10), _GATO, ana.id_propietario
+        "Luna", date(2022, 6, 10), _GATO_MESTIZO, ana.id_propietario
     )
     tambor = servicios.mascotas.registrar_mascota(
-        "Tambor", date(2025, 1, 1), _CONEJO, pedro.id_propietario
+        "Tambor", date(2025, 1, 1), _CONEJO_SIN_RAZA, pedro.id_propietario
     )
     rocky = servicios.mascotas.registrar_mascota(
-        "Rocky", date(2020, 8, 20), _PERRO, pedro.id_propietario
+        "Rocky", date(2020, 8, 20), _PERRO_SIN_RAZA, pedro.id_propietario
     )
 
     # --- Farmacia (Ivermectina sin stock, para ver el aviso) ---

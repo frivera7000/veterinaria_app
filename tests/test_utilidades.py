@@ -16,8 +16,14 @@ from unittest.mock import Mock, patch
 
 import main
 from config import Configuracion
-from exceptions import ConfiguracionError, DatosInvalidosError, PersistenciaError
+from exceptions import (
+    ConfiguracionError,
+    DatosInvalidosError,
+    ElementoNoEncontradoError,
+    PersistenciaError,
+)
 from models import EstadoConsulta, Feriado
+from screens.mascotas_screen import pedir_raza
 from tests.test_clinica_service import crear_servicio
 from tests.test_feriado_service import crear_feriado_service
 from utils import (
@@ -160,6 +166,51 @@ class TestPedirOpcion(unittest.TestCase):
     def test_acepta_los_extremos(self) -> None:
         self.assertEqual(simular(pedir_opcion, ["0"], "Op: ", 0, 5)[0], 0)
         self.assertEqual(simular(pedir_opcion, ["5"], "Op: ", 0, 5)[0], 5)
+
+
+    def test_enter_mantiene_el_valor_actual(self) -> None:
+        self.assertEqual(simular(pedir_opcion, [""], "Op", 0, 5, 0)[0], 0)
+        # Escribir otro sigue revisando el rango
+        self.assertEqual(simular(pedir_opcion, ["9", "4"], "Op", 0, 5, 2)[0], 4)
+
+
+class TestPedirRaza(unittest.TestCase):
+    """El número de la lista NO es el ID de la raza: se prueba que calcen."""
+
+    PERRO, GATO, CONEJO = 1, 2, 3
+
+    def setUp(self) -> None:
+        self.catalogo = crear_servicio(self).catalogo
+
+    def test_cada_numero_de_la_lista_entrega_esa_raza(self) -> None:
+        for especie, cantidad in ((self.PERRO, 23), (self.GATO, 10)):
+            for numero in range(1, cantidad + 1):
+                with self.subTest(especie=especie, numero=numero):
+                    raza, _, salida = simular(
+                        pedir_raza, [str(numero)], self.catalogo, especie
+                    )
+                    self.assertRegex(salida, rf"\b{numero}\. {raza.nombre_raza}\b")
+                    self.assertEqual(raza.especie.id_especie, especie)
+
+    def test_cero_es_no_especificada_y_fuera_de_la_lista_repite(self) -> None:
+        raza, preguntas, _ = simular(
+            pedir_raza, ["24", "104", "0"], self.catalogo, self.PERRO
+        )
+        self.assertFalse(raza.esta_especificada())
+        self.assertEqual(len(preguntas), 3)
+
+    def test_enter_mantiene_la_actual(self) -> None:
+        for id_raza in (104, self.PERRO):  # PUG y NO ESPECIFICADA
+            with self.subTest(id=id_raza):
+                actual = self.catalogo.obtener_raza(id_raza)
+                raza = simular(pedir_raza, [""], self.catalogo, self.PERRO, actual)[0]
+                self.assertEqual(raza.id_raza, id_raza)
+
+    def test_sin_razas_no_pregunta_y_especie_inexistente_avisa(self) -> None:
+        raza, preguntas, _ = simular(pedir_raza, [], self.catalogo, self.CONEJO)
+        self.assertEqual((raza.id_raza, preguntas), (self.CONEJO, []))
+        with self.assertRaises(ElementoNoEncontradoError):
+            simular(pedir_raza, [], self.catalogo, 104)
 
 
 class TestPedirConfirmacion(unittest.TestCase):
@@ -378,6 +429,10 @@ class TestDatosDemo(unittest.TestCase):
 # ======================================================================
 # 3. PUNTO DE ENTRADA (main.py): cerrar sin mostrar el traceback
 # ======================================================================
+# Configuración de prueba, ya validada (clave falsa)
+CONFIGURACION = Configuracion("clavedeprueba1234567890", "Nacimiento")
+
+
 class TestMain(unittest.TestCase):
     """main() se prueba SIN abrir la BD real: armar_servicios y el menú se
     reemplazan con patch por versiones falsas que lanzan cada error."""
@@ -385,12 +440,11 @@ class TestMain(unittest.TestCase):
     def ejecutar_main(self, error: BaseException) -> str:
         salida = io.StringIO()
         with (
-            patch("main.Configuracion"),  # no lee el .env real
+            # No lee el .env real
+            patch("main.Configuracion.cargar", return_value=CONFIGURACION),
             patch("main.ConexionDB"),  # no crea database/clinica_vetcare.db
             patch("main.armar_servicios"),
-            patch("main.armar_servicio_dolar"),  # sin internet ni tabla DIVISA
-            patch("main.armar_servicio_clima"),  # sin internet
-            patch("main.armar_servicio_feriados"),  # sin internet
+            patch("main.armar_servicios_externos"),  # sin internet
             patch("main.iniciar_menu_principal", side_effect=error),
             redirect_stdout(salida),
         ):
@@ -412,12 +466,11 @@ class TestMain(unittest.TestCase):
     def test_las_tablas_se_crean_una_vez_antes_de_los_servicios(self) -> None:
         orden = Mock()
         with (
-            patch("main.Configuracion"),
+            patch("main.Configuracion.cargar", return_value=CONFIGURACION),
             patch("main.ConexionDB") as conexion,
             patch("main.crear_tablas", orden.crear_tablas),
             patch("main.armar_servicios", orden.armar_servicios),
-            patch("main.armar_servicio_dolar"),
-            patch("main.armar_servicio_clima"),
+            patch("main.armar_servicios_externos"),
             patch("main.iniciar_menu_principal") as menu,
         ):
             main.main()
@@ -434,6 +487,7 @@ class TestMain(unittest.TestCase):
         for clase in (
             main.EspecieDAO,
             main.EspecialidadDAO,
+            main.RazaDAO,
             main.PropietarioDAO,
             main.MascotaDAO,
             main.DivisaDAO,
@@ -447,9 +501,9 @@ class TestMain(unittest.TestCase):
     def test_error_al_iniciar_la_bd_dice_que_paso(self) -> None:
         salida = io.StringIO()
         with (
-            patch("main.Configuracion"),
+            patch("main.Configuracion.cargar", return_value=CONFIGURACION),
             patch("main.ConexionDB"),
-            patch("main.armar_servicios", side_effect=PersistenciaError("BD dañada")),
+            patch("main.crear_tablas", side_effect=PersistenciaError("BD dañada")),
             redirect_stdout(salida),
         ):
             main.main()
@@ -457,18 +511,45 @@ class TestMain(unittest.TestCase):
 
     def test_armar_servicio_clima_usa_la_configuracion(self) -> None:
         # Solo arma las piezas: no va a internet hasta que se pide el clima
-        configuracion = Configuracion("clavedeprueba1234567890", "Nacimiento")
         with main.ClienteHTTP() as cliente_http:
-            servicio_clima = main.armar_servicio_clima(configuracion, cliente_http)
+            servicio_clima = main.armar_servicio_clima(CONFIGURACION, cliente_http)
         self.assertEqual(servicio_clima.comuna_sucursal, "Nacimiento")
 
+    def test_la_auditoria_y_la_agenda_usan_las_mismas_piezas(self) -> None:
+        with (
+            patch("main.Configuracion.cargar", return_value=CONFIGURACION),
+            patch("main.ConexionDB") as conexion,
+            patch("main.AuditoriaService") as auditoria,
+            patch("main.armar_servicios") as armar,
+            patch("main.iniciar_menu_principal") as menu,
+        ):
+            main.main()
+        servicios, externos = menu.call_args.args
+        self.assertIs(servicios, armar.return_value)
+        self.assertIs(externos.auditoria, auditoria.return_value)
+        auditoria.assert_called_once_with(
+            conexion.return_value, externos.dolar, externos.clima, externos.feriados
+        )
+        armar.assert_called_once_with(conexion.return_value, externos.feriados)
+
+    def test_los_tiempos_de_espera_salen_de_la_configuracion(self) -> None:
+        configuracion = Configuracion("clavedeprueba1234567890", "Nacimiento", 8, 4)
+        with (
+            patch("main.Configuracion.cargar", return_value=configuracion),
+            patch("main.ConexionDB"),
+            patch("main.armar_servicios"),
+            patch("main.iniciar_menu_principal"),
+            patch("main.ClienteHTTP") as cliente_http,
+        ):
+            main.main()
+        cliente_http.assert_called_once_with(timeout_segundos=8, max_intentos=4)
+
     def test_una_sola_sesion_http_y_se_cierra_siempre(self) -> None:
-        configuracion = Configuracion("clavedeprueba1234567890", "Nacimiento")
         # None = el menú termina normal (opción 0)
         for final in (None, KeyboardInterrupt(), RuntimeError()):
             with (
                 self.subTest(final=type(final).__name__),
-                patch("main.Configuracion.cargar", return_value=configuracion),
+                patch("main.Configuracion.cargar", return_value=CONFIGURACION),
                 patch("main.ConexionDB"),
                 patch("main.armar_servicios"),
                 patch("main.iniciar_menu_principal") as menu,

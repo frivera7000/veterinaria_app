@@ -3,6 +3,7 @@ from models.propietario import Propietario
 from models.veterinario import Veterinario
 from models.especialidad import Especialidad
 from models.especie import Especie
+from models.raza import Raza
 from models.mascota import Mascota
 from models.estadoconsulta import EstadoConsulta
 from models.medicamento import Medicamento
@@ -19,6 +20,7 @@ __all__ = [
     "Veterinario",
     "Especialidad",
     "Especie",
+    "Raza",
     "Mascota",
     "EstadoConsulta",
     "Medicamento",

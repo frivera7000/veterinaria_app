@@ -12,6 +12,8 @@ Reglas:
 2. Si no, se pide a internet y lo nuevo se guarda como respaldo.
 3. Si internet falla, se usa el último guardado y se avisa (degradación
    elegante). Si tampoco hay uno guardado, ServicioExternoError.
+4. La BD aquí es solo una copia: si falla al leer o guardar, el dólar que
+   llegó de internet se muestra igual.
 """
 
 from collections.abc import Callable
@@ -20,7 +22,11 @@ from datetime import date
 
 from clientes import MindicadorCliente
 from dao import DivisaDAO
-from exceptions import ElementoNoEncontradoError, ServicioExternoError
+from exceptions import (
+    ElementoNoEncontradoError,
+    PersistenciaError,
+    ServicioExternoError,
+)
 from models import Divisa
 
 
@@ -67,8 +73,8 @@ class DolarService:
             guardado = self._leer_guardado()
             if guardado.fecha >= self.__hoy():
                 return DolarObtenido(guardado)
-        except ElementoNoEncontradoError:
-            pass  # la primera vez no hay ninguno: se pide a internet
+        except (ElementoNoEncontradoError, PersistenciaError):
+            pass  # no hay ninguno (primera vez) o la BD falló: a internet
         return self.actualizar_dolar()
 
     def actualizar_dolar(self) -> DolarObtenido:
@@ -81,8 +87,13 @@ class DolarService:
             return self._usar_respaldo(error)
         # El DAO no deja que uno más viejo pise al guardado: lo que queda en la
         # BD es siempre el más reciente de los dos
-        self.__divisa_dao.guardar(nuevo)
-        return DolarObtenido(self._leer_guardado())
+        try:
+            self.__divisa_dao.guardar(nuevo)
+            return DolarObtenido(self._leer_guardado())
+        except PersistenciaError:
+            # Sin aviso: el valor es bueno, solo faltó la copia (si la BD está
+            # mala, lo muestra la auditoría)
+            return DolarObtenido(nuevo)
 
     def _usar_respaldo(self, falla: ServicioExternoError) -> DolarObtenido:
         """Regla 3: mejor un valor con fecha que nada; si no hay, el error."""
@@ -91,6 +102,10 @@ class DolarService:
         except ElementoNoEncontradoError:
             raise ServicioExternoError(
                 f"{falla} Tampoco hay un valor guardado para mostrar."
+            ) from falla
+        except PersistenciaError:
+            raise ServicioExternoError(
+                f"{falla} Tampoco se pudo leer el valor guardado."
             ) from falla
         return DolarObtenido(guardado, es_respaldo=True, motivo=str(falla))
 

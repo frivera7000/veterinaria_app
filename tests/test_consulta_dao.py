@@ -23,6 +23,7 @@ from dao import (
     MascotaDAO,
     MedicamentoDAO,
     PropietarioDAO,
+    RazaDAO,
     VeterinarioDAO,
 )
 from exceptions import (
@@ -60,12 +61,17 @@ class BaseConsultaDAO(unittest.TestCase):
         especies = EspecieDAO(self.conexion)
         especies.cargar_catalogo(CatalogoService.crear_catalogo_especies())
         perro = especies.obtener_por_id_estricto(PERRO)
+        razas = RazaDAO(self.conexion)
+        razas.cargar_catalogo(CatalogoService.crear_catalogo_razas())
 
         ana = PropietarioDAO(self.conexion).insertar(
             "12345678-5", "Ana", "Pérez", "912345678", "Los Ángeles"
         )
         self.firulais = MascotaDAO(self.conexion).insertar(
-            ana.id_propietario, "Firulais", date(2020, 1, 1), perro
+            ana.id_propietario,
+            "Firulais",
+            date(2020, 1, 1),
+            razas.obtener_por_id_estricto(PERRO),
         )
 
         self.veterinarios = VeterinarioDAO(self.conexion)
@@ -312,7 +318,7 @@ class TestFiltrosEnLaBD(BaseConsultaDAO):
             "11111111-1", "Pedro", "Rojas", "987654321", "Talca"
         )
         self.rocky = MascotaDAO(self.conexion).insertar(
-            pedro.id_propietario, "Rocky", date(2021, 5, 5), self.firulais.especie
+            pedro.id_propietario, "Rocky", date(2021, 5, 5), self.firulais.raza
         )
         self.id_pedro = pedro.id_propietario
 

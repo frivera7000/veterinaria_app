@@ -19,7 +19,11 @@ from models import Clima, Mascota, Propietario
 from services import AlertasClima, ClimaService
 from utils import formatear_decimal
 from utils.utilidades import ANCHO_PANTALLA, FORMATO_FECHA
-from utils.mensajes import RECOMENDACIONES_CALOR, RECOMENDACIONES_FRIO
+from utils.mensajes import (
+    RAZA_NO_REGISTRADA,
+    RECOMENDACIONES_CALOR,
+    RECOMENDACIONES_FRIO,
+)
 
 
 def texto_temperatura(grados: Decimal) -> str:
@@ -106,22 +110,18 @@ def mostrar_alertas(alertas: AlertasClima) -> None:
         print(" [OK] Sin alertas climáticas para sus pacientes.")
         return
     clima = alertas.clima
-    if alertas.posibles_braquicefalos:
-        nombres = unir_nombres([m.nombre for m in alertas.posibles_braquicefalos])
-        verbo = "es" if len(alertas.posibles_braquicefalos) == 1 else "son"
-        # "Si ... es/son": aún no sabemos la raza (se decide con la API 3)
+    if alertas.riesgo_calor:
         mostrar_alerta(
             "RIESGO DE GOLPE DE CALOR",
             f"La temperatura en {clima.comuna} supera los {clima.UMBRAL_CALOR}°C. "
-            f"Si {nombres} {verbo} de raza braquicéfala como bulldog, pug o "
-            "persa, tener especial consideración:",
+            "Tener especial consideración con:",
             RECOMENDACIONES_CALOR,
+            [texto_riesgo_calor(m) for m in alertas.riesgo_calor],
         )
     if alertas.geriatricos:
-        if alertas.posibles_braquicefalos:
+        if alertas.riesgo_calor:
             print()  # separa las dos alertas
-        # "y": aquí SÍ sabemos que lo son (la edad está en la BD)
-        nombres = unir_nombres([con_edad(m) for m in alertas.geriatricos], "y")
+        nombres = unir_nombres([con_edad(m) for m in alertas.geriatricos])
         sujeto = (
             "es paciente geriátrico"
             if len(alertas.geriatricos) == 1
@@ -136,8 +136,22 @@ def mostrar_alertas(alertas: AlertasClima) -> None:
         )
 
 
-def mostrar_alerta(titulo: str, atencion: str, recomendaciones: Sequence[str]) -> None:
+def texto_riesgo_calor(mascota: Mascota) -> str:
+    """'Firulais: raza braquicéfala (PUG).' o, si no se sabe la raza, el
+    mensaje fijo."""
+    if mascota.raza.esta_especificada():
+        return f"{mascota.nombre}: raza braquicéfala ({mascota.raza.nombre_raza})."
+    return f"{mascota.nombre}: {RAZA_NO_REGISTRADA}"
+
+
+def mostrar_alerta(
+    titulo: str,
+    atencion: str,
+    recomendaciones: Sequence[str],
+    afectados: Sequence[str] = (),
+) -> None:
     """Una alerta con el formato del enunciado, cortada a 80 columnas.
+    'afectados' es opcional: una línea con guion por mascota.
 
     textwrap corta en palabras completas; subsequent_indent alinea las
     líneas que siguen bajo el texto (no bajo el número).
@@ -151,6 +165,15 @@ def mostrar_alerta(titulo: str, atencion: str, recomendaciones: Sequence[str]) -
             subsequent_indent=" ",
         )
     )
+    for texto in afectados:
+        print(
+            textwrap.fill(
+                f"- {texto}",
+                width=ANCHO_PANTALLA,
+                initial_indent="   ",
+                subsequent_indent="     ",
+            )
+        )
     for numero, texto in enumerate(recomendaciones, start=1):
         print(
             textwrap.fill(
@@ -162,11 +185,11 @@ def mostrar_alerta(titulo: str, atencion: str, recomendaciones: Sequence[str]) -
         )
 
 
-def unir_nombres(nombres: Sequence[str], conector: str = "o") -> str:
-    """['A'] -> 'A'; ['A', 'B'] -> 'A o B'; ['A', 'B', 'C'] -> 'A, B o C'."""
+def unir_nombres(nombres: Sequence[str]) -> str:
+    """['A'] -> 'A'; ['A', 'B'] -> 'A y B'; ['A', 'B', 'C'] -> 'A, B y C'."""
     if len(nombres) == 1:
         return nombres[0]
-    return f"{', '.join(nombres[:-1])} {conector} {nombres[-1]}"
+    return f"{', '.join(nombres[:-1])} y {nombres[-1]}"
 
 
 def con_edad(mascota: Mascota) -> str:

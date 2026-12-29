@@ -14,7 +14,11 @@ from pathlib import Path
 
 from dao import DivisaDAO
 from database import ConexionDB
-from exceptions import ElementoNoEncontradoError, PersistenciaError
+from exceptions import (
+    DatosInvalidosError,
+    ElementoNoEncontradoError,
+    PersistenciaError,
+)
 from main import crear_tablas
 from models import Divisa
 
@@ -65,6 +69,14 @@ class TestGuardarYLeer(BaseDivisaDAO):
         self.dao.guardar(dolar(exacto))
         self.assertEqual(self.leer().valor, Decimal(exacto))
 
+    def test_un_valor_en_notacion_cientifica_se_guarda_normal(self) -> None:
+        # str(Decimal("1.03E+3")) es "1.03E+3" y la tabla lo rechazaría
+        self.dao.guardar(dolar("1.03E+3"))
+        self.assertEqual(
+            self.ejecutar_sql("SELECT valor FROM DIVISA")[0]["valor"], "1030"
+        )
+        self.assertEqual(self.leer().valor, Decimal("1030"))
+
     def test_sin_nada_guardado_avisa(self) -> None:
         with self.assertRaises(ElementoNoEncontradoError):
             self.leer()
@@ -110,11 +122,19 @@ class TestSoloElUltimo(BaseDivisaDAO):
 class TestSeguridadYDatosDanados(BaseDivisaDAO):
     def test_codigos_raros_o_ataques_no_traen_nada(self) -> None:
         self.dao.guardar(dolar())
-        raros = ("' OR '1'='1", "dolar' --", "%", "", None, 1, True, ["dolar"])
+        raros = ("' OR '1'='1", "dolar' --", "%", "")
         for raro in raros:
             with self.subTest(codigo=raro):
                 with self.assertRaises(ElementoNoEncontradoError):
+                    self.dao.obtener_por_codigo_estricto(raro)
+
+    def test_un_codigo_que_no_es_texto_dice_cual_es_el_problema(self) -> None:
+        self.dao.guardar(dolar())
+        for raro in (None, 1, True, ["dolar"], b"dolar"):
+            with self.subTest(codigo=raro):
+                with self.assertRaises(DatosInvalidosError) as error:
                     self.dao.obtener_por_codigo_estricto(raro)  # type: ignore
+                self.assertIn("debe ser texto", str(error.exception))
 
     def test_la_tabla_rechaza_datos_malos_escritos_a_mano(self) -> None:
         # 2a barrera: aunque alguien se salte el programa, la BD no los acepta
@@ -123,6 +143,11 @@ class TestSeguridadYDatosDanados(BaseDivisaDAO):
             ("dolar/uf", "1034.97", "2026-12-01"),  # símbolo
             ("", "1034.97", "2026-12-01"),  # vacío
             ("dolar", "abc", "2026-12-01"),  # no es número
+            ("dolar", "1034,97", "2026-12-01"),  # coma: CAST da 1034
+            ("dolar", "100abc", "2026-12-01"),  # CAST da 100
+            ("dolar", "1.034.97", "2026-12-01"),  # dos puntos
+            ("dolar", "1e3", "2026-12-01"),
+            ("dolar", "", "2026-12-01"),
             ("dolar", "0", "2026-12-01"),
             ("dolar", "-5", "2026-12-01"),
             ("dolar", "1034.97", "2026-02-31"),  # fecha imposible
@@ -140,8 +165,8 @@ class TestSeguridadYDatosDanados(BaseDivisaDAO):
         # Pasan los CHECK pero el modelo los rechaza al leer: PersistenciaError
         # (mensaje claro), nunca un error que cierre el programa
         danados = [
-            ("1034,97", "Dólar"),  # coma: CAST da 1034, Decimal no lo entiende
-            ("1e9", "Dólar"),  # sobre el tope
+            ("5\0abc", "Dólar"),  # GLOB y CAST paran en el carácter nulo
+            ("1000000000", "Dólar"),  # sobre el tope
             ("1034.97", "12345"),  # nombre sin letras
         ]
         for valor, nombre in danados:

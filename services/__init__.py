@@ -12,6 +12,7 @@ from services.feriado_service import FeriadoService
 from services.mascota_service import MascotaService
 from services.propietario_service import PropietarioService
 from services.servicios_clinica import ServiciosClinica
+from services.servicios_externos import ServiciosExternos
 from services.veterinario_service import VeterinarioService
 
 __all__ = [
@@ -30,5 +31,6 @@ __all__ = [
     "PropietarioService",
     "ResultadoAuditoria",
     "ServiciosClinica",
+    "ServiciosExternos",
     "VeterinarioService",
 ]

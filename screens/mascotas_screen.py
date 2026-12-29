@@ -1,9 +1,10 @@
 """
-Pantalla de MASCOTAS: el dueño se elige por RUT y la especie del catálogo.
+Pantalla de MASCOTAS: el dueño se elige por RUT; la especie y la raza, del
+catálogo.
 """
 
 from exceptions import VetCareError
-from models import Mascota
+from models import Mascota, Raza
 from services import CatalogoService, MascotaService, PropietarioService
 from screens.veterinarios_screen import mostrar_catalogo_especies
 from utils import (
@@ -38,7 +39,7 @@ def mostrar_menu_mascotas() -> None:
     print("1. Listar mascotas")
     print("2. Registrar mascota")
     print("3. Ver ficha de una mascota")
-    print("4. Editar mascota (nombre, fecha, especie)")
+    print("4. Editar mascota (nombre, fecha, especie, raza)")
     print("5. Eliminar mascota (solo sin consultas)")
     print("6. Cambiar edad geriátrica de una especie")
     print(VOLVER_MENU_PRINCIPAL)
@@ -62,6 +63,48 @@ def texto_edad(mascota: Mascota) -> str:
     return texto
 
 
+def texto_especie(mascota: Mascota) -> str:
+    """'PERRO, PUG', o solo 'PERRO' si no se sabe la raza."""
+    especie = mascota.especie.nombre_especie
+    if not mascota.raza.esta_especificada():
+        return especie
+    return f"{especie}, {mascota.raza.nombre_raza}"
+
+
+def pedir_raza(
+    catalogo: CatalogoService, id_especie: int, actual: Raza | None = None
+) -> Raza:
+    """Lista numerada de razas de esa especie; 0 = no se sabe. Con 'actual',
+    Enter la mantiene. Si la especie no tiene razas (conejo...), no pregunta."""
+    # Sin razas o especie inexistente: esto entrega la única que hay o lanza
+    no_especificada = catalogo.obtener_raza_no_especificada(id_especie)
+    razas = [r for r in catalogo.listar_razas_de(id_especie) if r.esta_especificada()]
+    if not razas:
+        return no_especificada
+
+    print(f"\nRazas de {no_especificada.especie.nombre_especie}:")
+    print("    0. No se sabe / no está en la lista")
+    # En 2 columnas: 23 razas de perro no caben hacia abajo
+    mitad = (len(razas) + 1) // 2
+    for fila in range(mitad):
+        celdas = [
+            f"{numero + 1:>5}. {razas[numero].nombre_raza:<28}"
+            for numero in (fila, fila + mitad)
+            if numero < len(razas)
+        ]
+        print("".join(celdas).rstrip())
+
+    # El número en la lista, no el ID: se escribe 3 y no 103
+    opciones = [no_especificada, *razas]
+    if actual is None:
+        return opciones[pedir_opcion("Número de raza: ", 0, len(razas))]
+    ids = [r.id_raza for r in opciones]
+    numero_actual = ids.index(actual.id_raza)
+    print(f"Raza actual: {numero_actual}. {actual.nombre_raza}")
+    numero = pedir_opcion("Número de raza", 0, len(razas), numero_actual)
+    return opciones[numero]
+
+
 # ----------------------------------------------------------------------
 # SUBFLUJOS (uno por opción del menú)
 # ----------------------------------------------------------------------
@@ -77,7 +120,7 @@ def subflujo_listar(propietarios: PropietarioService) -> None:
         print(f"\nDueño: {p.nombre_completo} (RUT {p.rut})")
         for m in p.mascotas:
             print(
-                f"   [ID {m.id_mascota}] {m.nombre} - {m.especie.nombre_especie} - "
+                f"   [ID {m.id_mascota}] {m.nombre} - {texto_especie(m)} - "
                 f"{texto_edad(m)}"
             )
     if not hay_mascotas:
@@ -90,7 +133,7 @@ def subflujo_registrar(
     catalogo: CatalogoService,
     propietarios: PropietarioService,
 ) -> None:
-    """Opción 2: dueño por RUT, luego nombre, especie y nacimiento."""
+    """Opción 2: dueño por RUT, luego nombre, especie, raza y nacimiento."""
     mostrar_titulo(SECCION, "Registrar mascota")
 
     # 1. Primero el dueño: si no existe, no se pide lo demás
@@ -107,17 +150,17 @@ def subflujo_registrar(
     nombre = pedir_texto("\nNombre de la mascota: ")
     mostrar_catalogo_especies(catalogo)  # reutilizado de veterinarios (DRY)
     id_especie = pedir_entero("Número de especie: ")
-    fecha_nacimiento = pedir_fecha("Fecha de nacimiento (DD-MM-AAAA): ")
-
     try:
+        raza = pedir_raza(catalogo, id_especie)  # lanza si la especie no existe
+        fecha_nacimiento = pedir_fecha("\nFecha de nacimiento (DD-MM-AAAA): ")
         mascota = servicio.registrar_mascota(
-            nombre, fecha_nacimiento, id_especie, propietario.id_propietario
+            nombre, fecha_nacimiento, raza.id_raza, propietario.id_propietario
         )
     except VetCareError as error:
         mostrar_error_negocio(error)
     else:
         print(
-            f"\n[OK] Mascota '{mascota.nombre}' ({mascota.especie.nombre_especie}) "
+            f"\n[OK] Mascota '{mascota.nombre}' ({texto_especie(mascota)}) "
             f"registrada con ID {mascota.id_mascota}. Edad: {texto_edad(mascota)}."
         )
     pausar()
@@ -135,6 +178,7 @@ def subflujo_ver_ficha(servicio: MascotaService) -> None:
         print(f"\nID           : {mascota.id_mascota}")
         print(f"Nombre       : {mascota.nombre}")
         print(f"Especie      : {mascota.especie.nombre_especie}")
+        print(f"Raza         : {mascota.raza.nombre_raza}")
         print(f"Nacimiento   : {formatear_fecha(mascota.fecha_nacimiento)}")
         print(f"Edad         : {texto_edad(mascota)}")
 
@@ -160,7 +204,7 @@ def elegir_mascota(servicio: MascotaService) -> Mascota | None:
 
 
 def subflujo_editar(servicio: MascotaService, catalogo: CatalogoService) -> None:
-    """Opción 4: edita nombre, fecha y (sin consultas) especie."""
+    """Opción 4: edita nombre, fecha, raza y (sin consultas) especie."""
     mostrar_titulo(SECCION, "Editar mascota")
     mascota = elegir_mascota(servicio)
     if mascota is None:
@@ -168,7 +212,7 @@ def subflujo_editar(servicio: MascotaService, catalogo: CatalogoService) -> None
         return
     id_mascota = mascota.id_mascota
 
-    print(f"\n{mascota.nombre} ({mascota.especie.nombre_especie})")
+    print(f"\n{mascota.nombre} ({texto_especie(mascota)})")
     print(INDICACION_EDITAR)
     nombre = pedir_texto("Nombre", mascota.nombre)
     fecha_nacimiento = pedir_fecha(
@@ -183,15 +227,20 @@ def subflujo_editar(servicio: MascotaService, catalogo: CatalogoService) -> None
         id_especie = pedir_entero("Número de especie", id_especie)
 
     try:
+        # Al cambiar de especie, la raza anterior ya no sirve de "actual"
+        misma_especie = id_especie == mascota.especie.id_especie
+        raza = pedir_raza(
+            catalogo, id_especie, mascota.raza if misma_especie else None
+        )
         actualizada = servicio.actualizar_mascota(
-            id_mascota, nombre, fecha_nacimiento, id_especie
+            id_mascota, nombre, fecha_nacimiento, raza.id_raza
         )
     except VetCareError as error:
         mostrar_error_negocio(error)
     else:
         print(
             f"\n{DATOS_GUARDADOS} {actualizada.nombre} "
-            f"({actualizada.especie.nombre_especie}), {texto_edad(actualizada)}."
+            f"({texto_especie(actualizada)}), {texto_edad(actualizada)}."
         )
     pausar()
 
@@ -205,7 +254,7 @@ def subflujo_eliminar(servicio: MascotaService) -> None:
         return
     id_mascota = mascota.id_mascota
 
-    print(f"\nMascota: {mascota.nombre} ({mascota.especie.nombre_especie})")
+    print(f"\nMascota: {mascota.nombre} ({texto_especie(mascota)})")
     print("Solo se puede eliminar si no tiene consultas (historial clínico).")
     if not pedir_confirmacion("¿Eliminarla? No se puede deshacer"):
         print("\n" + NO_SE_ELIMINO)

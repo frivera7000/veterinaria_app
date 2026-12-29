@@ -10,6 +10,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from dotenv import dotenv_values
@@ -114,6 +115,49 @@ class TestFailFast(BaseConfiguracion):
         self.assertTrue(issubclass(ConfiguracionError, VetCareError))
 
 
+class TestTiemposDeEspera(BaseConfiguracion):
+    """Timeout e intentos: opcionales, pero si están deben ser válidos."""
+
+    BASE = f"WEATHER_API_KEY={CLAVE_VALIDA}\nVETCARE_COMUNA_SUCURSAL=Nacimiento\n"
+
+    def test_si_faltan_o_estan_vacios_usa_los_de_siempre(self) -> None:
+        vacios = "VETCARE_TIMEOUT_SEGUNDOS=\nVETCARE_MAX_INTENTOS= \n"
+        for extra in ("", vacios):
+            with self.subTest(extra=extra):
+                config = self.cargar(self.BASE + extra)
+                self.assertEqual((config.timeout_segundos, config.max_intentos), (3, 2))
+
+    def test_lee_los_del_archivo_hasta_el_maximo(self) -> None:
+        config = self.cargar(
+            self.BASE + "VETCARE_TIMEOUT_SEGUNDOS=30\nVETCARE_MAX_INTENTOS=5\n"
+        )
+        self.assertEqual((config.timeout_segundos, config.max_intentos), (30, 5))
+
+    def test_mal_escritos_no_parte_y_dice_cual(self) -> None:
+        for variable, pasado in (
+            ("VETCARE_TIMEOUT_SEGUNDOS", "31"),
+            ("VETCARE_MAX_INTENTOS", "6"),
+        ):
+            for valor in ("abc", "0", "-3", "2.5", "1_0", "٣", "9" * 5000, pasado):
+                with self.subTest(variable=variable, valor=valor[:10]):
+                    # load_dotenv deja puestas las variables de la vuelta anterior
+                    os.environ.clear()
+                    self.assertFallaCon(f"{self.BASE}{variable}={valor}\n", variable)
+
+    def test_crearla_directo_tambien_valida(self) -> None:
+        casos: tuple[tuple[Any, Any], ...] = (
+            (31, 2),
+            (3, 6),
+            (0, 2),
+            (3, True),
+            ("3", 2),
+        )
+        for timeout, intentos in casos:
+            with self.subTest(timeout=timeout, intentos=intentos):
+                with self.assertRaises(ConfiguracionError):
+                    Configuracion(CLAVE_VALIDA, "Nacimiento", timeout, intentos)
+
+
 class TestProteccionDeLaClave(BaseConfiguracion):
     def test_la_clave_no_aparece_al_imprimir(self) -> None:
         config = Configuracion(CLAVE_VALIDA, "Nacimiento")
@@ -138,8 +182,16 @@ class TestPlantillaEnvExample(unittest.TestCase):
 
     def test_tiene_las_variables_y_la_clave_vacia(self) -> None:
         valores = dotenv_values(RAIZ_PROYECTO / ".env.example", encoding="utf-8")
-        self.assertEqual(set(valores), {"WEATHER_API_KEY", "VETCARE_COMUNA_SUCURSAL"})
-        self.assertEqual(valores["WEATHER_API_KEY"], "")
+        self.assertEqual(
+            valores,
+            {
+                "WEATHER_API_KEY": "",
+                "VETCARE_COMUNA_SUCURSAL": "Los Ángeles",
+                # Los mismos valores por defecto del programa
+                "VETCARE_TIMEOUT_SEGUNDOS": "3",
+                "VETCARE_MAX_INTENTOS": "2",
+            },
+        )
 
     def test_gitignore_excluye_el_env(self) -> None:
         lineas = (RAIZ_PROYECTO / ".gitignore").read_text(encoding="utf-8").split()

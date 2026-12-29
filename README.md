@@ -127,7 +127,7 @@ necesidad queda cubierta por al menos un requerimiento.
 | RF-15 | Atención y receta | Al iniciar la atención, el sistema debe registrar el diagnóstico una sola vez y pasar la consulta a EN_ATENCION; solo en ese estado se pueden agregar, modificar o quitar medicamentos de la receta. | **Booleano:** `test_registrar_detalle_inicia_la_atencion`, `test_detalle_se_registra_una_sola_vez`, `test_no_se_receta_en_consulta_agendada` y `test_tabla_completa_de_transiciones`. | Alta | `Consulta`, `DetalleConsulta`, `RecetaMedica`, `EstadoConsulta`, `ConsultaService` |
 | RF-16 | Gestión de stock | Al completar una consulta, el sistema debe descontar el stock de todas las recetas en **una sola transacción SQL**; si falta stock de un medicamento, debe abortar sin descontar ninguno e indicar qué falta. | **Numérico:** `test_completar_descuenta_stock`: con stock 10 y 4, al recetar 3 y 1 el stock queda en **7 y 3**; `test_sin_stock_no_completa_ni_descuenta_nada`: al pedir 50 con stock 10, el error dice "AMOXICILINA (se piden 50, hay 10)" y los stocks siguen en (10, 4). | Alta | `Consulta.medicamentos_sin_stock`, `ConsultaService.finalizar_consulta`, `ConsultaDAO.completar` |
 | RF-17 | Facturación de la consulta | Al calcular el costo de una consulta, el sistema debe sumar el valor de la atención más los medicamentos recetados y, al completarla, congelar el precio cobrado. | **Numérico:** `test_costo_total_consulta`: 20.000 + 2 × 5.000 + 1 × 3.000 = **$33.000**; `test_precio_queda_congelado_al_completar`: si después el precio sube a $9.000, el costo sigue en $30.000. | Alta | `Consulta.calcular_costo_total_consulta`, `RecetaMedica`, `ConsultaService` |
-| RF-18 | Monitoreo climático y alertas (API 2) | Al ver la ficha de un propietario, el sistema debe consultar el clima de su comuna en WeatherAPI; si la temperatura supera los 28 °C, debe alertar por sus perros y gatos (posibles braquicéfalos), y si baja de 8 °C o llueve, por sus mascotas geriátricas. | **Booleano / Condicional:** `test_calor_solo_alerta_perros_y_gatos` (31,2 °C → alerta a Firulais y Michi), `test_frio_alerta_geriatricos_de_cualquier_especie` (6 °C → perro de 12 años y conejo de 6) y `test_clima_normal_no_alerta`. | Media | `Clima`, `WeatherApiCliente`, `ClimaService.revisar_clima_de`, `clima_screen.py` |
+| RF-18 | Monitoreo climático y alertas (API 2) | Al ver la ficha de un propietario, el sistema debe consultar el clima de su comuna en WeatherAPI; si la temperatura supera los 28 °C, debe alertar por sus mascotas de raza braquicéfala y por sus perros y gatos sin raza registrada, y si baja de 8 °C o llueve, por sus mascotas geriátricas. | **Booleano / Condicional:** `test_calor_segun_la_raza_registrada` (31,2 °C → alerta al pug, al persa y al gato sin raza; no al labrador), `test_frio_alerta_geriatricos_de_cualquier_especie` (6 °C → perro de 12 años y conejo de 6) y `test_clima_normal_no_alerta`. | Media | `Clima`, `WeatherApiCliente`, `ClimaService.revisar_clima_de`, `clima_screen.py` |
 | RF-19 | Auditoría de conectividad | Al elegir la opción 4 del menú, el sistema debe revisar la BD y las 3 APIs y mostrar si están disponibles y su tiempo de respuesta; si una falla, debe seguir revisando las demás. | **Booleano:** `test_una_falla_no_detiene_las_demas` (3 de 4 operativas) y `test_todas_las_apis_caidas` (la BD sigue disponible: 1 de 4). | Baja | `AuditoriaService`, `ConexionDB.revisar_integridad`, `auditoria_screen.py` |
 
 ### Requerimientos No Funcionales (FURPS+)
@@ -150,11 +150,11 @@ cifra o una condición que se puede comprobar, no un adjetivo como "rápido" o
 | | RNF-R02 | **Concurrencia:** dos ventanas abiertas no deben poder despachar el mismo stock (sin "actualización perdida"). | `stock = stock - ? WHERE stock >= ?`. `test_otra_ventana_no_puede_despachar_el_stock_que_ya_salio`. |
 | | RNF-R03 | **Tolerancia a fallas de red:** solo se reintentan las fallas pasajeras (timeout, sin conexión, 429 y 5xx), con una pausa que se duplica; si una API cae, el sistema debe seguir funcionando (respaldo del dólar, clima "no disponible", agenda con aviso). | `ClienteHTTP`, servicios de las APIs. `test_falla_pasajera_y_luego_responde`, `test_pausa_crece_al_doble`, `test_errores_4xx_no_se_reintentan`, `test_una_falla_no_detiene_las_demas`. |
 | | RNF-R04 | **Integridad de la BD:** claves foráneas activadas, tablas `STRICT` con `CHECK` y `UNIQUE` como segunda barrera. | `ConexionDB`, cada DAO. `test_llaves_foraneas_activadas`, `test_fk_rechaza_hijo_con_padre_inexistente`, `test_bd_con_una_pagina_danada_responde_false`. |
-| **P — Rendimiento** | RNF-P01 | Cada petición a una API debe tener un **timeout de 3 s**, **máximo 2 intentos**, un **plazo total de 10 s** para recibir la respuesta y un tamaño **máximo de 1 MB**. | `main.py` (`ClienteHTTP(timeout_segundos=3, max_intentos=2)`), `ClienteHTTP`. `test_h07_respuesta_que_llega_de_a_poco_se_corta`, `test_h03_respuesta_demasiado_grande_se_corta`. |
+| **P — Rendimiento** | RNF-P01 | Cada petición a una API debe tener un **timeout de 3 s** y **máximo 2 intentos** (ajustables en el `.env`), un **plazo total de 3 veces el timeout** (9 s) para recibir la respuesta y un tamaño **máximo de 1 MB**. | `Configuracion` (valores por defecto y máximos), `ClienteHTTP`. `test_h07_respuesta_que_llega_de_a_poco_se_corta`, `test_h03_respuesta_demasiado_grande_se_corta`. |
 | | RNF-P02 | Listar propietarios con sus mascotas y consultas debe usar una **cantidad fija** de consultas SQL, sin importar cuántos registros haya (sin problema N+1). | `PropietarioService`, DAO con `JOIN` y `json_each`. `test_listar_propietarios_no_tiene_problema_n_mas_1`. |
 | | RNF-P03 | Las APIs solo deben consultarse cuando hace falta: si el dólar guardado es de hoy, no se va a internet; los feriados de cada año se piden una sola vez. | `DolarService`, `FeriadoService`. `test_si_el_guardado_es_de_hoy_no_va_a_internet`, `test_cada_anio_se_pide_una_sola_vez`. |
 | **S — Soporte** (mantenibilidad) | RNF-S01 | El código debe separarse en capas (`screens` → `services` → `dao` → `database`, con `models` y `clientes`), con 6 servicios por tema y un DAO por tabla principal. | Sección 1 y 5 de este README; diagramas de la sección 6. |
-| | RNF-S02 | El sistema debe tener pruebas automáticas que pasen al 100 %: **720 tests** con `unittest` (~50 s), comprobados con pruebas de mutación. | `py -m unittest -v`; evidencia en `tests/image/`. |
+| | RNF-S02 | El sistema debe tener pruebas automáticas que pasen al 100 %: **769 tests** con `unittest` (~50 s), comprobados con pruebas de mutación. | `py -m unittest -v`; evidencia en `tests/image/`. |
 | | RNF-S03 | Las dependencias deben estar revisadas y sin vulnerabilidades conocidas (CWE-1104). | `pip-audit` sin hallazgos; hallazgo #6 de `audit/informe_auditoria_ia.md`. |
 | **+ Restricciones** | RNF-+01 | **Diseño:** POO pura en Python 3.11 o superior (probado con 3.14), con tipado estático moderno (`list[...]`, `X \| None`) revisado por Pylance. | `models/`, `services/`; sección 4. |
 | | RNF-+02 | **Implementación:** solo dos librerías externas, `requests` y `python-dotenv`; acceso a datos con `sqlite3` directo, sin ORM. | `requirements.txt`, `dao/`. |
@@ -171,7 +171,7 @@ detalle en la sección 10).
 |---|---|---|---|
 | **Criterios de aceptación vagos:** la primera versión de los RF decía, por ejemplo, "el sistema debe permitir registrar propietarios validando el RUT". | No es verificable ni cuantificable: no dice qué casos se rechazan ni qué pasa con la BD si falla. | Cada RF se reescribió con su condición de error y un criterio de medición atado a un test con valores exactos. | Tabla de RF (RF-01 a RF-19). |
 | **Omisión de restricciones técnicas:** el ejemplo "seguro" de consumo de APIs imprimía el error de `requests` al fallar la conexión. | Solo cubre el camino feliz: el mensaje de `ConnectionError` incluye la URL con `?key=...`, por lo que se filtra la clave (CWE-532/209). | `ClienteHTTP` nunca muestra los mensajes de `requests` y la clave solo se carga desde `.env`. | `test_la_clave_no_aparece_en_los_mensajes_de_error`. |
-| **Supuesto sin probar:** "con `timeout=5` la petición nunca demora más de 5 segundos". | El `timeout` de `requests` vale por cada lectura, no por la respuesta completa: un servidor de prueba que enviaba la respuesta de a poco tardó 4 s con `timeout=1`. | Plazo total de 10 s medido con `time.monotonic()` (hallazgo #7 de la auditoría). | `test_h07_respuesta_que_llega_de_a_poco_se_corta`. |
+| **Supuesto sin probar:** "con `timeout=5` la petición nunca demora más de 5 segundos". | El `timeout` de `requests` vale por cada lectura, no por la respuesta completa: un servidor de prueba que enviaba la respuesta de a poco tardó 4 s con `timeout=1`. | Plazo total (timeout × 3) medido con `time.monotonic()` (hallazgo #7 de la auditoría). | `test_h07_respuesta_que_llega_de_a_poco_se_corta`. |
 | **Validación débil de datos externos:** leer la fecha de una API con `texto[:10]` o con `datetime.fromisoformat`. | Deja pasar fechas con basura al final y formatos como `"20261225"` o `"2026-W52-5"`. | Se exige primero el formato `AAAA-MM-DD` con una expresión regular y después se convierte. | `test_fecha_con_otro_formato_o_imposible` (feriados) y `test_fecha_invalida` (dólar). |
 | **Atajo de SQL:** `INSERT OR IGNORE` para cargar los catálogos. | Se probó que se salta en silencio una fila que rompe un `CHECK`. | `ON CONFLICT (id) DO NOTHING`, que solo ignora el ID repetido. | `test_dato_invalido_en_el_catalogo_no_se_salta_en_silencio`. |
 | **BPMN monolítico:** la IA describe el flujo como una sola secuencia, sin decir qué rol ejecuta cada tarea. | No se distinguen los carriles (*lanes*) de responsabilidad. | Un carril por rol que ejecuta tareas en ese proceso; el Tutor y las APIs como pools externos; sin carriles vacíos. Los procesos de atención (Consultas) y de ficha (Propietarios) incluyen los 4 roles: **Tutor**, **Recepcionista**, **Veterinario** y **Sistema**. | Archivos `docs/bpmn/01_…` a `08_….drawio`. |
@@ -190,7 +190,7 @@ El proyecto se desarrolló con un enfoque **ágil (Scrum + tablero Kanban en Tre
 | **Product Owner** | Fernando Rivera | Levantó y priorizó los requerimientos: 19 RF con prioridad Alta, Media o Baja, RNF con FURPS+ y 10 historias de usuario con criterios de aceptación atados a un test. Aceptó cada historia según esos criterios antes de pasarla a *Terminado*. Evidencia: tablas de esta sección, [Product Backlog](#product-backlog-historias-de-usuario) y [`docs/tablero_kanban/01_Product_Backlog/`](docs/tablero_kanban/01_Product_Backlog/). |
 | **Scrum Master** | Luis Torres | Organizó la planificación y la revisión de cada sprint y mantuvo el tablero de Trello al día (5 columnas, límite WIP de 2 en *In progress*). Toda tarjeta pasó por *Code review/Revision* antes de *Terminado*. Evidencia: [Tablero Kanban](#tablero-kanban-y-definición-de-terminado) y las capturas de `docs/tablero_kanban/01_Product_Backlog/` a `05_Terminado/`. |
 | **Developer** | Fernando Rivera y Luis Torres | Implementaron las historias en la arquitectura en capas ([sección 1](#1-arquitectura-del-proyecto)), según el diagrama [`docs/Diagrama_UML_clases.md`](docs/Diagrama_UML_clases.md). **Fernando:** HU-01, HU-02, HU-03, HU-05 y HU-06 (propietarios, veterinarios, mascotas, consultas, receta y cobro). **Luis:** HU-04, HU-07, HU-08, HU-09 y HU-10 (farmacia, `clientes/` de las 3 APIs, `config/` y auditoría de conectividad). |
-| **QA (aseguramiento de calidad)** | Luis Torres | Revisó que cada historia cumpliera la Definición de Terminado: **720 tests** en `tests/` al 100 % (incluye `test_seguridad_sqli.py`), pruebas de mutación, sesiones simuladas de consola, informe de auditoría SAST en [`audit/informe_auditoria_ia.md`](audit/informe_auditoria_ia.md) y `pip-audit` sin vulnerabilidades. |
+| **QA (aseguramiento de calidad)** | Luis Torres | Revisó que cada historia cumpliera la Definición de Terminado: **769 tests** en `tests/` al 100 % (incluye `test_seguridad_sqli.py`), pruebas de mutación, sesiones simuladas de consola, informe de auditoría SAST en [`audit/informe_auditoria_ia.md`](audit/informe_auditoria_ia.md) y `pip-audit` sin vulnerabilidades. |
 
 ### Tablero Kanban y Definición de Terminado
 
@@ -591,8 +591,9 @@ Cuando se aplique cada tarjeta, se actualizarán el código, sus tests, el
     son referenciales (se cobra en pesos), se calculan en memoria con 2
     decimales y nunca se guardan. Sin internet se usa el último valor
     guardado, avisando su fecha.
-16. **Alertas climáticas:** más de 28 °C → alerta de golpe de calor para los
-    perros y gatos del propietario (posibles braquicéfalos); menos de 8 °C o
+16. **Alertas climáticas:** más de 28 °C → alerta de golpe de calor para las
+    mascotas de raza braquicéfala y para los perros y gatos sin raza
+    registrada (con un mensaje que lo aclara); menos de 8 °C o
     lluvia → alerta para sus pacientes geriátricos de cualquier especie. Se
     usa la temperatura real, no la sensación térmica.
 17. **Consultas en feriados:** la opción 3 lista solo las consultas
@@ -710,10 +711,17 @@ Cuando se aplique cada tarjeta, se actualizarán el código, sus tests, el
   fallaría.
 - **Datos de demostración por los servicios**, no con SQL directo: pasan por
   las mismas validaciones que un usuario.
-- **Carpeta `clientes/` aparte de `services/`**: "hablar con internet"
-  (URL, JSON, reintentos) y "decidir qué hacer" (respaldo, a quién alertar)
-  son responsabilidades distintas. Si mañana cambia la API del clima, solo
-  cambia `WeatherApiCliente`; las reglas y las pantallas quedan iguales.
+- **Carpeta `clientes/` aparte de `services/`**: el enunciado no la pedía;
+  se agregó porque "hablar con internet" (URL, JSON, reintentos) y "decidir
+  qué hacer" (respaldo, a quién alertar) son responsabilidades distintas. Es
+  la misma separación que hay con la base de datos: un cliente es a una API
+  lo que un DAO es a SQLite. No repite al servicio: `MindicadorCliente` sabe
+  **cómo** se pide el dólar y `DolarService` decide **cuándo** pedirlo y qué
+  hacer si falla. Si mañana cambia la API del clima, solo cambia
+  `WeatherApiCliente`; las reglas y las pantallas quedan iguales.
+- **`ServiciosClinica` y `ServiciosExternos`** solo agrupan (sin lógica): el
+  menú recibe 2 objetos en vez de uno por servicio, y una API nueva no agrega
+  otro parámetro. Cada pantalla recibe **solo** los servicios que usa.
 - **Servicios aparte para el dólar y el clima** (no dentro de los servicios
   de la clínica): responsabilidad única; además las reglas de la clínica no
   tienen que saber que existe internet.
@@ -726,9 +734,13 @@ Cuando se aplique cada tarjeta, se actualizarán el código, sus tests, el
   siendo útil con su fecha a la vista, pero un clima viejo daría alertas
   equivocadas.
 - **Alerta de calor para perros y gatos**, no solo perros: hay razas de gato
-  braquicéfalas (persa, himalayo). Como aún no se guarda la raza, la alerta
-  nombra a las mascotas como **posibles** braquicéfalas ("si Firulais o Luna
-  son de raza braquicéfala...") en vez de afirmarlo.
+  braquicéfalas (persa, himalayo). Quién es braquicéfalo lo dice la **raza
+  guardada** (`RAZA.es_braquicefala`); si no se sabe la raza, la alerta lo
+  dice con un mensaje fijo en vez de afirmarlo o de callarlo.
+- **Raza como catálogo** (igual que las especies), no como texto libre: con
+  texto libre "pug" y "pugg" serían distintas y no se sabría cuál es
+  braquicéfala. Cada especie tiene su raza `NO ESPECIFICADA`, así una mascota
+  nunca queda con la raza vacía (`NULL`).
 - **Comunas como catálogo en el código**, no como tabla: son datos fijos que
   casi nunca cambian, y también los necesitan la configuración y el clima,
   que no usan la base de datos. Se aceptan las 346 y no solo las cercanas a
@@ -828,7 +840,7 @@ Diagrama: [`docs/bpmn/02_submenu_propietarios.drawio`](docs/bpmn/02_submenu_prop
 
 El flujo comienza cuando el tutor pregunta por su mascota, por Rut la recepcionista busca al propietario, si este no existe el proceso se termina, de no ser así muestra sus datos, sus mascotas y total facturado.
 
-Después el sistema pide a la API el clima de la comuna del tutor, en caso de no estar disponible se muestra la ficha igual, si responde, el sistema revisa si existe alguna alerta, Con más de 28 °C se alerta por los perros y gatos, que pueden ser de razas braquicéfalas sensibles al calor. Con menos de 8 °C o con lluvia se alerta por los pacientes geriátricos.
+Después el sistema pide a la API el clima de la comuna del tutor, en caso de no estar disponible se muestra la ficha igual, si responde, el sistema revisa si existe alguna alerta, Con más de 28 °C se alerta por las mascotas de razas braquicéfalas, sensibles al calor, y por los perros y gatos sin raza registrada. Con menos de 8 °C o con lluvia se alerta por los pacientes geriátricos.
 
 En caso de existir alguna, el sistema muestra en pantalla las mismas que son comunicadas por la recepcionista al propietario que luego el veterinario revisa las alertas e indica los cuidados profesionales según corresponda.
 
@@ -979,7 +991,7 @@ Cuando hay un valor el sistema lo muestra con fecha y si es un respaldo también
   y nunca habla con un DAO, con la base de datos ni con internet.
 - **Servicios (`services/`)**: las reglas de la clínica están repartidas en
   **seis servicios, uno por tema** (responsabilidad única): `CatalogoService`
-  (especies y especialidades), `PropietarioService` (incluye la facturación),
+  (especies, especialidades y razas), `PropietarioService` (incluye la facturación),
   `VeterinarioService` (regla de exóticos), `MascotaService`,
   `FarmaciaService` (inventario) y `ConsultaService` (agenda, receta, cobro y
   feriados). Importan los ayudantes de `services/ayudantes.py` y cada uno
@@ -991,7 +1003,7 @@ Cuando hay un valor el sistema lo muestra con fecha y si es un respaldo también
   `FeriadoService` son servicios **aparte** (responsabilidad única): deciden
   de dónde sale el dólar, a qué mascotas alertar según el clima y qué días
   son feriado. `AuditoriaService` revisa si la base de datos y las APIs
-  responden (opción 4).
+  responden (opción 4). `ServiciosExternos` agrupa estos cuatro.
 - **Clientes (`clientes/`)**: las únicas piezas que hablan con internet.
   `ClienteHTTP` hace las peticiones; `MindicadorCliente`, `WeatherApiCliente`
   y `FeriadosCliente` traducen el JSON de cada API a un objeto del dominio
@@ -1100,14 +1112,16 @@ internet, cuándo y con qué datos):
    envía ninguna petición.
 5. **Consumo acotado:** se consulta solo lo necesario (dólar guardado de hoy
    = no se pide; feriados una vez por año; clima del encabezado una vez al
-   iniciar), con máximo 2 intentos y pausa entre ellos.
+   iniciar), con máximo 2 intentos (ajustable en el `.env`) y pausa entre ellos.
 
 **Configuración (`.env`, fail-fast):** la clave de WeatherAPI
 (`WEATHER_API_KEY`) y la comuna de la sucursal (`VETCARE_COMUNA_SUCURSAL`)
 se leen del archivo `.env` con `python-dotenv`. Si falta un dato o está mal
 escrito, el programa **avisa y no inicia** (es mejor fallar al partir que a
 mitad de una atención). El `.env` **no se entrega**: se entrega
-`.env.example`, la plantilla sin clave.
+`.env.example`, la plantilla sin clave. Los tiempos de espera
+(`VETCARE_TIMEOUT_SEGUNDOS` y `VETCARE_MAX_INTENTOS`) son **opcionales**: si
+faltan se usan 3 s y 2 intentos, pero mal escritos tampoco dejan iniciar.
 
 **Mañas de WeatherAPI** (probadas con la API real):
 
@@ -1131,7 +1145,7 @@ del propietario afecta** (`revisar_clima_de(propietario)` devuelve un
 
 | Condición (temperatura real, no la sensación térmica) | Mascotas nombradas | Por qué |
 |---|---|---|
-| **Más de 28 °C** | Los **perros y gatos** del propietario, como "posibles" braquicéfalos | El enunciado habla de razas caninas, pero los gatos persa e himalayo también son braquicéfalos (hocico corto) y sufren el calor igual. VetCare aún no guarda la raza, por eso la alerta dice "**si** Firulais o Luna son de raza braquicéfala..." en vez de afirmarlo |
+| **Más de 28 °C** | Las de **raza braquicéfala** (`raza.es_braquicefala`) y los **perros y gatos sin raza registrada**, con un mensaje fijo que lo aclara | El enunciado habla de razas caninas, pero los gatos persa e himalayo también son braquicéfalos (hocico corto) y sufren el calor igual. Una raza conocida que no es braquicéfala (labrador, siamés...) no genera alerta |
 | **Menos de 8 °C o lluvia** | Los **pacientes geriátricos** de cualquier especie, con su edad | La edad geriátrica ya está en el catálogo de especies (perro desde 7 años, conejo desde 5...) |
 
 Si hay calor y lluvia el mismo día, salen las dos alertas. Ejemplo de la
@@ -1145,8 +1159,10 @@ ficha de un propietario de Los Ángeles un día de calor:
  Última medición      : 04-12-2026 15:30
 
  >>> ALERTA PREVENTIVA VETCARE: RIESGO DE GOLPE DE CALOR <<<
- ATENCIÓN: La temperatura en Los Ángeles supera los 28°C. Si Firulais o Luna son
- de raza braquicéfala como bulldog, pug o persa, tener especial consideración:
+ ATENCIÓN: La temperatura en Los Ángeles supera los 28°C. Tener especial
+ consideración con:
+   - Firulais: raza braquicéfala (BULLDOG FRANCES).
+   - Luna: raza no registrada. Si es bulldog, pug o persa, también.
  1. Prohibir paseos en asfalto caliente y ejercicio intenso entre 11:00 y 19:00
     hrs.
  2. Disponer de agua fresca permanente y lugares ventilados con sombra.
@@ -1370,7 +1386,7 @@ conn.execute(sql, (patron,))
 
 ### Cómo se comprueba
 
-`tests/test_seguridad_sqli.py` revisa **los 8 DAO** a la vez (los 7 de la
+`tests/test_seguridad_sqli.py` revisa **los 9 DAO** a la vez (los 8 de la
 clínica y `DivisaDAO`; este último se busca por código y no por ID, así que
 sus ataques están en `test_divisa_dao.py`):
 
@@ -1410,7 +1426,7 @@ sigue intacta.
 | **Solo `https://`** y **timeout** en toda petición | `ClienteHTTP` | Datos viajando sin cifrar (CWE-319); programa colgado esperando a un servidor |
 | **https y lista blanca de sitios, también después de redirigir**: se revisa cada paso y la dirección final, no solo la inicial | `ClienteHTTP._revisar_redirecciones` | Que una redirección lleve la consulta (y la clave) a `http://` sin cifrar (CWE-319; hallazgo #4 de la auditoría) |
 | **Tope de 1 MB por respuesta**, leída por partes (`stream=True` + `iter_content`), y conexión cerrada siempre | `ClienteHTTP._leer_json` | Que una respuesta gigante o comprimida agote la memoria (CWE-770; hallazgo #3) |
-| **Plazo total de 10 s para recibir una respuesta**, medido con `time.monotonic()` (el `timeout` de requests vale por cada lectura, no por toda la respuesta) | `ClienteHTTP._leer_json` | Que un servidor que envía la respuesta de a poco deje el menú congelado (CWE-400; hallazgo #7) |
+| **Plazo total (timeout × 3, 9 s por defecto) para recibir una respuesta**, medido con `time.monotonic()` (el `timeout` de requests vale por cada lectura, no por toda la respuesta) | `ClienteHTTP._leer_json` | Que un servidor que envía la respuesta de a poco deje el menú congelado (CWE-400; hallazgo #7) |
 | **Dependencias revisadas con `pip-audit`** (sin vulnerabilidades conocidas, 07-12-2026) | `requirements.txt` | Usar una librería con una vulnerabilidad publicada (CWE-1104; hallazgo #6) |
 | **Parámetros de la URL con `params={}`** (requests los codifica) + **lista blanca** en lo que viaja en la URL (comuna: letras, espacio, `-`, `'`; código de divisa: `a-z` y `_`) | `ClienteHTTP`, `validar_comuna`, `Divisa` | *Inyección de parámetros*: una comuna `Temuco&key=otra` agregaría otro parámetro |
 | **Respuestas de las APIs validadas como entrada no confiable** (estructura, mapeo a mano sin asignación masiva, contenido validado por el modelo) | `clientes/` | Que una respuesta alterada o dañada meta datos inválidos al sistema |
@@ -1439,7 +1455,7 @@ cada hallazgo.
 | #4 | https solo en la dirección inicial (A02, CWE-319) | Baja | **Corregido** (https también al final) |
 | #5 | Datos personales sin cifrar en el `.db` (A02, CWE-312) | Baja | Aceptado: el `.db` entregado solo tiene datos de demostración (ficticios); mejora futura |
 | #6 | Dependencias sin escaneo de vulnerabilidades (A06, CWE-1104) | Baja | **Resuelto** (`pip-audit`, sin vulnerabilidades) |
-| #7 | Sin plazo total para recibir una respuesta lenta (A05, CWE-400) | Baja | **Corregido** (plazo total de 10 s) |
+| #7 | Sin plazo total para recibir una respuesta lenta (A05, CWE-400) | Baja | **Corregido** (plazo total de 3 veces el timeout) |
 
 No hubo hallazgos críticos ni altos. Después de las últimas correcciones
 se repitió la auditoría sobre el código que cambió (**re-auditoría del
@@ -1583,7 +1599,7 @@ VetCareError
 | `re` | RUT, email, unidades de medicamentos, código de divisa, clave de la API, fecha de un feriado |
 | `difflib` | "¿Quiso decir...?" con medicamentos y comunas parecidas |
 | `decimal` | Dólar, montos en USD y temperaturas exactos (`float` no lo es) |
-| `dataclasses` | Resultados inmutables: `DolarObtenido`, `AlertasClima`, `ConsultasEnFeriado`, `Configuracion`, `ServiciosClinica` |
+| `dataclasses` | Resultados inmutables: `DolarObtenido`, `AlertasClima`, `ConsultasEnFeriado`, `Configuracion`, `ServiciosClinica`, `ServiciosExternos` |
 | `unicodedata` | Comparar comunas sin tildes (`"Ñuñoa"` -> `"nunoa"`) |
 | `textwrap` | Cortar las alertas a 80 columnas sin partir palabras; acortar el motivo en la lista de feriados |
 | `time` | Pausa entre reintentos de una petición |
@@ -1658,6 +1674,7 @@ Sistema Veterinarias/
 │   ├── ayudantes.py             # Funciones comunes: traducción de errores, hidratación, listas de IDs
 │   ├── especie_dao.py           # ESPECIE
 │   ├── especialidad_dao.py      # ESPECIALIDAD
+│   ├── raza_dao.py              # RAZA
 │   ├── propietario_dao.py       # PROPIETARIO
 │   ├── veterinario_dao.py       # VETERINARIO + 2 tablas intermedias
 │   ├── mascota_dao.py           # MASCOTA
@@ -1668,13 +1685,14 @@ Sistema Veterinarias/
 ├── services/
 │   ├── __init__.py
 │   ├── ayudantes.py             # Funciones comunes de los servicios de la clínica
-│   ├── catalogo_service.py      # CatalogoService: especies y especialidades
+│   ├── catalogo_service.py      # CatalogoService: especies, especialidades y razas
 │   ├── propietario_service.py   # PropietarioService: propietarios, ficha y facturación
 │   ├── veterinario_service.py   # VeterinarioService: especialidades, especies, regla de exóticos
 │   ├── mascota_service.py       # MascotaService: mascotas
 │   ├── farmacia_service.py      # FarmaciaService: medicamentos, precio y stock
 │   ├── consulta_service.py      # ConsultaService: agenda, receta, cobro y feriados
 │   ├── servicios_clinica.py     # ServiciosClinica: agrupa los 6 (sin lógica)
+│   ├── servicios_externos.py    # ServiciosExternos: agrupa dólar, clima, feriados y auditoría
 │   ├── dolar_service.py         # DolarService: guardado, internet o respaldo
 │   ├── clima_service.py         # ClimaService: clima y a qué mascotas alertar
 │   ├── feriado_service.py       # FeriadoService: próximo feriado y "¿es feriado?"
@@ -1710,7 +1728,7 @@ Sistema Veterinarias/
     ├── test_seguridad_sqli.py   # Auditoría SQLi de los DAO
     ├── test_clinica_service.py  # Reglas de negocio de los 6 servicios (con los DAO reales)
     ├── test_conexion.py         # ConexionDB: commit, rollback, FK
-    ├── test_catalogos_dao.py    # EspecieDAO y EspecialidadDAO
+    ├── test_catalogos_dao.py    # EspecieDAO, EspecialidadDAO y RazaDAO
     ├── test_propietario_dao.py
     ├── test_veterinario_dao.py
     ├── test_mascota_dao.py
@@ -1798,7 +1816,7 @@ relación del UML):
 |---|---|---|
 | **Herencia** `Persona <\|-- Propietario / Veterinario` | `class Propietario(Persona)`; el constructor llama a `super().__init__(rut, nombre, apellido, telefono)`; `Persona` hereda de `ABC` y `obtener_rol()` es `@abstractmethod` (no se puede crear una `Persona` "suelta") | No hay tabla `PERSONA`: los datos comunes son columnas de `PROPIETARIO` y de `VETERINARIO` |
 | **Asociación 1 a muchos** `Propietario --> Mascota`, `Mascota --> Consulta` | Lista privada (`self.__mascotas`) que solo cambia con un método (`asociar_mascota`); la property entrega una **copia** | Llave foránea en el hijo (`MASCOTA.id_propietario`, `CONSULTA.id_mascota`) |
-| **Asociación muchos a 1** `Mascota --> Especie`, `Consulta --> Veterinario` | Atributo con el objeto (`mascota.especie`), validado en el setter con `isinstance` | Llave foránea (`MASCOTA.id_especie`, `CONSULTA.id_veterinario`) |
+| **Asociación muchos a 1** `Mascota --> Raza --> Especie`, `Consulta --> Veterinario` | Atributo con el objeto (`mascota.raza`), validado en el setter con `isinstance`; `mascota.especie` sale de la raza, así no se pueden contradecir | Llave foránea (`CONSULTA.id_veterinario`); la de `MASCOTA` usa dos columnas (`id_raza`, `id_especie`), para que la BD rechace una raza de otra especie |
 | **Muchos a muchos** `Veterinario --> Especialidad / Especie` | Listas privadas de objetos (`__especialidades`, `__especies`) | **Tablas intermedias** `VETERINARIO_ESPECIALIDAD` y `VETERINARIO_ESPECIE` (PK compuesta), leídas con `JOIN` |
 | **Asociación** `Veterinario -- Mascota` (atiende) | Cada atención es una `Consulta`, que guarda su `veterinario`; la mascota guarda sus `consultas` | `CONSULTA` con dos llaves foráneas (mascota y veterinario) |
 | **Composición** `Consulta *-- DetalleConsulta *-- RecetaMedica` | Las partes solo se agregan **a través de `Consulta`** (raíz del agregado), sin setter público; el detalle es una tupla de 0 o 1 | `DETALLE_CONSULTA.id_consulta UNIQUE` (0..1) y `RECETA_MEDICA.id_detalle`; las tres tablas las maneja **un** DAO |
@@ -1812,7 +1830,8 @@ relación del UML):
 %%{init: {"theme": "base", "themeVariables": {"lineColor": "#60A5FA", "primaryColor": "#EAF2FF", "primaryBorderColor": "#3B82F6", "primaryTextColor": "#111111", "edgeLabelBackground": "#FFFFFF"}, "themeCSS": ".relation, .relationshipLine { stroke: #60A5FA !important; stroke-width: 2px !important; }"}}%%
 erDiagram
     PROPIETARIO ||--o{ MASCOTA : "tiene"
-    ESPECIE ||--o{ MASCOTA : "clasifica"
+    ESPECIE ||--o{ RAZA : "tiene"
+    RAZA ||--o{ MASCOTA : "clasifica"
     MASCOTA ||--o{ CONSULTA : "recibe"
     VETERINARIO ||--o{ CONSULTA : "atiende"
     VETERINARIO ||--|{ VETERINARIO_ESPECIALIDAD : "tiene 1 o más"
@@ -1851,6 +1870,12 @@ erDiagram
         INTEGER es_exotica "0/1"
         INTEGER edad_geriatrica "mayor a 0"
     }
+    RAZA {
+        INTEGER id_raza PK
+        TEXT nombre_raza "MAYUSCULAS, UNIQUE con especie"
+        INTEGER id_especie FK
+        INTEGER es_braquicefala "0/1"
+    }
     VETERINARIO_ESPECIALIDAD {
         INTEGER id_veterinario PK, FK "ON DELETE CASCADE"
         INTEGER id_especialidad PK, FK
@@ -1864,6 +1889,7 @@ erDiagram
         TEXT nombre "UNIQUE con dueño y especie"
         TEXT fecha_nacimiento "ISO"
         INTEGER id_propietario FK
+        INTEGER id_raza FK "FK (id_raza, id_especie)"
         INTEGER id_especie FK
     }
     MEDICAMENTO {
@@ -1940,13 +1966,15 @@ clínica podría querer cambiar viven solo en el modelo.
 - **`armar_servicio_clima(configuracion, cliente_http) -> ClimaService`**: `ClienteHTTP`
   → `WeatherApiCliente` con la clave del `.env` + comuna de la sucursal. Sin
   base de datos: el clima solo vive en memoria.
+- **`armar_servicios_externos(conexion, configuracion, cliente_http) ->
+  ServiciosExternos`**: llama a los tres anteriores y crea `AuditoriaService`
+  con la misma conexión y esos mismos servicios: revisa las **mismas** piezas
+  que usa el programa.
 - **`main()`**: `Configuracion.cargar()` (si falta algo del `.env`, avisa y
-  no abre ni la BD) → `ConexionDB()` → un solo `ClienteHTTP` (3 s, 2 intentos)
-  para las 3 APIs, dentro de un `with` que lo cierra al salir → los servicios →
-  `AuditoriaService` (con la misma conexión y los servicios del dólar, el
-  clima y los feriados: revisa las **mismas** piezas que usa el programa) →
-  `iniciar_menu_principal(servicios, servicio_dolar, servicio_clima,
-  servicio_feriados, servicio_auditoria)`.
+  no abre ni la BD) → `ConexionDB()` → un solo `ClienteHTTP` (tiempos del `.env`)
+  para las 3 APIs, dentro de un `with` que lo cierra al salir →
+  `armar_servicios_externos` → `armar_servicios` →
+  `iniciar_menu_principal(servicios, externos)`.
   Atrapa los errores al iniciar, Ctrl+C y cualquier error inesperado, sin
   mostrar el traceback.
 
@@ -1973,7 +2001,7 @@ Python):
 | Transacción | El `with` de `obtener_conexion()`: `commit()` si todo salió bien, `rollback()` ante cualquier error (también Ctrl+C), `close()` siempre | Todo o nada: nunca queda una operación a medias ni el archivo bloqueado |
 | Tablas | `STRICT`, `CHECK`, `UNIQUE`, `FOREIGN KEY`, `AUTOINCREMENT` | La BD es la segunda barrera: rechaza lo que el modelo no alcanzó a frenar (por ejemplo, otra ventana) |
 
-**Lógica del CRUD** (igual en los 8 DAO; siempre con marcadores `?`):
+**Lógica del CRUD** (igual en los 9 DAO; siempre con marcadores `?`):
 
 | Operación | SQL | Lógica |
 |---|---|---|
@@ -2038,9 +2066,10 @@ todos los DAO.
 |---|---|
 | `EspecieDAO` | `cargar_catalogo` (`ON CONFLICT DO NOTHING`), `listar_todas`, `obtener_por_id_estricto`, `actualizar` |
 | `EspecialidadDAO` | `cargar_catalogo`, `listar_todas`, `obtener_por_id_estricto` (solo lectura) |
+| `RazaDAO` | `cargar_catalogo`, `listar_por_especie`, `obtener_por_id_estricto` (solo lectura) |
 | `PropietarioDAO` | `insertar(rut, nombre, apellido, telefono, comuna, email) -> Propietario`, `listar_todos`, `listar_por_ids`, `obtener_por_id_estricto`, `obtener_por_rut_estricto`, `existe_rut`, `actualizar`, `eliminar` |
 | `VeterinarioDAO` | `insertar(rut, ..., especialidades) -> Veterinario` (con sus especialidades, en una transacción), `agregar_especialidad`, `quitar_especialidad`, `asignar_especie`, `listar_todos`, `listar_por_ids`, `listar_por_especie` (JOIN: solo los que atienden esa especie), `obtener_por_*_estricto`, `existe_rut`, `actualizar`, `eliminar` |
-| `MascotaDAO` | `insertar(id_propietario, nombre, fecha_nacimiento, especie) -> Mascota`, `listar_todas`, `listar_por_propietario`, `agrupar_por_propietario`, `agrupar_por_consulta` (dueño y mascota de esas consultas, con JOIN), `obtener_por_id_estricto`, `obtener_id_propietario`, `existe_igual`, `actualizar`, `eliminar` |
+| `MascotaDAO` | `insertar(id_propietario, nombre, fecha_nacimiento, raza) -> Mascota`, `listar_todas`, `listar_por_propietario`, `agrupar_por_propietario`, `agrupar_por_consulta` (dueño y mascota de esas consultas, con JOIN), `obtener_por_id_estricto`, `obtener_id_propietario`, `existe_igual`, `actualizar`, `eliminar` |
 | `MedicamentoDAO` | `insertar(nombre_comercial, precio, stock) -> Medicamento`, `listar_todos`, `listar_por_ids`, `obtener_por_id_estricto`, `obtener_por_nombre_estricto` (sin contar espacios, usa el índice UNIQUE), `existe_nombre`, `buscar_por_termino` (`LIKE ? ESCAPE`), `actualizar`, `actualizar_precio`, `actualizar_nombre`, `reponer_stock` (`stock + ?`), `eliminar` |
 | `ConsultaDAO` | `insertar(id_mascota, fecha, motivo, valor_base, veterinario) -> Consulta`, `registrar_detalle(id_consulta, diagnostico, tratamiento) -> DetalleConsulta`, `insertar_receta(id_detalle, cantidad, instrucciones, medicamento) -> RecetaMedica`, `actualizar_receta`, `eliminar_receta`, `cancelar`, `completar` (estado + stock + precios en UNA transacción); lecturas filtradas por la BD: `listar_todas`, `listar_por_mascota`, `listar_por_estados`, `listar_agendadas_desde(fecha)`, `agrupar_por_mascota`, `agrupar_por_mascota_del_propietario`, `obtener_por_id_estricto`; conteos con `COUNT`: `contar_por_veterinario`, `contar_recetas_con_medicamento`. No elimina consultas: son historial clínico |
 | `DivisaDAO` | `guardar` (*upsert*: `ON CONFLICT (codigo) DO UPDATE ... WHERE` la fecha nueva no es más vieja), `obtener_por_codigo_estricto` |
@@ -2066,7 +2095,7 @@ Seis servicios, uno por tema. Importan las funciones que necesitan de
 
 | Servicio (constructor) | Métodos |
 |---|---|
-| `CatalogoService(especie_dao, especialidad_dao)` (al crearse carga los catálogos si faltan) | `crear_catalogo_especies/especialidades` (estáticos), `listar_especies/especialidades`, `buscar_especie/especialidad_por_id`, `obtener_especie/especialidad` (o error), `actualizar_edad_geriatrica_especie` |
+| `CatalogoService(especie_dao, especialidad_dao, raza_dao)` (al crearse carga los catálogos si faltan) | `crear_catalogo_especies/especialidades/razas` (estáticos), `listar_especies/especialidades`, `listar_razas_de(id_especie)`, `obtener_raza`, `obtener_raza_no_especificada(id_especie)`, `buscar_especie/especialidad_por_id`, `obtener_especie/especialidad` (o error), `actualizar_edad_geriatrica_especie` |
 | `PropietarioService(propietario_dao, mascota_dao, consulta_dao)` | `registrar_propietario`, `actualizar_propietario` (incluido el RUT), `eliminar_propietario`, `listar_propietarios`, `buscar_propietario_por_id/rut`, `obtener_historial_facturacion`, `revisar_comuna`, `buscar_comunas_parecidas` |
 | `VeterinarioService(veterinario_dao, catalogo, consulta_dao)` | `registrar_veterinario` (una o más especialidades), `actualizar_veterinario`, `eliminar_veterinario`, `agregar/quitar_especialidad_a_veterinario`, `asignar_especie_a_veterinario` (regla de exóticos), `listar_veterinarios`, `listar_veterinarios_que_atienden(id_especie)`, `buscar_veterinario_por_id/rut` |
 | `MascotaService(mascota_dao, propietario_dao, catalogo, consulta_dao)` | `registrar_mascota`, `actualizar_mascota`, `eliminar_mascota`, `listar_mascotas`, `buscar_mascota_por_id` |
@@ -2099,15 +2128,17 @@ que `main.py` los entregue al menú; no tiene lógica. Cada pantalla recibe
   1. si el dólar guardado ya es de hoy, lo usa (sin internet);
   2. si no, lo pide a mindicador.cl y lo guarda como respaldo;
   3. si internet falla, entrega el guardado con `es_respaldo=True` y el
-     motivo; si no hay ninguno guardado, `ServicioExternoError`.
+     motivo; si no hay ninguno guardado, `ServicioExternoError`;
+  4. si falla la base de datos al leer o guardar la copia, el dólar que
+     llegó de internet se muestra igual.
   `hoy` se inyecta para que los tests elijan qué día es "hoy".
   `actualizar_dolar()` hace lo mismo pero **siempre** va a internet (lo usa
   la auditoría), manteniendo el respaldo si falla.
 - **`ClimaService(cliente, comuna_sucursal)`** → `obtener_clima_sucursal()`
   y `revisar_clima_de(propietario) -> AlertasClima(clima,
-  posibles_braquicefalos, geriatricos)` con `hay_alertas()`. Las especies
-  con razas braquicéfalas están en `ESPECIES_CON_RAZAS_BRAQUICEFALAS`
-  (`PERRO`, `GATO`).
+  riesgo_calor, geriatricos)` con `hay_alertas()`. Con calor, avisa según
+  `raza.es_braquicefala`; si la raza no está registrada, avisa solo a las
+  especies de `ESPECIES_CON_RAZAS_BRAQUICEFALAS` (`PERRO`, `GATO`).
 - **`FeriadoService(cliente, hoy=date.today)`** → `feriados_del_anio(anio)`,
   `proximo_feriado()` (si hoy es feriado, el de hoy; después del último del
   año pasa al año siguiente) y `buscar_feriado(fecha) -> Feriado | None`
@@ -2139,7 +2170,7 @@ que `main.py` los entregue al menú; no tiene lógica. Cada pantalla recibe
   `esperar` y `reloj` se inyectan para probarlo sin internet ni esperas reales.
   Correcciones de la auditoría: la respuesta se pide con `stream=True` y se
   lee por partes hasta `TAMANO_MAXIMO_RESPUESTA` (1 MB) y dentro de
-  `PLAZO_TOTAL_LECTURA` (10 s); la dirección final,
+  un plazo total de timeout × `FACTOR_PLAZO_TOTAL` (3); la dirección final,
   después de redirigir, también debe ser `https://` y de un sitio de la lista
   blanca `SITIOS_PERMITIDOS`; se rechazan `NaN` e `Infinity`; y la conexión se cierra
   siempre (`finally`).
@@ -2160,7 +2191,9 @@ que `main.py` los entregue al menú; no tiene lógica. Cada pantalla recibe
 
 - **`Configuracion`** (`@dataclass(frozen=True)`): `clave_api_clima`
   (16 a 64 letras y números; `repr=False` para que nunca se imprima) y
-  `comuna_sucursal` (validada con el catálogo de comunas).
+  `comuna_sucursal` (validada con el catálogo de comunas), más dos
+  opcionales: `timeout_segundos` (3 por defecto, máximo 30) y
+  `max_intentos` (2 por defecto, máximo 5).
 - **`Configuracion.cargar(ruta_env)`**: `load_dotenv` con ruta absoluta y
   `os.getenv`; si falta un dato o está mal, `ConfiguracionError` con un
   mensaje que explica qué hacer, sin mostrar la clave.
@@ -2191,9 +2224,10 @@ servicio vuelve a revisar todo. Eliminar y completar piden confirmación s/n.
   consulta; si el valor es el guardado, lo avisa con `[!]`.
 - `clima_screen.py`: encabezado y panel `[MONITOREO CLIMÁTICO COMUNAL]` de la
   ficha; `mostrar_alerta` arma cada alerta con el formato del enunciado y la
-  corta a 80 columnas con `textwrap`; `unir_nombres` usa "o" en la alerta de
-  calor (no se sabe cuál es braquicéfala) e "y" en la de frío (sí se sabe
-  cuáles son geriátricas).
+  corta a 80 columnas con `textwrap`; `texto_riesgo_calor` escribe la línea
+  de cada mascota: su raza braquicéfala o el mensaje fijo si no se sabe.
+- `mascotas_screen.pedir_raza`: lista numerada de las razas de la especie
+  (0 = no se sabe); las especies sin razas en el catálogo no preguntan.
 - `propietarios_screen.pedir_comuna`: repite la pregunta hasta tener una
   comuna real y ofrece las parecidas numeradas.
 
@@ -2236,7 +2270,7 @@ Ver la [jerarquía en la sección 3](#3-flujo-y-manejo-de-excepciones-por-capas)
 
 ### Pruebas (`tests/`)
 
-**720 pruebas** con `unittest`. Cada test usa **una base de datos temporal
+**769 pruebas** con `unittest`. Cada test usa **una base de datos temporal
 nueva** y los DAO reales (`armar_servicios` de `main.py`), así se prueban
 también los `CHECK`, las llaves foráneas y las transacciones; la base de
 datos real nunca se toca. Para revisar un resultado se **vuelve a leer** de
@@ -2249,17 +2283,17 @@ para comprobar que algún test falla con cada una.
 
 | Archivo | Qué prueba |
 |---|---|
-| `test_seguridad_sqli.py` | Auditoría SQLi de los 8 DAO (ver sección 2) |
+| `test_seguridad_sqli.py` | Auditoría SQLi de los 9 DAO (ver sección 2) |
 | `test_clinica_service.py` | Todas las reglas de negocio de los 6 servicios, editar/eliminar, topes, cerrar y abrir el programa, dos ventanas a la vez, N+1, agendar en feriado (con y sin confirmar, sin internet), la lista de consultas en feriados, que ningún modelo exista sin ID y que ninguno redefina la igualdad |
 | `test_*_dao.py` | Cada DAO: CRUD, `CHECK`, llaves foráneas, duplicados, filas dañadas, ataques en las búsquedas, datos inválidos que no llegan a la BD, y que los filtros estén **en el SQL** (se revisa el SQL que recibe SQLite) |
 | `test_conexion.py` | `commit`, `rollback`, `PRAGMA foreign_keys`, ruta absoluta, revisión de integridad (base sana, una página dañada a propósito y un archivo que no es base de datos) |
 | `test_utilidades.py` | Entradas por teclado (simuladas con `unittest.mock`), datos de demostración y `main()` (sin `.env` no abre la BD) |
-| `test_configuracion.py` | Lectura del `.env` con fail-fast: falta o vacía, clave inválida (sin mostrarla), comuna, inmutable, plantilla `.env.example` sin clave |
-| `test_cliente_http.py` | Solo https, timeout siempre, qué fallas se reintentan y cuáles no, pausa creciente, JSON ilegible, `Decimal`, tildes partidas entre trozos; correcciones de la auditoría: tope de 1 MB, redirección a http rechazada, conexión cortada a mitad, conexión cerrada siempre, plazo total de 10 s |
+| `test_configuracion.py` | Lectura del `.env` con fail-fast: falta o vacía, clave inválida (sin mostrarla), comuna, tiempos de espera opcionales y sus máximos, inmutable, plantilla `.env.example` sin clave |
+| `test_cliente_http.py` | Solo https, timeout siempre, qué fallas se reintentan y cuáles no, pausa creciente, JSON ilegible, `Decimal`, tildes partidas entre trozos; correcciones de la auditoría: tope de 1 MB, redirección a http rechazada, conexión cortada a mitad, conexión cerrada siempre, plazo total de 3 veces el timeout |
 | `test_mindicador_cliente.py`, `test_weatherapi_cliente.py`, `test_feriados_cliente.py` | JSON real → objeto; llaves faltantes, tipos malos, otro indicador, otro país u otro lugar, feriados de otro año o lista vacía, año inválido que no sale a internet, la clave nunca aparece en un error |
 | `test_feriado.py`, `test_feriado_service.py` | Validación del feriado, días que faltan (incluso al cambiar de año), próximo feriado, "¿es feriado?", "no sé" distinto de "no", cada año se pide una vez y se reintenta si falló |
 | `test_divisa.py`, `test_clima.py`, `test_divisa_dao.py` | Validación de los objetos de valor, conversión a USD, umbrales 28 °C y 8 °C, respaldo guardado sin perder decimales |
-| `test_dolar_service.py`, `test_clima_service.py` | Guardado/internet/respaldo según el día; a qué mascotas alertar (perros y gatos con calor, geriátricos con frío o lluvia, bordes exactos) |
+| `test_dolar_service.py`, `test_clima_service.py` | Guardado/internet/respaldo según el día; a qué mascotas alertar (según su raza con calor, geriátricos con frío o lluvia, bordes exactos) |
 | `test_auditoria_service.py` | Las 4 piezas con sus tiempos, siempre por internet (nunca lo guardado), dólar de respaldo = falla, una falla no detiene las demás, base de datos dañada o que no abre, un error de programación no se disfraza de "sin conexión" |
 | `test_comunas.py` | Que sean 346 sin repetidas, nombre oficial sin tildes ni espacios, lista blanca antes del catálogo, sugerencias |
 
@@ -2328,7 +2362,7 @@ Agendar ──► Iniciar atención (diagnóstico) ──► Receta (medicamento
 ### Ejecutar las pruebas
 
 ```bash
-py -m unittest -v                              # todas (720, ~50 s)
+py -m unittest -v                              # todas (769, ~50 s)
 py -m unittest tests.test_seguridad_sqli -v    # solo la auditoría SQLi
 py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes en consola)
 ```
@@ -2364,8 +2398,6 @@ py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes
   comuna y consultar WeatherAPI con ellas, para obtener el clima también de
   las comunas que la API no reconoce por nombre (Hualpén, San Pedro de la
   Paz...).
-- **Raza de la mascota:** con la raza guardada, la alerta de calor nombraría
-  solo a las mascotas realmente braquicéfalas.
 - **Recargo de urgencia en domingos y feriados:** cobrar un porcentaje extra
   sobre el valor de la atención, calculado al agendar y guardado en la
   consulta (como el precio congelado de los medicamentos).
@@ -2408,7 +2440,7 @@ El detalle por carpeta está en [10.8](#108-qué-partes-se-apoyaron-en-ia).
 | Control | Qué detecta |
 | :--- | :--- |
 | **Probar antes de afirmar** | Cada afirmación sobre SQLite, Python o una API se comprobó con un script pequeño antes de usarla en el código (casos en 10.4). |
-| **Tests automáticos** (`unittest`, 720) | Que el programa hace lo que debe y que los errores se rechazan. |
+| **Tests automáticos** (`unittest`, 769) | Que el programa hace lo que debe y que los errores se rechazan. |
 | **Pruebas de mutación** | Se rompía el código a propósito en una copia (por ejemplo, quitar una regla) y se revisaba que algún test fallara. Si ningún test fallaba, faltaba un test y se agregaba. |
 | **Sesiones simuladas** | El programa real se ejecutaba con respuestas escritas en un archivo, para revisar las pantallas completas, incluso con las APIs caídas. |
 | **Pylance y Black** | Errores de tipos y formato del código. |
@@ -2434,7 +2466,8 @@ Estos casos muestran por qué no se aceptó nada sin probarlo:
   regular.
 - **Decimales:** un texto como `"1034,97"` no lanza `ValueError` sino
   `InvalidOperation`, y además pasaba el `CHECK` de la BD (SQLite lo lee como
-  1034). Se atrapa esa excepción al leer.
+  1034). Se atrapa esa excepción al leer, y el `CHECK` ahora solo acepta
+  dígitos y un punto.
 - **WeatherAPI no avisa cuando no encuentra un lugar:** devuelve otro
   (`"Hualpen"` dio un lugar en Honduras y `"Ñuñoa"` uno en Colombia). Por eso
   se revisa que la respuesta sea de Chile y de la misma comuna, y las
@@ -2465,7 +2498,7 @@ trató así:
   tardó 4 segundos sin error. El #4 se confirmó leyendo el código de
   `requests` (sigue redirecciones por defecto).
 - **Corregidos con tests:** #3 (tope de 1 MB), #4 (https también después de
-  redirigir) y #7 (plazo total de 10 s), en `ClienteHTTP`.
+  redirigir) y #7 (plazo total de 3 veces el timeout), en `ClienteHTTP`.
 - **Resuelto:** #6, con `pip-audit` (sin vulnerabilidades conocidas).
 - **Aceptados con justificación:** #1 (sin login), #2 (sin registro de
   operaciones) y #5 (`.db` sin cifrar). Son mejoras futuras (sección 9): el

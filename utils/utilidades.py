@@ -112,11 +112,14 @@ def formatear_decimal(valor: Decimal, decimales: int = 2) -> str:
     return texto.replace(",", "_").replace(".", ",").replace("_", ".")
 
 
-def pedir_opcion(mensaje: str, minimo: int, maximo: int) -> int:
+def pedir_opcion(
+    mensaje: str, minimo: int, maximo: int, valor_actual: int | None = None
+) -> int:
     """Opción de menú entre minimo y maximo. Aquí SÍ se revisa el rango: es
-    un error de la interfaz, no del negocio."""
+    un error de la interfaz, no del negocio. Con valor_actual, Enter lo
+    mantiene."""
     while True:
-        opcion = pedir_entero(mensaje)
+        opcion = pedir_entero(mensaje, valor_actual)
         if minimo <= opcion <= maximo:
             return opcion
         print(f"[!] Opción inválida. Elija un número entre {minimo} y {maximo}.")

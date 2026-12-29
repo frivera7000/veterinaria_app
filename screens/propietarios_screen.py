@@ -7,7 +7,7 @@ from exceptions import VetCareError
 from models import Propietario
 from services import ClimaService, PropietarioService
 from screens.clima_screen import mostrar_clima_del_propietario
-from screens.mascotas_screen import texto_edad
+from screens.mascotas_screen import texto_edad, texto_especie
 from utils import (
     formatear_pesos,
     formatear_rut,
@@ -166,7 +166,7 @@ def subflujo_ver_ficha(
     for numero, m in enumerate(mascotas):
         # La etiqueta solo en la primera línea; las demás quedan alineadas
         etiqueta = " Paciente(s) :" if numero == 0 else " " * 14
-        especie = m.especie.nombre_especie.capitalize()
+        especie = texto_especie(m).capitalize()  # "Perro, pug"
         print(
             f'{etiqueta} "{m.nombre}" - {especie} - {texto_edad(m)} '
             f"[ID {m.id_mascota}]"

@@ -6,7 +6,9 @@ Cómo ejecutarlas (desde la carpeta del proyecto):
     py -m unittest tests.test_clima_service -v
 """
 
+import contextlib
 import dataclasses
+import io
 import unittest
 from datetime import date, datetime
 from decimal import Decimal
@@ -14,13 +16,19 @@ from unittest import mock
 
 from clientes import WeatherApiCliente
 from exceptions import DatosInvalidosError, ServicioExternoError
-from models import Clima, Especie, Mascota, Propietario
+from models import Clima, Especie, Mascota, Propietario, Raza
+from screens.clima_screen import mostrar_alertas
 from services import AlertasClima, ClimaService
 
 PERRO = Especie(1, "PERRO", False, 7)
 GATO = Especie(2, "GATO", False, 10)
 CONEJO = Especie(3, "CONEJO", True, 5)
 CANARIO = Especie(10, "CANARIO", True, 7)
+
+
+def sin_raza(especie: Especie) -> Raza:
+    """La raza NO ESPECIFICADA de esa especie (mismo ID)."""
+    return Raza(especie.id_especie, Raza.NO_ESPECIFICADA, especie, False)
 
 
 def hace_anios(anios: int) -> date:
@@ -65,10 +73,10 @@ class BaseClimaService(unittest.TestCase):
     """Dueña Ana: perro viejo, gato joven, conejo viejo y canario joven."""
 
     def setUp(self) -> None:
-        self.firulais = Mascota(1, "Firulais", hace_anios(12), PERRO)
-        self.michi = Mascota(2, "Michi", hace_anios(3), GATO)
-        self.tambor = Mascota(3, "Tambor", hace_anios(6), CONEJO)
-        self.piolin = Mascota(4, "Piolin", hace_anios(1), CANARIO)
+        self.firulais = Mascota(1, "Firulais", hace_anios(12), sin_raza(PERRO))
+        self.michi = Mascota(2, "Michi", hace_anios(3), sin_raza(GATO))
+        self.tambor = Mascota(3, "Tambor", hace_anios(6), sin_raza(CONEJO))
+        self.piolin = Mascota(4, "Piolin", hace_anios(1), sin_raza(CANARIO))
         self.ana = crear_propietario(
             self.firulais, self.michi, self.tambor, self.piolin
         )
@@ -106,17 +114,46 @@ class TestAlertasDelPropietario(BaseClimaService):
         cliente.obtener_clima.assert_called_once_with("Concepción")
         self.assertIs(alertas.clima, cliente.obtener_clima.return_value)
 
-    def test_calor_solo_alerta_perros_y_gatos(self) -> None:
+    def test_calor_segun_la_raza_registrada(self) -> None:
+        pug = Mascota(5, "Pancho", hace_anios(2), Raza(104, "PUG", PERRO, True))
+        labrador = Mascota(
+            6, "Rocky", hace_anios(2), Raza(110, "LABRADOR", PERRO, False)
+        )
+        persa = Mascota(7, "Pelusa", hace_anios(2), Raza(202, "PERSA", GATO, True))
+        self.ana = crear_propietario(pug, labrador, persa, self.michi)
+        alertas = self.revisar(crear_clima("31.2"))
+        # El labrador no: se sabe que no es braquicéfalo
+        self.assertEqual(alertas.riesgo_calor, (pug, persa, self.michi))
+
+        salida = io.StringIO()
+        with contextlib.redirect_stdout(salida):
+            mostrar_alertas(alertas)
+        texto = salida.getvalue()
+        self.assertIn("- Pancho: raza braquicéfala (PUG).", texto)
+        self.assertIn("- Pelusa: raza braquicéfala (PERSA).", texto)
+        self.assertIn("- Michi: raza no registrada.", texto)
+        self.assertNotIn("Rocky", texto)
+        self.assertEqual(texto.count("ALERTA PREVENTIVA"), 1)
+        self.assertLessEqual(max(map(len, texto.splitlines())), 80)
+
+    def test_calor_solo_con_razas_no_braquicefalas_no_alerta(self) -> None:
+        labrador = Mascota(
+            6, "Rocky", hace_anios(2), Raza(110, "LABRADOR", PERRO, False)
+        )
+        self.ana = crear_propietario(labrador)
+        self.assertFalse(self.revisar(crear_clima("31.2")).hay_alertas())
+
+    def test_calor_sin_raza_solo_alerta_perros_y_gatos(self) -> None:
         # Michi es joven, igual se nombra: la raza no depende de la edad
         alertas = self.revisar(crear_clima("31.2"))
-        self.assertEqual(alertas.posibles_braquicefalos, (self.firulais, self.michi))
+        self.assertEqual(alertas.riesgo_calor, (self.firulais, self.michi))
         self.assertEqual(alertas.geriatricos, ())
         self.assertTrue(alertas.hay_alertas())
 
     def test_calor_sin_perros_ni_gatos_no_alerta(self) -> None:
         self.ana = crear_propietario(self.tambor, self.piolin)
         alertas = self.revisar(crear_clima("31.2"))
-        self.assertEqual(alertas.posibles_braquicefalos, ())
+        self.assertEqual(alertas.riesgo_calor, ())
         self.assertFalse(alertas.hay_alertas())
 
     def test_frio_alerta_geriatricos_de_cualquier_especie(self) -> None:
@@ -124,7 +161,7 @@ class TestAlertasDelPropietario(BaseClimaService):
         # de 3 ni el canario de 1
         alertas = self.revisar(crear_clima("6"))
         self.assertEqual(alertas.geriatricos, (self.firulais, self.tambor))
-        self.assertEqual(alertas.posibles_braquicefalos, ())
+        self.assertEqual(alertas.riesgo_calor, ())
         self.assertTrue(alertas.hay_alertas())  # basta con los geriátricos
 
     def test_lluvia_sin_frio_tambien_alerta_geriatricos(self) -> None:
@@ -140,13 +177,13 @@ class TestAlertasDelPropietario(BaseClimaService):
         for temperatura in ("20", "28", "8"):
             with self.subTest(temperatura=temperatura):
                 alertas = self.revisar(crear_clima(temperatura))
-                self.assertEqual(alertas.posibles_braquicefalos, ())
+                self.assertEqual(alertas.riesgo_calor, ())
                 self.assertEqual(alertas.geriatricos, ())
                 self.assertFalse(alertas.hay_alertas())
 
     def test_calor_con_lluvia_da_las_dos_alertas(self) -> None:
         alertas = self.revisar(crear_clima("30", llueve=True))
-        self.assertEqual(alertas.posibles_braquicefalos, (self.firulais, self.michi))
+        self.assertEqual(alertas.riesgo_calor, (self.firulais, self.michi))
         self.assertEqual(alertas.geriatricos, (self.firulais, self.tambor))
 
     def test_dueno_sin_mascotas(self) -> None:
