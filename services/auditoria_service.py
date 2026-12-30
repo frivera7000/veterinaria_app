@@ -94,7 +94,7 @@ class AuditoriaService:
             estado_dolar = EstadoServicio(
                 False, estado_dolar.milisegundos, dolar.motivo
             )
-        estado_clima, clima = self._medir(self.__clima.obtener_clima_sucursal)
+        estado_clima, clima = self._medir(self.__clima.actualizar_clima_sucursal)
         estado_feriados, feriado = self._medir(
             self.__feriados.actualizar_proximo_feriado
         )

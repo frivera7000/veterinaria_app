@@ -107,6 +107,73 @@ class TestClimaSucursal(BaseClimaService):
             servicio.obtener_clima_sucursal()
 
 
+class TestCacheDelClima(BaseClimaService):
+    """El clima de cada comuna sirve 10 minutos (reloj simulado)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.ahora = 1000.0
+        self.cliente = mock.Mock(spec=WeatherApiCliente)
+        # Un clima nuevo en cada petición: así se sabe cuál se entregó
+        self.cliente.obtener_clima.side_effect = lambda comuna: crear_clima("20")
+        self.servicio = ClimaService(
+            self.cliente, "Los Ángeles", reloj=lambda: self.ahora
+        )
+
+    def test_dentro_de_los_10_minutos_no_vuelve_a_internet(self) -> None:
+        primero = self.servicio.revisar_clima_de(self.ana).clima
+        self.ahora += 599
+        self.assertIs(self.servicio.revisar_clima_de(self.ana).clima, primero)
+        self.cliente.obtener_clima.assert_called_once_with("Concepción")
+
+    def test_a_los_10_minutos_lo_pide_de_nuevo(self) -> None:
+        primero = self.servicio.obtener_clima_sucursal()
+        self.ahora += 600
+        segundo = self.servicio.obtener_clima_sucursal()
+        self.assertIsNot(segundo, primero)
+        # El nuevo parte con sus propios 10 minutos
+        self.ahora += 599
+        self.assertIs(self.servicio.obtener_clima_sucursal(), segundo)
+        self.assertEqual(self.cliente.obtener_clima.call_count, 2)
+
+    def test_cada_comuna_tiene_su_propio_clima(self) -> None:
+        self.servicio.obtener_clima_sucursal()
+        self.servicio.revisar_clima_de(self.ana)
+        self.assertEqual(
+            self.cliente.obtener_clima.call_args_list,
+            [mock.call("Los Ángeles"), mock.call("Concepción")],
+        )
+
+    def test_las_mascotas_no_quedan_guardadas(self) -> None:
+        # Se guarda el clima, no la alerta: otro dueño de la misma comuna
+        self.cliente.obtener_clima.side_effect = lambda comuna: crear_clima("6")
+        self.assertTrue(self.servicio.revisar_clima_de(self.ana).hay_alertas())
+        otro = crear_propietario(self.michi)
+        self.assertFalse(self.servicio.revisar_clima_de(otro).hay_alertas())
+        self.cliente.obtener_clima.assert_called_once()
+
+    def test_una_falla_no_se_guarda(self) -> None:
+        clima = crear_clima("20")
+        self.cliente.obtener_clima.side_effect = [ServicioExternoError("x"), clima]
+        with self.assertRaises(ServicioExternoError):
+            self.servicio.obtener_clima_sucursal()
+        self.assertIs(self.servicio.obtener_clima_sucursal(), clima)
+
+    def test_vencido_y_sin_internet_no_entrega_el_viejo(self) -> None:
+        self.servicio.obtener_clima_sucursal()
+        self.ahora += 600
+        self.cliente.obtener_clima.side_effect = ServicioExternoError("x")
+        with self.assertRaises(ServicioExternoError):
+            self.servicio.obtener_clima_sucursal()
+
+    def test_actualizar_siempre_va_a_internet_y_deja_el_nuevo(self) -> None:
+        primero = self.servicio.obtener_clima_sucursal()
+        nuevo = self.servicio.actualizar_clima_sucursal()
+        self.assertIsNot(nuevo, primero)
+        self.assertIs(self.servicio.obtener_clima_sucursal(), nuevo)
+        self.assertEqual(self.cliente.obtener_clima.call_count, 2)
+
+
 class TestAlertasDelPropietario(BaseClimaService):
     def test_pide_el_clima_de_la_comuna_del_dueno(self) -> None:
         servicio, cliente = crear_servicio(crear_clima("20"))

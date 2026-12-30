@@ -43,7 +43,7 @@ class BaseAuditoria(unittest.TestCase):
         self.dolar = mock.Mock(spec=DolarService)
         self.dolar.actualizar_dolar.return_value = DolarObtenido(DOLAR)
         self.clima = mock.Mock(spec=ClimaService)
-        self.clima.obtener_clima_sucursal.return_value = mock.sentinel.clima
+        self.clima.actualizar_clima_sucursal.return_value = mock.sentinel.clima
         self.feriados = mock.Mock(spec=FeriadoService)
         self.feriados.actualizar_proximo_feriado.return_value = mock.sentinel.feriado
         # Reloj falso: avanza 1 segundo cada vez que se mira (= 1000 ms)
@@ -98,7 +98,7 @@ class TestSiempreVaAInternet(BaseAuditoria):
         self.revisar()
         # Dos revisiones = dos llamadas a cada API (nada de lo guardado)
         self.assertEqual(self.dolar.actualizar_dolar.call_count, 2)
-        self.assertEqual(self.clima.obtener_clima_sucursal.call_count, 2)
+        self.assertEqual(self.clima.actualizar_clima_sucursal.call_count, 2)
         self.assertEqual(self.feriados.actualizar_proximo_feriado.call_count, 2)
         self.dolar.obtener_dolar.assert_not_called()
         self.feriados.proximo_feriado.assert_not_called()
@@ -123,7 +123,7 @@ class TestFallas(BaseAuditoria):
         self.assertIsNone(resultado.valor_dolar)
 
     def test_clima_caido(self) -> None:
-        self.clima.obtener_clima_sucursal.side_effect = FALLA_INTERNET
+        self.clima.actualizar_clima_sucursal.side_effect = FALLA_INTERNET
         resultado = self.revisar()
         self.assertFalse(resultado.clima.disponible)
         self.assertEqual(resultado.clima.motivo, str(FALLA_INTERNET))
@@ -142,12 +142,12 @@ class TestFallas(BaseAuditoria):
         self.assertEqual(resultado.cantidad_operativos(), 3)
         self.assertTrue(resultado.clima.disponible)
         self.assertTrue(resultado.feriados.disponible)
-        self.clima.obtener_clima_sucursal.assert_called_once_with()
+        self.clima.actualizar_clima_sucursal.assert_called_once_with()
         self.feriados.actualizar_proximo_feriado.assert_called_once_with()
 
     def test_todas_las_apis_caidas(self) -> None:
         self.dolar.actualizar_dolar.side_effect = FALLA_INTERNET
-        self.clima.obtener_clima_sucursal.side_effect = FALLA_INTERNET
+        self.clima.actualizar_clima_sucursal.side_effect = FALLA_INTERNET
         self.feriados.actualizar_proximo_feriado.side_effect = FALLA_INTERNET
         resultado = self.revisar()
         # La BD es local: sigue disponible sin internet
@@ -155,7 +155,7 @@ class TestFallas(BaseAuditoria):
         self.assertTrue(resultado.base_datos.disponible)
 
     def test_un_bug_no_se_disfraza_de_sin_conexion(self) -> None:
-        self.clima.obtener_clima_sucursal.side_effect = TypeError("bug")
+        self.clima.actualizar_clima_sucursal.side_effect = TypeError("bug")
         with self.assertRaises(TypeError):
             self.revisar()
 

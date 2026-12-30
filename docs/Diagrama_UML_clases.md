@@ -402,6 +402,7 @@ package services {
   }
   class ClimaService {
     + obtener_clima_sucursal(): Clima
+    + actualizar_clima_sucursal(): Clima
     + revisar_clima_de(propietario: Propietario): AlertasClima
   }
   class FeriadoService {
