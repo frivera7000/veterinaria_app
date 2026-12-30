@@ -32,6 +32,7 @@ from utils import (
     formatear_pesos,
     formatear_rut,
     formatear_telefono,
+    limpiar_pantalla,
     mostrar_error_negocio,
     mostrar_titulo,
     pedir_confirmacion,
@@ -294,6 +295,23 @@ class TestFormatear(unittest.TestCase):
         for telefono, esperado in casos:
             with self.subTest(telefono=telefono):
                 self.assertEqual(formatear_telefono(telefono), esperado)
+
+    def test_formatear_telefono_solo_digitos_0_a_9(self) -> None:
+        # Números árabes: isdigit() los acepta, pero no son un teléfono
+        self.assertEqual(formatear_telefono("٩١٢٣٤٥٦٧٨"), "٩١٢٣٤٥٦٧٨")
+
+    def test_limpiar_pantalla_sin_el_comando_no_cierra_el_programa(self) -> None:
+        for sistema in ("nt", "posix"):
+            for falla in (FileNotFoundError(), PermissionError()):
+                with self.subTest(sistema=sistema, falla=type(falla).__name__):
+                    with (
+                        patch("utils.utilidades.os.name", sistema),
+                        patch(
+                            "utils.utilidades.subprocess.run", side_effect=falla
+                        ) as run,
+                    ):
+                        limpiar_pantalla()  # no debe lanzar nada
+                    run.assert_called_once()
 
     def test_mostrar_titulo_centrado_de_80(self) -> None:
         salida = io.StringIO()

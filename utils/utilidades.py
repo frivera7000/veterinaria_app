@@ -13,6 +13,8 @@ import os
 import subprocess
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
+
+from exceptions import VetCareError
 from utils.mensajes import NO_SE_GUARDO
 
 # Formato de fecha chileno: día-mes-año
@@ -85,7 +87,8 @@ def formatear_rut(rut: str) -> str:
 def formatear_telefono(telefono: str) -> str:
     """'912345678' -> '+56 9 1234 5678' (solo para MOSTRAR). Un texto que no
     tenga 9 dígitos se devuelve igual."""
-    if len(telefono) != 9 or not telefono.isdigit():
+    # isascii: isdigit() también acepta números de otros alfabetos ("٩")
+    if len(telefono) != 9 or not (telefono.isascii() and telefono.isdigit()):
         return telefono
     return f"+56 {telefono[0]} {telefono[1:5]} {telefono[5:]}"
 
@@ -141,11 +144,12 @@ def pedir_confirmacion(mensaje: str) -> bool:
 # ----------------------------------------------------------------------
 def limpiar_pantalla() -> None:
     """Borra la consola. El comando va como LISTA y sin shell=True: así no
-    hay inyección de comandos."""
-    if os.name == "nt":
-        subprocess.run(["cmd", "/c", "cls"], check=False)
-    else:
-        subprocess.run(["clear"], check=False)
+    hay inyección de comandos. Si el comando no existe, sigue sin borrar."""
+    comando = ["cmd", "/c", "cls"] if os.name == "nt" else ["clear"]
+    try:
+        subprocess.run(comando, check=False)
+    except OSError:
+        pass  # es solo estético: no vale la pena cerrar el programa
 
 
 def pausar(mensaje: str = "\nPresione [Enter] para continuar...") -> None:
@@ -173,8 +177,9 @@ def mostrar_titulo(seccion: str, subtitulo: str = "") -> None:
 # ----------------------------------------------------------------------
 # MOSTRAR MENSAJES
 # ----------------------------------------------------------------------
-def mostrar_error_negocio(error: Exception) -> None:
+def mostrar_error_negocio(error: VetCareError) -> None:
     """Muestra un VetCareError. El servicio revisa todo antes de guardar, así
-    que un error nunca deja nada a medias."""
+    que un error nunca deja nada a medias. Solo VetCareError: el mensaje de
+    un error de Python traería detalles internos."""
     print(f"\n[!] REGLA DE NEGOCIO: {error}")
     print("    " + NO_SE_GUARDO)
