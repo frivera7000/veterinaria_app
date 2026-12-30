@@ -8,6 +8,9 @@ from exceptions.clinica_exceptions import (
     PersistenciaError,
     ReferenciaIntegridadError,
     ServicioExternoError,
+    ErrorDeRed,
+    ErrorHTTP,
+    DatosExternosInvalidosError,
     ConfiguracionError,
 )
 
@@ -21,5 +24,8 @@ __all__ = [
     "PersistenciaError",
     "ReferenciaIntegridadError",
     "ServicioExternoError",
+    "ErrorDeRed",
+    "ErrorHTTP",
+    "DatosExternosInvalidosError",
     "ConfiguracionError",
 ]

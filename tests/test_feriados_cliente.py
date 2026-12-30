@@ -15,7 +15,7 @@ from unittest import mock
 import requests
 
 from clientes import ClienteHTTP, FeriadosCliente
-from exceptions import ServicioExternoError
+from exceptions import DatosExternosInvalidosError, ServicioExternoError
 from tests.test_cliente_http import respuesta as respuesta_http
 
 # Misma forma que https://api.boostr.cl/holidays/2026.json (06-12-2026),
@@ -148,12 +148,12 @@ class TestAnioPedido(unittest.TestCase):
     def test_feriado_de_otro_anio_se_rechaza(self) -> None:
         # La API ignora un año que no entiende y responde el actual
         cliente, _ = crear_cliente(RESPUESTA_REAL)
-        with self.assertRaises(ServicioExternoError):
+        with self.assertRaises(DatosExternosInvalidosError):
             cliente.obtener_feriados(2027)
 
     def test_uno_solo_de_otro_anio_tambien_se_rechaza(self) -> None:
         cliente, _ = crear_cliente(feriado_con(date="2027-12-25"))
-        with self.assertRaises(ServicioExternoError):
+        with self.assertRaises(DatosExternosInvalidosError):
             cliente.obtener_feriados(2026)
 
     def test_lista_vacia_significa_que_no_conoce_el_anio(self) -> None:
@@ -165,9 +165,9 @@ class TestAnioPedido(unittest.TestCase):
 
 
 class TestEstructuraMala(unittest.TestCase):
-    def assertDatosMalos(self, respuesta: object) -> ServicioExternoError:
+    def assertDatosMalos(self, respuesta: object) -> DatosExternosInvalidosError:
         cliente, _ = crear_cliente(respuesta)
-        with self.assertRaises(ServicioExternoError) as contexto:
+        with self.assertRaises(DatosExternosInvalidosError) as contexto:
             cliente.obtener_feriados(2026)
         self.assertIn("datos incompletos o no válidos", str(contexto.exception))
         return contexto.exception
@@ -211,7 +211,7 @@ class TestEstructuraMala(unittest.TestCase):
 class TestContenidoMalo(unittest.TestCase):
     def assertDatosMalos(self, **cambios: object) -> None:
         cliente, _ = crear_cliente(feriado_con(**cambios))
-        with self.assertRaises(ServicioExternoError) as contexto:
+        with self.assertRaises(DatosExternosInvalidosError) as contexto:
             cliente.obtener_feriados(2026)
         # El error original queda guardado para quien investigue (from)
         self.assertIsInstance(contexto.exception.__cause__, ValueError)

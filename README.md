@@ -154,7 +154,7 @@ cifra o una condición que se puede comprobar, no un adjetivo como "rápido" o
 | | RNF-P02 | Listar propietarios con sus mascotas y consultas debe usar una **cantidad fija** de consultas SQL, sin importar cuántos registros haya (sin problema N+1). | `PropietarioService`, DAO con `JOIN` y `json_each`. `test_listar_propietarios_no_tiene_problema_n_mas_1`. |
 | | RNF-P03 | Las APIs solo deben consultarse cuando hace falta: si el dólar guardado es de hoy, no se va a internet; los feriados de cada año se piden una sola vez. | `DolarService`, `FeriadoService`. `test_si_el_guardado_es_de_hoy_no_va_a_internet`, `test_cada_anio_se_pide_una_sola_vez`. |
 | **S — Soporte** (mantenibilidad) | RNF-S01 | El código debe separarse en capas (`screens` → `services` → `dao` → `database`, con `models` y `clientes`), con 6 servicios por tema y un DAO por tabla principal. | Sección 1 y 5 de este README; diagramas de la sección 6. |
-| | RNF-S02 | El sistema debe tener pruebas automáticas que pasen al 100 %: **776 tests** con `unittest` (~50 s), comprobados con pruebas de mutación. | `py -m unittest -v`; evidencia en `tests/image/`. |
+| | RNF-S02 | El sistema debe tener pruebas automáticas que pasen al 100 %: **779 tests** con `unittest` (~50 s), comprobados con pruebas de mutación. | `py -m unittest -v`; evidencia en `tests/image/`. |
 | | RNF-S03 | Las dependencias deben estar revisadas y sin vulnerabilidades conocidas (CWE-1104). | `pip-audit` sin hallazgos; hallazgo #6 de `audit/informe_auditoria_ia.md`. |
 | **+ Restricciones** | RNF-+01 | **Diseño:** POO pura en Python 3.11 o superior (probado con 3.14), con tipado estático moderno (`list[...]`, `X \| None`) revisado por Pylance. | `models/`, `services/`; sección 4. |
 | | RNF-+02 | **Implementación:** solo dos librerías externas, `requests` y `python-dotenv`; acceso a datos con `sqlite3` directo, sin ORM. | `requirements.txt`, `dao/`. |
@@ -190,7 +190,7 @@ El proyecto se desarrolló con un enfoque **ágil (Scrum + tablero Kanban en Tre
 | **Product Owner** | Fernando Rivera | Levantó y priorizó los requerimientos: 19 RF con prioridad Alta, Media o Baja, RNF con FURPS+ y 10 historias de usuario con criterios de aceptación atados a un test. Aceptó cada historia según esos criterios antes de pasarla a *Terminado*. Evidencia: tablas de esta sección, [Product Backlog](#product-backlog-historias-de-usuario) y [`docs/tablero_kanban/01_Product_Backlog/`](docs/tablero_kanban/01_Product_Backlog/). |
 | **Scrum Master** | Luis Torres | Organizó la planificación y la revisión de cada sprint y mantuvo el tablero de Trello al día (5 columnas, límite WIP de 2 en *In progress*). Toda tarjeta pasó por *Code review/Revision* antes de *Terminado*. Evidencia: [Tablero Kanban](#tablero-kanban-y-definición-de-terminado) y las capturas de `docs/tablero_kanban/01_Product_Backlog/` a `05_Terminado/`. |
 | **Developer** | Fernando Rivera y Luis Torres | Implementaron las historias en la arquitectura en capas ([sección 1](#1-arquitectura-del-proyecto)), según el diagrama [`docs/Diagrama_UML_clases.md`](docs/Diagrama_UML_clases.md). **Fernando:** HU-01, HU-02, HU-03, HU-05 y HU-06 (propietarios, veterinarios, mascotas, consultas, receta y cobro). **Luis:** HU-04, HU-07, HU-08, HU-09 y HU-10 (farmacia, `clientes/` de las 3 APIs, `config/` y auditoría de conectividad). |
-| **QA (aseguramiento de calidad)** | Luis Torres | Revisó que cada historia cumpliera la Definición de Terminado: **776 tests** en `tests/` al 100 % (incluye `test_seguridad_sqli.py`), pruebas de mutación, sesiones simuladas de consola, informe de auditoría SAST en [`audit/informe_auditoria_ia.md`](audit/informe_auditoria_ia.md) y `pip-audit` sin vulnerabilidades. |
+| **QA (aseguramiento de calidad)** | Luis Torres | Revisó que cada historia cumpliera la Definición de Terminado: **779 tests** en `tests/` al 100 % (incluye `test_seguridad_sqli.py`), pruebas de mutación, sesiones simuladas de consola, informe de auditoría SAST en [`audit/informe_auditoria_ia.md`](audit/informe_auditoria_ia.md) y `pip-audit` sin vulnerabilidades. |
 
 ### Tablero Kanban y Definición de Terminado
 
@@ -1071,7 +1071,8 @@ exige clave, y por eso es la única que va en el `.env`.
 confiable, igual que lo que escribe un usuario):
 
 1. **Estructura:** ¿llegó un `dict` con las llaves esperadas (`serie`,
-   `location`, `current`, `status`, `data`...)? Si no, `ServicioExternoError`.
+   `location`, `current`, `status`, `data`...)? Si no,
+   `DatosExternosInvalidosError`.
 2. **Mapeo a mano:** cada dato se toma con `.get("llave")` y se entrega al
    constructor con su nombre. Nunca `Divisa(**datos)`: eso sería
    *asignación masiva* (la API decidiría qué atributos llenar).
@@ -1529,9 +1530,12 @@ a la vista.
 | `sqlite3.IntegrityError` CHECK / NOT NULL, `sqlite3.Error`, `OverflowError` | `PersistenciaError` | `traducir_error` (`dao/ayudantes.py`) |
 | Fila que el modelo rechaza al leer (archivo modificado a mano) | `PersistenciaError` ("dato dañado") | `construir` (`dao/ayudantes.py`) |
 | ID que no existe | `ElementoNoEncontradoError` | DAO (`obtener_por_id_estricto`) |
-| `requests.Timeout` / `ConnectionError` (tras reintentar), código HTTP de error, JSON ilegible | `ServicioExternoError` | `ClienteHTTP` |
-| JSON con llaves faltantes o datos que el modelo rechaza, lugar equivocado del clima, feriados de otro año o lista vacía | `ServicioExternoError` ("datos incompletos o no válidos", "no encontró la comuna", "aún no tiene los del año ...") | `MindicadorCliente`, `WeatherApiCliente`, `FeriadosCliente` |
-| Respuesta de más de 1 MB, redirección a `http://` o conexión cortada a mitad de la respuesta | `ServicioExternoError` ("datos demasiado grandes", "dirección no segura", "se cortó la conexión") | `ClienteHTTP` |
+| `requests.Timeout` / `ConnectionError` (tras reintentar), conexión cortada a mitad de la respuesta o plazo total vencido | `ErrorDeRed` | `ClienteHTTP` |
+| Código HTTP de error (401, 404, 503...) | `ErrorHTTP`, con el número en `.codigo` | `ClienteHTTP` |
+| JSON ilegible o respuesta de más de 1 MB | `DatosExternosInvalidosError` ("no se pueden leer", "datos demasiado grandes") | `ClienteHTTP` |
+| JSON con llaves faltantes o datos que el modelo rechaza, feriados de otro año | `DatosExternosInvalidosError` ("datos incompletos o no válidos") | `MindicadorCliente`, `WeatherApiCliente`, `FeriadosCliente` |
+| Lugar equivocado del clima o lista de feriados vacía | `ServicioExternoError` ("no encontró la comuna", "aún no tiene los del año ...") | `WeatherApiCliente`, `FeriadosCliente` |
+| Redirección a `http://` o a un sitio fuera de la lista | `ServicioExternoError` ("dirección no segura", "sitio no permitido") | `ClienteHTTP` |
 | Archivo `.db` dañado o que no se puede abrir, al revisar la integridad | `PersistenciaError` (sin detalles técnicos) | `ConexionDB.revisar_integridad` |
 | Fecha de feriado sin confirmar al agendar | `OperacionInvalidaError` ("Confirme que hay quien atienda...") | `ConsultaService.agendar_consulta` |
 | Falta un dato del `.env` o está mal escrito | `ConfiguracionError` (el programa no inicia) | `Configuracion.cargar` |
@@ -1567,7 +1571,10 @@ VetCareError
 ├── OperacionInvalidaError     la regla no lo permite (estado, exóticos, eliminar con historial)
 ├── PersistenciaError          falla de la BD (mensaje sin detalles técnicos)
 │   └── ReferenciaIntegridadError  una llave foránea lo impide
-├── ServicioExternoError       falla al consultar una API (sin conexión, demora, datos malos)
+├── ServicioExternoError       falla al consultar una API (las hijas dicen la causa)
+│   ├── ErrorDeRed                   sin conexión, demora o respuesta cortada
+│   ├── ErrorHTTP                    respondió con un código de error (.codigo)
+│   └── DatosExternosInvalidosError  respondió bien, pero los datos no sirven
 └── ConfiguracionError         falta o está mal un dato del .env (nunca muestra la clave)
 ```
 
@@ -2275,7 +2282,7 @@ Ver la [jerarquía en la sección 3](#3-flujo-y-manejo-de-excepciones-por-capas)
 
 ### Pruebas (`tests/`)
 
-**776 pruebas** con `unittest`. Cada test usa **una base de datos temporal
+**779 pruebas** con `unittest`. Cada test usa **una base de datos temporal
 nueva** y los DAO reales (`armar_servicios` de `main.py`), así se prueban
 también los `CHECK`, las llaves foráneas y las transacciones; la base de
 datos real nunca se toca. Para revisar un resultado se **vuelve a leer** de
@@ -2367,7 +2374,7 @@ Agendar ──► Iniciar atención (diagnóstico) ──► Receta (medicamento
 ### Ejecutar las pruebas
 
 ```bash
-py -m unittest -v                              # todas (776, ~50 s)
+py -m unittest -v                              # todas (779, ~50 s)
 py -m unittest tests.test_seguridad_sqli -v    # solo la auditoría SQLi
 py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes en consola)
 ```
@@ -2445,7 +2452,7 @@ El detalle por carpeta está en [10.8](#108-qué-partes-se-apoyaron-en-ia).
 | Control | Qué detecta |
 | :--- | :--- |
 | **Probar antes de afirmar** | Cada afirmación sobre SQLite, Python o una API se comprobó con un script pequeño antes de usarla en el código (casos en 10.4). |
-| **Tests automáticos** (`unittest`, 776) | Que el programa hace lo que debe y que los errores se rechazan. |
+| **Tests automáticos** (`unittest`, 779) | Que el programa hace lo que debe y que los errores se rechazan. |
 | **Pruebas de mutación** | Se rompía el código a propósito en una copia (por ejemplo, quitar una regla) y se revisaba que algún test fallara. Si ningún test fallaba, faltaba un test y se agregaba. |
 | **Sesiones simuladas** | El programa real se ejecutaba con respuestas escritas en un archivo, para revisar las pantallas completas, incluso con las APIs caídas. |
 | **Pylance y Black** | Errores de tipos y formato del código. |

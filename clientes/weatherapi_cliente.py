@@ -17,7 +17,7 @@ import unicodedata
 from datetime import datetime
 
 from clientes.cliente_http import ClienteHTTP
-from exceptions import ServicioExternoError
+from exceptions import DatosExternosInvalidosError, ServicioExternoError
 from models import Clima
 from utils.validaciones import validar_comuna, validar_texto
 from utils.mensajes import DATOS_MALOS_DE_SERVICIO
@@ -68,14 +68,14 @@ class WeatherApiCliente:
         """JSON ya leído -> Clima, o ServicioExternoError si algo viene malo."""
         # --- 1. ESTRUCTURA: {"location": {...}, "current": {"condition": {...}}}
         if not isinstance(datos, dict):
-            raise ServicioExternoError(cls._MENSAJE_DATOS_MALOS)
+            raise DatosExternosInvalidosError(cls._MENSAJE_DATOS_MALOS)
         lugar = datos.get("location")
         actual = datos.get("current")
         if not isinstance(lugar, dict) or not isinstance(actual, dict):
-            raise ServicioExternoError(cls._MENSAJE_DATOS_MALOS)
+            raise DatosExternosInvalidosError(cls._MENSAJE_DATOS_MALOS)
         condicion = actual.get("condition")
         if not isinstance(condicion, dict):
-            raise ServicioExternoError(cls._MENSAJE_DATOS_MALOS)
+            raise DatosExternosInvalidosError(cls._MENSAJE_DATOS_MALOS)
 
         # --- 2a. LUGAR: ¿respondió por la comuna que pedimos? ---
         if not cls._es_la_comuna_pedida(lugar, comuna):
@@ -95,7 +95,7 @@ class WeatherApiCliente:
                 actualizado=cls._texto_a_fecha_hora(actual.get("last_updated")),
             )
         except ValueError as error:
-            raise ServicioExternoError(cls._MENSAJE_DATOS_MALOS) from error
+            raise DatosExternosInvalidosError(cls._MENSAJE_DATOS_MALOS) from error
 
     @classmethod
     def _es_la_comuna_pedida(cls, lugar: dict, comuna: str) -> bool:

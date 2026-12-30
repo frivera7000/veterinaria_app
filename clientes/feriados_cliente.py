@@ -16,7 +16,7 @@ Mañas de la API (probadas el 06-12-2026):
 """
 
 from clientes.cliente_http import ClienteHTTP
-from exceptions import ServicioExternoError
+from exceptions import DatosExternosInvalidosError, ServicioExternoError
 from models import Feriado
 from utils.mensajes import DATOS_MALOS_DE_SERVICIO
 from utils.validaciones import convertir_fecha_iso
@@ -61,10 +61,10 @@ class FeriadosCliente:
         """JSON ya leído -> feriados del año, o ServicioExternoError."""
         # --- 1. ESTRUCTURA ---
         if not isinstance(datos, dict) or datos.get("status") != "success":
-            raise ServicioExternoError(cls._MENSAJE_DATOS_MALOS)
+            raise DatosExternosInvalidosError(cls._MENSAJE_DATOS_MALOS)
         lista = datos.get("data")
         if not isinstance(lista, list):
-            raise ServicioExternoError(cls._MENSAJE_DATOS_MALOS)
+            raise DatosExternosInvalidosError(cls._MENSAJE_DATOS_MALOS)
         # Vacía = la API no conoce ese año (todo año en Chile tiene feriados)
         if not lista:
             raise ServicioExternoError(
@@ -77,14 +77,14 @@ class FeriadosCliente:
 
         # Otro año = la API respondió otra cosa de lo que se pidió
         if any(feriado.fecha.year != anio for feriado in feriados):
-            raise ServicioExternoError(cls._MENSAJE_DATOS_MALOS)
+            raise DatosExternosInvalidosError(cls._MENSAJE_DATOS_MALOS)
         return sorted(feriados, key=lambda feriado: feriado.fecha)
 
     @classmethod
     def _convertir_uno(cls, elemento: object) -> Feriado:
         """Un elemento de "data" -> Feriado, o ServicioExternoError."""
         if not isinstance(elemento, dict):
-            raise ServicioExternoError(cls._MENSAJE_DATOS_MALOS)
+            raise DatosExternosInvalidosError(cls._MENSAJE_DATOS_MALOS)
         try:
             return Feriado(
                 fecha=convertir_fecha_iso(elemento.get("date")),  # <- "date"
@@ -92,4 +92,4 @@ class FeriadosCliente:
                 irrenunciable=elemento.get("inalienable"),  # <- "inalienable"
             )
         except ValueError as error:
-            raise ServicioExternoError(cls._MENSAJE_DATOS_MALOS) from error
+            raise DatosExternosInvalidosError(cls._MENSAJE_DATOS_MALOS) from error

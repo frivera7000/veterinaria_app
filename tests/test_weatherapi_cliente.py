@@ -15,7 +15,7 @@ from unittest import mock
 import requests
 
 from clientes import ClienteHTTP, WeatherApiCliente
-from exceptions import ServicioExternoError
+from exceptions import DatosExternosInvalidosError, ServicioExternoError
 from tests.test_cliente_http import respuesta as respuesta_http
 
 CLAVE = "clavedeprueba1234567890abcdef"
@@ -142,9 +142,9 @@ class TestLugarEquivocado(unittest.TestCase):
 
 
 class TestEstructuraMala(unittest.TestCase):
-    def assertDatosMalos(self, respuesta: object) -> ServicioExternoError:
+    def assertDatosMalos(self, respuesta: object) -> DatosExternosInvalidosError:
         cliente, _ = crear_cliente(respuesta)
-        with self.assertRaises(ServicioExternoError) as contexto:
+        with self.assertRaises(DatosExternosInvalidosError) as contexto:
             cliente.obtener_clima("Los Ángeles")
         self.assertIn("datos incompletos o no válidos", str(contexto.exception))
         return contexto.exception
@@ -186,7 +186,7 @@ class TestEstructuraMala(unittest.TestCase):
 class TestContenidoMalo(unittest.TestCase):
     def assertDatosMalos(self, respuesta: object) -> None:
         cliente, _ = crear_cliente(respuesta)
-        with self.assertRaises(ServicioExternoError):
+        with self.assertRaises(DatosExternosInvalidosError):
             cliente.obtener_clima("Los Ángeles")
 
     def test_temperatura_invalida(self) -> None:

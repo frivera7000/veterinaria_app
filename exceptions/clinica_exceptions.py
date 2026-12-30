@@ -53,8 +53,30 @@ class ReferenciaIntegridadError(PersistenciaError):
 
 
 class ServicioExternoError(VetCareError):
-    """Falla al consultar una API (sin conexión, demora, error del servidor o
-    respuesta ilegible). El error original queda en __cause__."""
+    """Falla al consultar una API. Sus hijas dicen la causa; sola se usa para
+    lo que no calza en ellas (ej: redirección no permitida)."""
+
+    pass
+
+
+class ErrorDeRed(ServicioExternoError):
+    """No llegó la respuesta completa: sin conexión, demora o se cortó."""
+
+    pass
+
+
+class ErrorHTTP(ServicioExternoError):
+    """El servicio respondió con un código de error (401, 404, 503...)."""
+
+    def __init__(self, mensaje: str, codigo: int) -> None:
+        """Guarda el mensaje (como toda excepción) y el código aparte."""
+        super().__init__(mensaje)
+        self.codigo = codigo
+
+
+class DatosExternosInvalidosError(ServicioExternoError):
+    """El servicio respondió bien, pero los datos no sirven: ilegibles,
+    incompletos o fuera de rango."""
 
     pass
 

@@ -534,6 +534,11 @@ package exceptions {
   class PersistenciaError <<exception>>
   class ReferenciaIntegridadError <<exception>>
   class ServicioExternoError <<exception>>
+  class ErrorDeRed <<exception>>
+  class ErrorHTTP <<exception>> {
+    +codigo: int
+  }
+  class DatosExternosInvalidosError <<exception>>
   class ConfiguracionError <<exception>>
 }
 package utils {
@@ -689,6 +694,9 @@ VetCareError <|-- OperacionInvalidaError
 VetCareError <|-- PersistenciaError
 PersistenciaError <|-- ReferenciaIntegridadError
 VetCareError <|-- ServicioExternoError
+ServicioExternoError <|-- ErrorDeRed
+ServicioExternoError <|-- ErrorHTTP
+ServicioExternoError <|-- DatosExternosInvalidosError
 VetCareError <|-- ConfiguracionError
 
 ' --- uso de utils y config

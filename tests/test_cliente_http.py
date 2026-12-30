@@ -15,7 +15,13 @@ from unittest import mock
 import requests
 
 from clientes import ClienteHTTP
-from exceptions import ServicioExternoError, VetCareError
+from exceptions import (
+    DatosExternosInvalidosError,
+    ErrorDeRed,
+    ErrorHTTP,
+    ServicioExternoError,
+    VetCareError,
+)
 
 # Un sitio de la lista blanca (la conexión es simulada: no se visita)
 URL = "https://mindicador.cl/datos"
@@ -193,6 +199,54 @@ class TestErroresPermanentes(unittest.TestCase):
         self.assertTrue(issubclass(ServicioExternoError, VetCareError))
 
 
+class TestTipoDeError(unittest.TestCase):
+    """Cada causa tiene su propia excepción, todas hijas de la misma."""
+
+    def fallar(self, *resultados: object) -> ServicioExternoError:
+        """Pide con esas fallas y devuelve el error que salió."""
+        cliente, _, _ = crear_cliente(*resultados, max_intentos=len(resultados))
+        with self.assertRaises(ServicioExternoError) as contexto:
+            cliente.obtener_json(URL)
+        return contexto.exception
+
+    def test_cada_falla_lanza_su_tipo_exacto(self) -> None:
+        cortada = respuesta(200)
+        cortada.iter_content.side_effect = requests.ConnectionError()
+        enorme = respuesta(200, " " * (ClienteHTTP.TAMANO_MAXIMO_RESPUESTA + 1))
+        casos = {
+            "timeout": (requests.Timeout(), ErrorDeRed),
+            "sin conexión": (requests.ConnectionError(), ErrorDeRed),
+            "cortada a mitad": (cortada, ErrorDeRed),
+            "404": (respuesta(404), ErrorHTTP),
+            "503": (respuesta(503), ErrorHTTP),
+            "json ilegible": (respuesta(200, "<html>"), DatosExternosInvalidosError),
+            "enorme": (enorme, DatosExternosInvalidosError),
+            "otra falla": (requests.TooManyRedirects(), ServicioExternoError),
+            "redirige a http": (
+                respuesta(200, url_final="http://mindicador.cl"),
+                ServicioExternoError,
+            ),
+        }
+        for nombre, (falla, esperado) in casos.items():
+            with self.subTest(falla=nombre):
+                # type(): el tipo EXACTO (assertRaises acepta también hijas)
+                self.assertIs(type(self.fallar(falla)), esperado)
+
+    def test_error_http_guarda_el_codigo(self) -> None:
+        for codigo in (401, 404, 429, 503):  # permanentes y pasajeros
+            with self.subTest(codigo=codigo):
+                error = self.fallar(respuesta(codigo))
+                assert isinstance(error, ErrorHTTP)
+                self.assertEqual(error.codigo, codigo)
+                self.assertIn(f"código {codigo}", str(error))
+
+    def test_se_informa_la_ultima_falla(self) -> None:
+        error = self.fallar(requests.Timeout(), respuesta(503))
+        self.assertIs(type(error), ErrorHTTP)
+        error = self.fallar(respuesta(503), requests.Timeout())
+        self.assertIs(type(error), ErrorDeRed)
+
+
 class TestHallazgosAuditoria(unittest.TestCase):
     """Correcciones de audit/informe_auditoria_ia.md (#3, #4 y #7)."""
 
@@ -266,7 +320,7 @@ class TestHallazgosAuditoria(unittest.TestCase):
         cliente = ClienteHTTP(
             sesion=sesion, esperar=lambda _: None, reloj=lambda: next(tiempos)
         )
-        with self.assertRaises(ServicioExternoError) as contexto:
+        with self.assertRaises(ErrorDeRed) as contexto:
             cliente.obtener_json(URL)
         self.assertIn("tardó demasiado", str(contexto.exception))
         self.assertEqual(sesion.get.call_count, 1)  # no se reintenta

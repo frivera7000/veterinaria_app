@@ -13,7 +13,7 @@ Revisa en 3 capas:
 from datetime import date, datetime
 
 from clientes.cliente_http import ClienteHTTP
-from exceptions import ServicioExternoError
+from exceptions import DatosExternosInvalidosError
 from models import Divisa
 from utils.mensajes import DATOS_MALOS_DE_SERVICIO
 
@@ -40,14 +40,14 @@ class MindicadorCliente:
         """JSON ya leído -> Divisa, o ServicioExternoError si algo viene malo."""
         # --- 1. ESTRUCTURA: {"codigo", "nombre", "serie": [{...}, ...]} ---
         if not isinstance(datos, dict):
-            raise ServicioExternoError(cls._MENSAJE_DATOS_MALOS)
+            raise DatosExternosInvalidosError(cls._MENSAJE_DATOS_MALOS)
         serie = datos.get("serie")
         # La serie trae varios días, del más nuevo al más viejo
         if not isinstance(serie, list) or not serie:
-            raise ServicioExternoError(cls._MENSAJE_DATOS_MALOS)
+            raise DatosExternosInvalidosError(cls._MENSAJE_DATOS_MALOS)
         ultima = serie[0]
         if not isinstance(ultima, dict):
-            raise ServicioExternoError(cls._MENSAJE_DATOS_MALOS)
+            raise DatosExternosInvalidosError(cls._MENSAJE_DATOS_MALOS)
 
         # --- 2. MAPEO + 3. CONTENIDO ---
         # .get() da None si falta la llave, y Divisa rechaza None
@@ -59,11 +59,11 @@ class MindicadorCliente:
                 fecha=cls._texto_a_fecha(ultima.get("fecha")),
             )
         except ValueError as error:
-            raise ServicioExternoError(cls._MENSAJE_DATOS_MALOS) from error
+            raise DatosExternosInvalidosError(cls._MENSAJE_DATOS_MALOS) from error
 
         # Si devolvió otro indicador, no sirve
         if divisa.codigo != cls._CODIGO_DOLAR:
-            raise ServicioExternoError(cls._MENSAJE_DATOS_MALOS)
+            raise DatosExternosInvalidosError(cls._MENSAJE_DATOS_MALOS)
         return divisa
 
     @staticmethod

@@ -2,8 +2,9 @@
 ClienteHTTP: la ÚNICA pieza que hace peticiones a internet (genérica: no sabe
 del dólar). Resiliencia de red: timeout, reintentos con pausa creciente solo
 ante fallas PASAJERAS, y sin insistir ante fallas permanentes (404, 401...).
-No imprime: avisa con ServicioExternoError. Ese error NO guarda el de requests,
-que trae la URL con la clave (?key=...): se lanza FUERA del except, porque
+No imprime: avisa con ServicioExternoError o una de sus hijas (ErrorDeRed,
+ErrorHTTP, DatosExternosInvalidosError). El error NO guarda el de requests, que
+trae la URL con la clave (?key=...): se lanza FUERA del except, porque
 adentro Python lo dejaría en __context__ aunque se use "from None" (CWE-209).
 """
 
@@ -17,7 +18,12 @@ from urllib.parse import urlsplit
 
 import requests
 
-from exceptions import ServicioExternoError
+from exceptions import (
+    DatosExternosInvalidosError,
+    ErrorDeRed,
+    ErrorHTTP,
+    ServicioExternoError,
+)
 from utils.validaciones import validar_entero_positivo
 
 
@@ -99,7 +105,9 @@ class ClienteHTTP:
         if not self._es_sitio_permitido(url):
             raise ValueError("ClienteHTTP: ese sitio no está en SITIOS_PERMITIDOS")
 
-        mensaje = ""
+        veces = f"Se intentó {self.__max_intentos} veces."
+        # La ÚLTIMA falla: se crea aquí o en el ciclo, pero se lanza al final
+        falla: ServicioExternoError = ErrorDeRed("No se hizo ningún intento.")
         for intento in range(1, self.__max_intentos + 1):
             if intento > 1:
                 # Pausa creciente: 1 s, 2 s, 4 s...
@@ -113,10 +121,12 @@ class ClienteHTTP:
             # Timeout PRIMERO: ConnectTimeout es Timeout y ConnectionError a la
             # vez (probado), y el mensaje correcto es "no respondió a tiempo"
             except requests.Timeout:
-                mensaje = "El servicio externo no respondió a tiempo."
+                falla = ErrorDeRed(
+                    f"El servicio externo no respondió a tiempo. {veces}"
+                )
                 continue
             except requests.ConnectionError:
-                mensaje = "No hay conexión con el servicio externo."
+                falla = ErrorDeRed(f"No hay conexión con el servicio externo. {veces}")
                 continue
             except requests.RequestException:
                 pass  # el error se lanza abajo, ya fuera del except
@@ -130,18 +140,19 @@ class ClienteHTTP:
                     self._revisar_redirecciones(respuesta)
                     return self._leer_json(respuesta)
                 if codigo not in self._CODIGOS_PASAJEROS:
-                    raise ServicioExternoError(
-                        f"El servicio externo rechazó la consulta (código {codigo})."
+                    raise ErrorHTTP(
+                        f"El servicio externo rechazó la consulta (código {codigo}).",
+                        codigo,
                     )
-                mensaje = f"El servicio externo tiene problemas (código {codigo})."
+                falla = ErrorHTTP(
+                    f"El servicio externo tiene problemas (código {codigo}). {veces}",
+                    codigo,
+                )
             finally:
                 # Con stream=True la conexión queda abierta hasta cerrarla
                 respuesta.close()
 
-        # Se agotaron los intentos: se informa la ÚLTIMA falla
-        raise ServicioExternoError(
-            f"{mensaje} Se intentó {self.__max_intentos} veces."
-        )
+        raise falla  # se agotaron los intentos
 
     @classmethod
     def _es_sitio_permitido(cls, url: str) -> bool:
@@ -180,19 +191,19 @@ class ClienteHTTP:
             for parte in respuesta.iter_content(chunk_size=8192):
                 contenido.extend(parte)
                 if len(contenido) > self.TAMANO_MAXIMO_RESPUESTA:
-                    raise ServicioExternoError(
+                    raise DatosExternosInvalidosError(
                         "El servicio externo respondió con datos demasiado grandes."
                     )
                 # Un servidor que envía de a poco nunca pasa el timeout
                 # de cada lectura: este plazo pone el límite total
                 if self.__reloj() - inicio > self.__plazo_total:
-                    raise ServicioExternoError(
+                    raise ErrorDeRed(
                         "El servicio externo tardó demasiado en enviar los datos."
                     )
         except requests.RequestException:
             se_corto = True
         if se_corto:
-            raise ServicioExternoError(
+            raise ErrorDeRed(
                 "Se cortó la conexión al recibir los datos del servicio externo."
             )
         try:
@@ -203,6 +214,6 @@ class ClienteHTTP:
             )
         # Aquí sí "from error": este error trae el texto recibido, no la URL
         except ValueError as error:  # JSONDecodeError y UnicodeDecodeError lo son
-            raise ServicioExternoError(
+            raise DatosExternosInvalidosError(
                 "El servicio externo respondió con datos que no se pueden leer."
             ) from error

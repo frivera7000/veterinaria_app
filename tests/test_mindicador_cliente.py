@@ -15,7 +15,7 @@ from unittest import mock
 import requests
 
 from clientes import ClienteHTTP, MindicadorCliente
-from exceptions import ServicioExternoError
+from exceptions import DatosExternosInvalidosError, ServicioExternoError
 from utils.validaciones import VALOR_DIVISA_MAXIMO
 from tests.test_cliente_http import respuesta as respuesta_http
 
@@ -104,9 +104,9 @@ class TestDolarCorrecto(unittest.TestCase):
 
 
 class TestEstructuraMala(unittest.TestCase):
-    def assertDatosMalos(self, respuesta: object) -> ServicioExternoError:
+    def assertDatosMalos(self, respuesta: object) -> DatosExternosInvalidosError:
         cliente, _ = crear_cliente(respuesta)
-        with self.assertRaises(ServicioExternoError) as contexto:
+        with self.assertRaises(DatosExternosInvalidosError) as contexto:
             cliente.obtener_dolar()
         self.assertIn("datos incompletos o no válidos", str(contexto.exception))
         return contexto.exception
@@ -140,7 +140,7 @@ class TestEstructuraMala(unittest.TestCase):
 class TestContenidoMalo(unittest.TestCase):
     def assertDatosMalos(self, respuesta: object) -> None:
         cliente, _ = crear_cliente(respuesta)
-        with self.assertRaises(ServicioExternoError):
+        with self.assertRaises(DatosExternosInvalidosError):
             cliente.obtener_dolar()
 
     def test_valor_invalido(self) -> None:
