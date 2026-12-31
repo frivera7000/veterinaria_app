@@ -5,7 +5,7 @@ cruzan objetos (duplicados, exóticos...) van en el servicio.
 """
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 
 from exceptions import DatosInvalidosError
@@ -30,6 +30,9 @@ _PATRON_EMAIL = re.compile(
 # y "2026-W52-5" (probado)
 _PATRON_FECHA_ISO = re.compile(r"\d{4}-\d{2}-\d{2}", flags=re.ASCII)
 
+# Hora HH:MM exacta: time.fromisoformat solo también acepta "10" y "1030"
+_PATRON_HORA = re.compile(r"\d{2}:\d{2}", flags=re.ASCII)
+
 # ----------------------------------------------------------------------
 # TOPES: solo aquí (no como CHECK en la BD): cambiar uno = cambiar una línea
 # ----------------------------------------------------------------------
@@ -40,8 +43,10 @@ LARGO_NOMBRE_CATALOGO = 60  # medicamentos, especies y especialidades
 LARGO_COMUNA = 40  # sobra: "San Pedro de Atacama" tiene 20
 LARGO_EMAIL = 254  # máximo de un correo según el estándar (RFC 5321)
 SIN_EMAIL = ""  # el propietario no dejó correo (texto vacío, nunca None)
+SIN_COMENTARIO = ""  # la cita no trae comentario (nunca None)
 SIN_COBRAR = 0  # receta aún no cobrada (un precio real siempre es > 0)
 LARGO_TEXTO_CORTO = 200  # motivo, indicaciones (y el máximo por defecto)
+LARGO_COMENTARIO_CITA = 150  # menos: al llegar se suma al motivo de la consulta
 LARGO_TEXTO_LARGO = 500  # diagnóstico, tratamiento
 # Máximos de los números
 PRECIO_MAXIMO = 10_000_000  # pesos, por unidad de medicamento
@@ -326,7 +331,7 @@ def validar_email(valor: object) -> str:
 
 
 # ----------------------------------------------------------------------
-# FECHAS
+# FECHAS Y HORAS
 # ----------------------------------------------------------------------
 def validar_fecha(valor: object, campo: str) -> date:
     """Una fecha (date) SIN hora."""
@@ -347,6 +352,27 @@ def convertir_fecha_iso(texto: object) -> date:
         return date.fromisoformat(texto)
     except ValueError as error:  # 31-02
         raise DatosInvalidosError(f"La fecha {texto} no existe.") from error
+
+
+def validar_hora(valor: object, campo: str) -> time:
+    """Hora y minutos exactos (sin segundos ni zona horaria)."""
+    if not isinstance(valor, time):
+        raise DatosInvalidosError(f"El campo '{campo}' debe ser una hora (HH:MM).")
+    if valor.second or valor.microsecond or valor.tzinfo is not None:
+        raise DatosInvalidosError(
+            f"El campo '{campo}' debe tener solo hora y minutos (HH:MM)."
+        )
+    return valor
+
+
+def convertir_hora(texto: object) -> time:
+    """"09:30" -> time(9, 30): primero la FORMA exacta, después que exista."""
+    if not isinstance(texto, str) or not _PATRON_HORA.fullmatch(texto):
+        raise DatosInvalidosError("La hora debe venir como HH:MM.")
+    try:
+        return time.fromisoformat(texto)
+    except ValueError as error:  # 25:00
+        raise DatosInvalidosError(f"La hora {texto} no existe.") from error
 
 
 def validar_fecha_no_futura(valor: object, campo: str) -> date:

@@ -15,6 +15,7 @@ PEDIR_RUT = "RUT (ej: 12.345.678-5): "
 PEDIR_TELEFONO = "Teléfono (9 dígitos, ej: 912345678): "
 PEDIR_ID_MASCOTA = "ID de la mascota: "
 PEDIR_ID_VETERINARIO = "ID del veterinario: "
+PEDIR_VALOR_BASE = "Valor base de la consulta en pesos (ej: 20000): "
 PEDIR_ID_MEDICAMENTO = "ID del medicamento: "
 
 # ----------------------------------------------------------------------
@@ -52,6 +53,8 @@ ERROR_INESPERADO = (
 NO_EXISTE_CON_ID = "{elemento} con ID {id} no existe."
 ID_NO_ENTREGADO = "La base de datos no entregó el ID."
 DATO_DANADO = "Hay un registro con datos dañados en la base de datos."
+CITA_CAMBIO_EN_OTRA_VENTANA = "La cita cambió en otra ventana. Vuelva a abrirla."
+HORA_NO_DISPONIBLE = "Las {hora:%H:%M} ya no están disponibles. Elija otra hora."
 CONSULTA_CAMBIO_EN_OTRA_VENTANA = (
     "La consulta cambió en otra ventana. Vuelva a abrirla e intente de nuevo."
 )
@@ -68,7 +71,7 @@ DATOS_MALOS_DE_SERVICIO = (
 )
 AYUDA_CONFIGURACION = "Copie .env.example como .env y complete sus datos."
 
-# Recomendaciones numeradas de cada alerta climática (las de calor, del enunciado)
+# Recomendaciones numeradas de cada alerta climática
 RAZA_NO_REGISTRADA = "raza no registrada. Si es bulldog, pug o persa, también."
 RECOMENDACIONES_CALOR = (
     "Prohibir paseos en asfalto caliente y ejercicio intenso entre 11:00 y "

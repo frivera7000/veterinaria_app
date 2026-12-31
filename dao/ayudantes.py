@@ -4,7 +4,7 @@ filas en objetos. Funciones y no una clase base, porque no guardan datos."""
 import json
 import sqlite3
 from collections.abc import Iterable
-from datetime import date
+from datetime import date, time
 from typing import Any, TypeVar
 
 from exceptions import (
@@ -14,7 +14,7 @@ from exceptions import (
     VetCareError,
 )
 from utils.mensajes import DATO_DANADO
-from utils.validaciones import convertir_fecha_iso
+from utils.validaciones import convertir_fecha_iso, convertir_hora
 
 # Errores de la BD que todo DAO atrapa y traduce con traducir_error
 ERRORES_BD = (sqlite3.Error, OverflowError)
@@ -80,6 +80,16 @@ def texto_a_fecha(texto: object) -> date:
     except ValueError as error:
         raise PersistenciaError(
             "Hay un registro con una fecha dañada en la base de datos."
+        ) from error
+
+
+def texto_a_hora(texto: object) -> time:
+    """'09:30' -> time(9, 30) (SQLite guarda horas como texto)."""
+    try:
+        return convertir_hora(texto)
+    except ValueError as error:
+        raise PersistenciaError(
+            "Hay un registro con una hora dañada en la base de datos."
         ) from error
 
 

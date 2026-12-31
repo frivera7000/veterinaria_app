@@ -10,6 +10,9 @@ from models.medicamento import Medicamento
 from models.recetamedica import RecetaMedica
 from models.detalleconsulta import DetalleConsulta
 from models.consulta import Consulta
+from models.estadocita import EstadoCita
+from models.motivocita import MotivoCita
+from models.cita import Cita
 from models.divisa import Divisa
 from models.clima import Clima
 from models.feriado import Feriado
@@ -27,6 +30,9 @@ __all__ = [
     "RecetaMedica",
     "DetalleConsulta",
     "Consulta",
+    "EstadoCita",
+    "MotivoCita",
+    "Cita",
     "Divisa",
     "Clima",
     "Feriado",

@@ -1,3 +1,4 @@
+from dao.cita_dao import CitaDAO
 from dao.consulta_dao import ConsultaDAO
 from dao.divisa_dao import DivisaDAO
 from dao.especialidad_dao import EspecialidadDAO
@@ -9,6 +10,7 @@ from dao.raza_dao import RazaDAO
 from dao.veterinario_dao import VeterinarioDAO
 
 __all__ = [
+    "CitaDAO",
     "ConsultaDAO",
     "DivisaDAO",
     "EspecialidadDAO",
