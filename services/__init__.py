@@ -4,8 +4,9 @@ from services.auditoria_service import (
     ResultadoAuditoria,
 )
 from services.catalogo_service import CatalogoService
+from services.cita_service import CitasEnFeriado, CitaService, HoraAgenda
 from services.clima_service import AlertasClima, ClimaService
-from services.consulta_service import ConsultaService, ConsultasEnFeriado
+from services.consulta_service import ConsultaService
 from services.dolar_service import DolarObtenido, DolarService
 from services.farmacia_service import FarmaciaService
 from services.feriado_service import FeriadoService
@@ -19,14 +20,16 @@ __all__ = [
     "AlertasClima",
     "AuditoriaService",
     "CatalogoService",
+    "CitasEnFeriado",
+    "CitaService",
     "ClimaService",
     "ConsultaService",
-    "ConsultasEnFeriado",
     "DolarObtenido",
     "DolarService",
     "EstadoServicio",
     "FarmaciaService",
     "FeriadoService",
+    "HoraAgenda",
     "MascotaService",
     "PropietarioService",
     "ResultadoAuditoria",

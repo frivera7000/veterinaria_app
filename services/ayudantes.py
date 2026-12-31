@@ -2,13 +2,21 @@
 no guardan datos. Cada servicio importa solo las que usa."""
 
 from collections.abc import Callable
+from datetime import date
 from typing import TYPE_CHECKING, TypeVar
 
-from exceptions import DatosInvalidosError, ElementoNoEncontradoError
+from exceptions import (
+    DatosInvalidosError,
+    ElementoNoEncontradoError,
+    OperacionInvalidaError,
+    ServicioExternoError,
+)
+from utils.mensajes import TIPO_FERIADO, TIPO_FERIADO_IRRENUNCIABLE
 
 if TYPE_CHECKING:
     # Solo para el tipo: no todos los servicios trabajan con personas
     from models import Persona
+    from services.feriado_service import FeriadoService
 
 # "Cualquier tipo": obtener(dao.obtener_por_id_estricto, 1, "...") -> Medicamento
 T = TypeVar("T")
@@ -31,6 +39,24 @@ def buscar_o_none(leer: Callable[[int], T], id_buscado: int) -> T | None:
         return obtener(leer, id_buscado, "")
     except ElementoNoEncontradoError:
         return None
+
+
+def exigir_confirmacion_feriado(
+    feriados: "FeriadoService", fecha: date, confirmado: bool
+) -> None:
+    """En un feriado (irrenunciable o no) solo se agenda con confirmación.
+    Sin internet se agenda igual (no se deja sin atención a un animal por la
+    API)."""
+    try:
+        feriado = feriados.buscar_feriado(fecha)
+    except ServicioExternoError:
+        return
+    if feriado is not None and confirmado is not True:
+        tipo = TIPO_FERIADO_IRRENUNCIABLE if feriado.irrenunciable else TIPO_FERIADO
+        raise OperacionInvalidaError(
+            f"El {fecha:%d-%m-%Y} es {tipo} ({feriado.nombre}). Confirme que hay "
+            "quien atienda para agendar igual."
+        )
 
 
 def cambiar_datos_persona(

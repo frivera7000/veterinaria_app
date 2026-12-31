@@ -7,7 +7,9 @@ todas las validaciones (no es una puerta trasera).
 
 from datetime import date, timedelta
 
+from models import Cita, MotivoCita
 from services import ServiciosClinica
+from services.cita_service import DOMINGO
 
 # IDs fijos de los catálogos precargados en el servicio
 _PERRO, _GATO, _CONEJO, _HURON = 1, 2, 3, 8
@@ -22,13 +24,45 @@ _FERIADOS_FIJOS_NO_IRRENUNCIABLES = ((5, 21), (7, 16), (8, 15), (11, 1), (12, 8)
 
 
 def fecha_feriado_de_demo(hoy: date) -> date:
-    """El próximo feriado fijo NO irrenunciable desde hoy (incluido): sin
-    internet, para que la demo siempre deje una consulta en feriado."""
-    for anio in (hoy.year, hoy.year + 1):
+    """El próximo feriado fijo NO irrenunciable DESPUÉS de hoy (hoy pueden no
+    quedar horas) que no sea domingo. Sin internet."""
+    # 3 años: alcanza aunque varios caigan en domingo
+    for anio in range(hoy.year, hoy.year + 3):
         for mes, dia in _FERIADOS_FIJOS_NO_IRRENUNCIABLES:
-            if date(anio, mes, dia) >= hoy:
-                return date(anio, mes, dia)
+            fecha = date(anio, mes, dia)
+            if fecha > hoy and fecha.weekday() != DOMINGO:
+                return fecha
     raise AssertionError("No se encontró un feriado")  # imposible: hay 5 por año
+
+
+def reservar_de_demo(
+    servicios: ServiciosClinica,
+    rut: str,
+    telefono: str,
+    id_especie: int,
+    motivo: MotivoCita,
+    comentario: str,
+    desde: date,
+) -> Cita:
+    """Reserva la primera hora libre desde ese día (si hoy ya cerró o es
+    domingo, pasa al siguiente)."""
+    fecha = desde
+    while True:
+        if fecha.weekday() != DOMINGO:
+            for bloque in servicios.citas.horas_del_dia(fecha, id_especie):
+                if bloque.disponible:
+                    # confirmar_feriado: la demo asume que hay quien atienda
+                    return servicios.citas.reservar(
+                        rut,
+                        telefono,
+                        id_especie,
+                        motivo,
+                        comentario,
+                        fecha,
+                        bloque.hora,
+                        confirmar_feriado=True,
+                    )
+        fecha += timedelta(days=1)
 
 
 def hay_datos_cargados(servicios: ServiciosClinica) -> bool:
@@ -96,34 +130,17 @@ def cargar_datos_demo(servicios: ServiciosClinica) -> dict[str, int]:
     servicios.farmacia.registrar_medicamento("Ivermectina", 8000, 0)
 
     # --- Consultas en distintos estados, listas para seguir el flujo ---
-    # confirmar_feriado=True: si hoy o en una semana es feriado, la demo
-    # asume que hay quien atienda (si no, fallaría justo en un feriado)
-    # 1. AGENDADA hoy: para probar "Iniciar atención"
-    servicios.consultas.agendar_consulta(
-        firulais.id_mascota,
-        carlos.id_veterinario,
-        hoy,
-        "Control geriátrico",
-        20000,
-        confirmar_feriado=True,
+    # 1. AGENDADA (en espera): para probar "Iniciar atención"
+    servicios.consultas.registrar_sin_hora(
+        firulais.id_mascota, carlos.id_veterinario, "Control geriátrico", 20000
     )
-    # 2. AGENDADA en una semana, con la veterinaria de exóticos
-    servicios.consultas.agendar_consulta(
-        tambor.id_mascota,
-        luisa.id_veterinario,
-        hoy + timedelta(days=7),
-        "Revisión dental",
-        25000,
-        confirmar_feriado=True,
+    # 2. En espera, con la veterinaria de exóticos
+    servicios.consultas.registrar_sin_hora(
+        tambor.id_mascota, luisa.id_veterinario, "Revisión dental", 25000
     )
     # 3. EN_ATENCION con receta: para probar "Receta" y "Completar"
-    cojera = servicios.consultas.agendar_consulta(
-        rocky.id_mascota,
-        carlos.id_veterinario,
-        hoy,
-        "Cojera pata trasera",
-        18000,
-        confirmar_feriado=True,
+    cojera = servicios.consultas.registrar_sin_hora(
+        rocky.id_mascota, carlos.id_veterinario, "Cojera pata trasera", 18000
     )
     servicios.consultas.agregar_detalle_consulta(
         cojera.id_consulta, "Esguince leve", "Reposo y antiinflamatorio"
@@ -131,25 +148,10 @@ def cargar_datos_demo(servicios: ServiciosClinica) -> dict[str, int]:
     servicios.consultas.agregar_receta_a_consulta(
         cojera.id_consulta, meloxicam.id_medicamento, 2, "1 al día por 2 días"
     )
-    # 4. AGENDADA en un feriado NO irrenunciable: aparece en el menú 3
-    # "Agenda en feriados" para confirmar que hay quien atienda
-    servicios.consultas.agendar_consulta(
-        luna.id_mascota,
-        carlos.id_veterinario,
-        fecha_feriado_de_demo(hoy),
-        "Vacuna antirrábica anual",
-        15000,
-        confirmar_feriado=True,
-    )
-    # 5. COMPLETADA con receta cobrada: la ficha de Ana muestra lo facturado,
+    # 4. COMPLETADA con receta cobrada: la ficha de Ana muestra lo facturado,
     # el precio queda congelado y el stock de Amoxicilina baja (20 -> 18)
-    otitis = servicios.consultas.agendar_consulta(
-        firulais.id_mascota,
-        carlos.id_veterinario,
-        hoy,
-        "Rasquido de orejas",
-        15000,
-        confirmar_feriado=True,
+    otitis = servicios.consultas.registrar_sin_hora(
+        firulais.id_mascota, carlos.id_veterinario, "Rasquido de orejas", 15000
     )
     servicios.consultas.agregar_detalle_consulta(
         otitis.id_consulta, "Otitis externa", "Limpieza y antibiótico"
@@ -158,16 +160,43 @@ def cargar_datos_demo(servicios: ServiciosClinica) -> dict[str, int]:
         otitis.id_consulta, amoxicilina.id_medicamento, 2, "1 cada 12 horas"
     )
     servicios.consultas.finalizar_consulta(otitis.id_consulta)
-    # 6. CANCELADA: así se ven los 4 estados de la consulta
-    control = servicios.consultas.agendar_consulta(
-        rocky.id_mascota,
-        carlos.id_veterinario,
-        hoy + timedelta(days=3),
-        "Control de vacunas",
-        12000,
-        confirmar_feriado=True,
+    # 5. CANCELADA: así se ven los 4 estados de la consulta
+    control = servicios.consultas.registrar_sin_hora(
+        luna.id_mascota, carlos.id_veterinario, "Control de vacunas", 12000
     )
     servicios.consultas.cancelar_consulta(control.id_consulta)
+
+    # --- Agenda (un RUT = una cita activa) ---
+    # 1. Pedro, asignada, hoy si quedan horas: para probar "Recibir"
+    de_pedro = reservar_de_demo(
+        servicios, pedro.rut, pedro.telefono, _PERRO, MotivoCita.CONTROL, "", hoy
+    )
+    servicios.citas.asignar_veterinario(de_pedro.id_cita, carlos.id_veterinario)
+    # 2. Alguien que nunca ha venido, por asignar: aviso del menú principal
+    reservar_de_demo(
+        servicios,
+        "10000013-K",
+        "944443333",
+        _GATO,
+        MotivoCita.ENFERMO,
+        "No come hace dos días",
+        hoy + timedelta(days=1),
+    )
+    # 3. Ana, en un feriado si hay uno antes del límite para reservar: aparece
+    # en el menú 3 "Agenda en feriados". Si no, en un día cualquiera
+    feriado = fecha_feriado_de_demo(hoy)
+    if feriado > servicios.citas.ultima_fecha():
+        feriado = hoy + timedelta(days=2)
+    de_ana = reservar_de_demo(
+        servicios,
+        ana.rut,
+        ana.telefono,
+        _GATO,
+        MotivoCita.VACUNA,
+        "Antirrábica anual",
+        feriado,
+    )
+    servicios.citas.asignar_veterinario(de_ana.id_cita, carlos.id_veterinario)
 
     return {
         "propietarios": len(servicios.propietarios.listar_propietarios()),
@@ -175,4 +204,5 @@ def cargar_datos_demo(servicios: ServiciosClinica) -> dict[str, int]:
         "mascotas": len(servicios.mascotas.listar_mascotas()),
         "medicamentos": len(servicios.farmacia.listar_medicamentos()),
         "consultas": len(servicios.consultas.listar_consultas()),
+        "citas": 3,
     }

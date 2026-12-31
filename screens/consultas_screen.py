@@ -1,12 +1,11 @@
 """
 Pantalla de CONSULTAS. Flujo de una atención:
-  Agendar -> Iniciar atención (diagnóstico) -> Receta -> Completar (cobra)
-                                          +-> Cancelar
+  Llega -> Iniciar atención (diagnóstico) -> Receta -> Completar (cobra)
+                                        +-> Cancelar
+Con hora reservada se recibe en Agenda; aquí, las urgencias sin hora.
 """
 
-from datetime import date
-
-from exceptions import ServicioExternoError, VetCareError
+from exceptions import VetCareError
 from models import Consulta, EstadoConsulta, RecetaMedica
 from services import (
     ConsultaService,
@@ -29,7 +28,6 @@ from utils import (
     pausar,
     pedir_confirmacion,
     pedir_entero,
-    pedir_fecha,
     pedir_opcion,
     pedir_texto,
 )
@@ -37,9 +35,8 @@ from utils.mensajes import (
     PEDIR_ID_MASCOTA,
     PEDIR_ID_MEDICAMENTO,
     PEDIR_ID_VETERINARIO,
+    PEDIR_VALOR_BASE,
     SELECCIONE_OPCION,
-    TIPO_FERIADO,
-    TIPO_FERIADO_IRRENUNCIABLE,
     VOLVER_MENU_PRINCIPAL,
 )
 
@@ -50,7 +47,7 @@ def mostrar_menu_consultas() -> None:
     """Muestra las opciones de la sección."""
     mostrar_titulo(SECCION)
     print("1. Listar consultas")
-    print("2. Agendar consulta")
+    print("2. Atención sin hora (urgencia)")
     print("3. Ver detalle de una consulta")
     print("4. Iniciar atención (registrar diagnóstico)")
     print("5. Receta (agregar o quitar medicamentos)")
@@ -172,13 +169,13 @@ def subflujo_listar(servicio: ConsultaService) -> None:
     pausar()
 
 
-def subflujo_agendar(
+def subflujo_sin_hora(
     servicio: ConsultaService,
     mascotas_srv: MascotaService,
     veterinarios: VeterinarioService,
 ) -> None:
-    """Opción 2: mascota, veterinario que la atiende, fecha, motivo y valor."""
-    mostrar_titulo(SECCION, "Agendar consulta")
+    """Opción 2: urgencia, para hoy. Mascota, veterinario, motivo y valor."""
+    mostrar_titulo(SECCION, "Atención sin hora")
 
     # 1. Mascota
     mascotas = mascotas_srv.listar_mascotas()
@@ -211,55 +208,22 @@ def subflujo_agendar(
         )
     id_veterinario = pedir_entero(PEDIR_ID_VETERINARIO)
 
-    # 3. Datos de la consulta (si es feriado se pregunta apenas se escribe)
-    fecha = pedir_fecha("Fecha de la consulta (DD-MM-AAAA): ")
-    confirmar_feriado = preguntar_si_es_feriado(servicio, fecha)
-    if confirmar_feriado is None:
-        print("\nNo se agendó la consulta.")
-        pausar()
-        return
+    # 3. Datos de la consulta (la fecha es hoy: la pone el servicio)
     motivo = pedir_texto("Motivo: ")
-    valor_base = pedir_entero("Valor base de la consulta en pesos (ej: 20000): ")
+    valor_base = pedir_entero(PEDIR_VALOR_BASE)
 
     try:
-        consulta = servicio.agendar_consulta(
-            mascota.id_mascota,
-            id_veterinario,
-            fecha,
-            motivo,
-            valor_base,
-            confirmar_feriado=confirmar_feriado,
+        consulta = servicio.registrar_sin_hora(
+            mascota.id_mascota, id_veterinario, motivo, valor_base
         )
     except VetCareError as error:
         mostrar_error_negocio(error)
     else:
         print(
-            f"\n[OK] Consulta N° {consulta.id_consulta} agendada para "
-            f"{mascota.nombre} el {formatear_fecha(consulta.fecha_consulta)}."
+            f"\n[OK] Consulta N° {consulta.id_consulta} registrada para "
+            f"{mascota.nombre}. Siga con 'Iniciar atención' (opción 4)."
         )
     pausar()
-
-
-def preguntar_si_es_feriado(
-    servicio: ConsultaService, fecha: date
-) -> bool | None:
-    """Si la fecha es feriado, pregunta si se agenda igual (API 3).
-    Devuelve True = sí (confirmado), False = no es feriado o no se pudo
-    revisar, None = el usuario dijo que no."""
-    try:
-        feriado = servicio.consultar_feriado(fecha)
-    except ServicioExternoError:
-        # Decidido con Fer: sin internet se agenda igual, avisando
-        print("\n[!] No se pudo verificar si la fecha es feriado (sin conexión).")
-        print("    La consulta se puede agendar igual.")
-        return False
-    if feriado is None:
-        return False
-    tipo = TIPO_FERIADO_IRRENUNCIABLE if feriado.irrenunciable else TIPO_FERIADO
-    print(f"\n[!] El {formatear_fecha(fecha)} es {tipo}: {feriado.nombre}.")
-    if pedir_confirmacion("¿Hay quien atienda ese día? ¿Agendar igual?"):
-        return True
-    return None
 
 
 def subflujo_ver_detalle(
@@ -474,7 +438,7 @@ def ejecutar_submenu_consultas(
     servicios: ServiciosClinica, servicio_dolar: DolarService
 ) -> None:
     """Bucle del menú de consultas hasta elegir 0. Recibe los servicios de la
-    clínica: agendar lista mascotas y veterinarios; la receta, medicamentos."""
+    clínica: la urgencia lista mascotas y veterinarios; la receta, medicamentos."""
     servicio = servicios.consultas
     while True:
         mostrar_menu_consultas()
@@ -483,7 +447,7 @@ def ejecutar_submenu_consultas(
         if opcion == 1:
             subflujo_listar(servicio)
         elif opcion == 2:
-            subflujo_agendar(servicio, servicios.mascotas, servicios.veterinarios)
+            subflujo_sin_hora(servicio, servicios.mascotas, servicios.veterinarios)
         elif opcion == 3:
             subflujo_ver_detalle(servicio, servicio_dolar)
         elif opcion == 4:

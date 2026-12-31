@@ -265,7 +265,7 @@ def subflujo_eliminar(servicio: VeterinarioService) -> None:
     id_veterinario = veterinario.id_veterinario
 
     print(f"\nVeterinario: {veterinario.nombre_completo} (RUT {veterinario.rut})")
-    print("Solo se puede eliminar si no tiene consultas (ni canceladas).")
+    print("Solo se puede eliminar si no tiene consultas ni citas (tampoco canceladas).")
     if not pedir_confirmacion(CONFIRMAR_ELIMINAR):
         print("\n" + NO_SE_ELIMINO)
         pausar()

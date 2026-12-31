@@ -2,27 +2,30 @@
 Pantalla de FERIADOS (API 3, capa de presentación).
 
 - Encabezado del menú principal: [PRÓXIMO FERIADO].
-- Opción 3 del menú principal (Pantalla 4 del enunciado): consultas
-  agendadas que caen en feriado, para confirmar quién atiende.
-  (La pregunta "¿agendar igual?" vive en consultas_screen, al agendar.)
+- Opción 3 del menú principal: horas reservadas que caen en feriado, para
+  confirmar quién atiende.
+- La pregunta "¿agendar igual?" al reservar (la usa agenda_screen).
 
-Solo muestra: las reglas las aplica FeriadoService. Si la API falla, se
-avisa y el programa sigue.
+Solo muestra: las reglas las aplican FeriadoService y CitaService. Si la API
+falla, se avisa y el programa sigue.
 """
 
 import textwrap
 from datetime import date
 
-from exceptions import VetCareError
-from models import Consulta, Feriado, Mascota, Propietario
-from services import ConsultaService, FeriadoService
+from exceptions import ServicioExternoError, VetCareError
+from models import Cita, Feriado
+from services import CitaService, FeriadoService
 from utils import (
     formatear_fecha,
+    formatear_rut,
     formatear_telefono,
     mostrar_separador,
     mostrar_titulo,
     pausar,
+    pedir_confirmacion,
 )
+from utils.mensajes import TIPO_FERIADO, TIPO_FERIADO_IRRENUNCIABLE
 from utils.utilidades import ANCHO_PANTALLA
 
 # A mano y no con strftime("%A"): ese depende del idioma de Windows
@@ -82,47 +85,46 @@ def mostrar_feriado_encabezado(feriado: Feriado | None, hoy: date) -> None:
 
 
 # ----------------------------------------------------------------------
-# OPCIÓN 3: CONSULTAS AGENDADAS EN FERIADOS
+# OPCIÓN 3: CITAS EN FERIADOS
 # ----------------------------------------------------------------------
-def subflujo_consultas_en_feriados(servicio: ConsultaService) -> None:
-    """Consultas AGENDADAS que caen en feriado, agrupadas por día, con el
-    teléfono del tutor para confirmar o cambiar la hora."""
-    mostrar_titulo("AGENDA EN FERIADOS", "Consultas por confirmar")
+def subflujo_citas_en_feriados(servicio: CitaService) -> None:
+    """Horas reservadas que caen en feriado, agrupadas por día, con el teléfono
+    de quien reservó para confirmar o cambiar la hora."""
+    mostrar_titulo("AGENDA EN FERIADOS", "Horas por confirmar")
     print("Revisando la agenda contra los feriados oficiales...")
     try:
-        revision = servicio.revisar_consultas_en_feriados()
+        revision = servicio.revisar_citas_en_feriados()
     except VetCareError as error:  # ej: la BD no responde
         print(f"\n[!] No se pudo revisar la agenda: {error}")
         pausar()
         return
 
-    fichas = servicio.duenos_y_mascotas_de([c for c, _ in revision.en_feriado])
     mostrar_separador()
     if not revision.en_feriado and not revision.sin_verificar:
-        print(" [OK] No hay consultas agendadas en días feriados.")
+        print(" [OK] No hay horas reservadas en días feriados.")
     elif revision.en_feriado:
-        print(" [CONSULTAS AGENDADAS EN DÍAS FERIADOS]:")
+        print(" [HORAS RESERVADAS EN DÍAS FERIADOS]:")
         dia_anterior: date | None = None
-        for numero, (consulta, feriado) in enumerate(revision.en_feriado, start=1):
-            # Encabezado del día una sola vez (varias consultas el mismo día)
+        for cita, feriado in revision.en_feriado:
+            # Encabezado del día una sola vez (varias citas el mismo día)
             if feriado.fecha != dia_anterior:
                 print(f"\n {texto_dia_feriado(feriado)}")
                 dia_anterior = feriado.fecha
-            mostrar_consulta_en_feriado(numero, consulta, fichas)
+            mostrar_cita_en_feriado(cita)
 
     # "No sé" se dice aparte: nunca como "[OK] no hay"
     if revision.sin_verificar:
         if revision.en_feriado:
             print()
-        print(" [!] No se pudo revisar si estas consultas caen en feriado")
+        print(" [!] No se pudo revisar si estas horas caen en feriado")
         print("     (sin conexión o año sin información de feriados):")
-        for consulta in revision.sin_verificar:
-            fecha = formatear_fecha(consulta.fecha_consulta)
-            print(f"     - Consulta N° {consulta.id_consulta} del {fecha}")
+        for cita in revision.sin_verificar:
+            fecha = formatear_fecha(cita.fecha)
+            print(f"     - Hora N° {cita.id_cita} del {fecha}")
     if revision.en_feriado:
         mostrar_separador()
         print(" Indicación: confirme que el veterinario atiende ese día; si no,")
-        print(" llame al tutor para cambiar la hora (Consultas > Cancelar y agendar).")
+        print(" llame a quien reservó para cambiar la hora (Agenda, opción 5).")
     mostrar_separador("=")
     pausar()
 
@@ -134,24 +136,41 @@ def texto_dia_feriado(feriado: Feriado) -> str:
     return f"{dia} {formatear_fecha(feriado.fecha)} - {feriado.nombre}{tipo}"
 
 
-def mostrar_consulta_en_feriado(
-    numero: int,
-    consulta: Consulta,
-    fichas: dict[int, tuple[Propietario, Mascota]],
-) -> None:
-    """Una consulta de la lista: mascota, veterinario, tutor y teléfono."""
-    ficha = fichas.get(consulta.id_consulta)
-    veterinario = consulta.veterinario.nombre_completo
-    if ficha is None:  # no debería pasar: toda consulta es de una mascota
-        print(f" {numero}. Consulta N° {consulta.id_consulta} con {veterinario}")
-        return
-    dueno, mascota = ficha
-    especie = mascota.especie.nombre_especie
-    print(
-        f" {numero}. Consulta N° {consulta.id_consulta}: {mascota.nombre} "
-        f"({especie}) con {veterinario}"
+def mostrar_cita_en_feriado(cita: Cita) -> None:
+    """Una cita de la lista: hora, animal, veterinario, teléfono y motivo."""
+    veterinario = (
+        f"con {cita.veterinario.nombre_completo}"
+        if cita.tiene_veterinario()
+        else "(sin asignar)"
     )
-    print(f"    * Tutor    : {dueno.nombre_completo}")
-    print(f"    * Teléfono : {formatear_telefono(dueno.telefono)}")
-    motivo = textwrap.shorten(consulta.motivo, width=60, placeholder="...")
+    print(
+        f" {cita.hora:%H:%M} - Hora N° {cita.id_cita}: "
+        f"{cita.especie.nombre_especie} {veterinario}"
+    )
+    print(f"    * RUT      : {formatear_rut(cita.rut)}")
+    print(f"    * Teléfono : {formatear_telefono(cita.telefono)}")
+    motivo = textwrap.shorten(cita.describir_motivo(), width=60, placeholder="...")
     print(f"    * Motivo   : {motivo}")
+
+
+# ----------------------------------------------------------------------
+# AL RESERVAR
+# ----------------------------------------------------------------------
+def preguntar_si_es_feriado(servicio: CitaService, fecha: date) -> bool | None:
+    """Si la fecha es feriado, pregunta si se reserva igual (API 3).
+    Devuelve True = sí (confirmado), False = no es feriado o no se pudo
+    revisar, None = el usuario dijo que no."""
+    try:
+        feriado = servicio.consultar_feriado(fecha)
+    except ServicioExternoError:
+        # Decidido con Fer: sin internet se reserva igual, avisando
+        print("\n[!] No se pudo verificar si la fecha es feriado (sin conexión).")
+        print("    La hora se puede reservar igual.")
+        return False
+    if feriado is None:
+        return False
+    tipo = TIPO_FERIADO_IRRENUNCIABLE if feriado.irrenunciable else TIPO_FERIADO
+    print(f"\n[!] El {formatear_fecha(fecha)} es {tipo}: {feriado.nombre}.")
+    if pedir_confirmacion("¿Hay quien atienda ese día? ¿Agendar igual?"):
+        return True
+    return None

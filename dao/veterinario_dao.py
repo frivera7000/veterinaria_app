@@ -340,7 +340,7 @@ class VeterinarioDAO:
                 error,
                 "eliminar el veterinario",
                 referencia=(
-                    "No se puede eliminar el veterinario: tiene consultas registradas."
+                    "No se puede eliminar el veterinario: tiene consultas o citas."
                 ),
             ) from error
         if cursor.rowcount == 0:

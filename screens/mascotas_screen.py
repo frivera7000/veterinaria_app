@@ -4,7 +4,7 @@ catálogo.
 """
 
 from exceptions import VetCareError
-from models import Mascota, Raza
+from models import Mascota, Propietario, Raza
 from services import CatalogoService, MascotaService, PropietarioService
 from screens.veterinarios_screen import mostrar_catalogo_especies
 from utils import (
@@ -150,6 +150,19 @@ def subflujo_registrar(
     nombre = pedir_texto("\nNombre de la mascota: ")
     mostrar_catalogo_especies(catalogo)  # reutilizado de veterinarios (DRY)
     id_especie = pedir_entero("Número de especie: ")
+    registrar_mascota(servicio, catalogo, propietario, nombre, id_especie)
+    pausar()
+
+
+def registrar_mascota(
+    servicio: MascotaService,
+    catalogo: CatalogoService,
+    propietario: Propietario,
+    nombre: str,
+    id_especie: int,
+) -> Mascota | None:
+    """Pide raza y nacimiento y registra (None = no se pudo, ya avisó). También
+    la usa la agenda, que ya sabe qué animal es."""
     try:
         raza = pedir_raza(catalogo, id_especie)  # lanza si la especie no existe
         fecha_nacimiento = pedir_fecha("\nFecha de nacimiento (DD-MM-AAAA): ")
@@ -158,12 +171,12 @@ def subflujo_registrar(
         )
     except VetCareError as error:
         mostrar_error_negocio(error)
-    else:
-        print(
-            f"\n[OK] Mascota '{mascota.nombre}' ({texto_especie(mascota)}) "
-            f"registrada con ID {mascota.id_mascota}. Edad: {texto_edad(mascota)}."
-        )
-    pausar()
+        return None
+    print(
+        f"\n[OK] Mascota '{mascota.nombre}' ({texto_especie(mascota)}) "
+        f"registrada con ID {mascota.id_mascota}. Edad: {texto_edad(mascota)}."
+    )
+    return mascota
 
 
 def subflujo_ver_ficha(servicio: MascotaService) -> None:

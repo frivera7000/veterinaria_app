@@ -30,6 +30,7 @@ from exceptions import (
     StockInsuficienteError,
 )
 from models import (
+    Cita,
     Consulta,
     DetalleConsulta,
     EstadoConsulta,
@@ -38,6 +39,7 @@ from models import (
     Veterinario,
 )
 from utils.mensajes import (
+    CITA_CAMBIO_EN_OTRA_VENTANA,
     CONSULTA_CAMBIO_EN_OTRA_VENTANA,
     DATO_DANADO,
     ID_NO_ENTREGADO,
@@ -148,40 +150,76 @@ class ConsultaDAO:
         """Guarda una consulta nueva (AGENDADA, sin detalle) de esa mascota y
         la DEVUELVE armada con el ID de la BD (la consulta no sabe de qué
         mascota es: llega aparte)."""
-        fecha_consulta, motivo, valor_base, veterinario = Consulta.validar_datos(
-            fecha_consulta, motivo, valor_base, veterinario
-        )
-        sql = """
-            INSERT INTO CONSULTA (id_mascota, id_veterinario, fecha_consulta,
-                                  motivo, valor_base, estado)
-            VALUES (?, ?, ?, ?, ?, ?);
-        """
+        datos = Consulta.validar_datos(fecha_consulta, motivo, valor_base, veterinario)
         try:
             with self.__conexion_db.obtener_conexion() as conn:
-                cursor = conn.execute(
-                    sql,
-                    (
-                        id_mascota,
-                        veterinario.id_veterinario,
-                        fecha_consulta.isoformat(),
-                        motivo,
-                        valor_base,
-                        EstadoConsulta.AGENDADA.value,  # Enum -> 'AGENDADA'
-                    ),
-                )
-                id_nuevo = cursor.lastrowid
-                if id_nuevo is None:
-                    raise PersistenciaError(ID_NO_ENTREGADO)
-                # Dentro del with: si algo falla, el INSERT se deshace
-                return construir(
-                    Consulta, id_nuevo, fecha_consulta, motivo, valor_base, veterinario
-                )
+                return self._insertar_fila(conn, id_mascota, *datos)
         except ERRORES_BD as error:
             raise traducir_error(
                 error,
                 "guardar la consulta",
                 referencia="La mascota o el veterinario no existen.",
             ) from error
+
+    def insertar_de_cita(
+        self, cita: Cita, id_mascota: int, valor_base: int
+    ) -> Consulta:
+        """Llegó el paciente: la cita queda RECIBIDA y nace su consulta, en UNA
+        transacción (nunca una cita recibida sin consulta, ni al revés)."""
+        datos = Consulta.validar_datos(
+            cita.fecha, cita.describir_motivo(), valor_base, cita.veterinario
+        )
+        # El veterinario se repite en el WHERE: otra ventana pudo cambiarlo
+        sql = """
+            UPDATE CITA SET estado = 'RECIBIDA'
+            WHERE id_cita = ? AND estado = 'ASIGNADA' AND id_veterinario = ?;
+        """
+        try:
+            with self.__conexion_db.obtener_conexion() as conn:
+                cursor = conn.execute(
+                    sql, (cita.id_cita, cita.veterinario.id_veterinario)
+                )
+                if cursor.rowcount == 0:
+                    raise OperacionInvalidaError(CITA_CAMBIO_EN_OTRA_VENTANA)
+                return self._insertar_fila(conn, id_mascota, *datos)
+        except ERRORES_BD as error:
+            raise traducir_error(
+                error, "recibir al paciente", referencia="La mascota no existe."
+            ) from error
+
+    @staticmethod
+    def _insertar_fila(
+        conn: sqlite3.Connection,
+        id_mascota: int,
+        fecha_consulta: date,
+        motivo: str,
+        valor_base: int,
+        veterinario: Veterinario,
+    ) -> Consulta:
+        """El INSERT, con la conexión ya abierta (dentro de la transacción de
+        quien llama: si algo falla, se deshace todo)."""
+        sql = """
+            INSERT INTO CONSULTA (id_mascota, id_veterinario, fecha_consulta,
+                                  motivo, valor_base, estado)
+            VALUES (?, ?, ?, ?, ?, ?);
+        """
+        cursor = conn.execute(
+            sql,
+            (
+                id_mascota,
+                veterinario.id_veterinario,
+                fecha_consulta.isoformat(),
+                motivo,
+                valor_base,
+                EstadoConsulta.AGENDADA.value,  # Enum -> 'AGENDADA'
+            ),
+        )
+        id_nuevo = cursor.lastrowid
+        if id_nuevo is None:
+            raise PersistenciaError(ID_NO_ENTREGADO)
+        return construir(
+            Consulta, id_nuevo, fecha_consulta, motivo, valor_base, veterinario
+        )
 
     # ------------------------------------------------------------------
     # R: LEER
@@ -193,11 +231,6 @@ class ConsultaDAO:
     def listar_por_mascota(self, id_mascota: int) -> list[Consulta]:
         """Las consultas de una mascota ([] si no tiene o no existe)."""
         return self._solo_consultas(self._leer_con_mascota(id_mascota=id_mascota))
-
-    def listar_agendadas_desde(self, fecha: date) -> list[Consulta]:
-        """Las AGENDADAS con fecha >= esa, ordenadas por fecha y N°. Filtra y
-        ordena la BD (no se traen todas para filtrarlas en Python)."""
-        return self._solo_consultas(self._leer_con_mascota(agendadas_desde=fecha))
 
     def listar_por_estados(self, estados: Iterable[EstadoConsulta]) -> list[Consulta]:
         """Solo las de esos estados (filtra la BD con WHERE). Sin estados válidos
@@ -514,13 +547,11 @@ class ConsultaDAO:
         id_mascota: int | None = None,
         id_consulta: int | None = None,
         id_propietario: int | None = None,
-        agendadas_desde: date | None = None,
         estados: list[str] | None = None,
     ) -> list[tuple[int, Consulta]]:
         """Pares (id de la mascota, consulta) con detalle y recetas. Siempre 3
         SELECT con el mismo filtro (sin N+1); cada filtro en None = no filtrar.
         El JOIN con MASCOTA da el dueño de cada consulta."""
-        # Con agendadas_desde se ordena por fecha (y N°); si no, por N°
         sql_consultas = """
             SELECT c.id_consulta, c.id_mascota, c.id_veterinario, c.fecha_consulta,
                    c.motivo, c.valor_base, c.estado
@@ -529,11 +560,8 @@ class ConsultaDAO:
             WHERE (? IS NULL OR c.id_mascota = ?)
               AND (? IS NULL OR c.id_consulta = ?)
               AND (? IS NULL OR m.id_propietario = ?)
-              AND (? IS NULL OR (c.estado = 'AGENDADA' AND c.fecha_consulta >= ?))
               AND (? IS NULL OR c.estado IN (SELECT value FROM json_each(?)))
-            ORDER BY
-                CASE WHEN ? IS NULL THEN NULL ELSE c.fecha_consulta END,
-                c.id_consulta;
+            ORDER BY c.id_consulta;
         """
         sql_detalles = """
             SELECT d.id_detalle, d.id_consulta, d.diagnostico, d.tratamiento
@@ -543,7 +571,6 @@ class ConsultaDAO:
             WHERE (? IS NULL OR c.id_mascota = ?)
               AND (? IS NULL OR c.id_consulta = ?)
               AND (? IS NULL OR m.id_propietario = ?)
-              AND (? IS NULL OR (c.estado = 'AGENDADA' AND c.fecha_consulta >= ?))
               AND (? IS NULL OR c.estado IN (SELECT value FROM json_each(?)));
         """
         sql_recetas = """
@@ -556,12 +583,9 @@ class ConsultaDAO:
             WHERE (? IS NULL OR c.id_mascota = ?)
               AND (? IS NULL OR c.id_consulta = ?)
               AND (? IS NULL OR m.id_propietario = ?)
-              AND (? IS NULL OR (c.estado = 'AGENDADA' AND c.fecha_consulta >= ?))
               AND (? IS NULL OR c.estado IN (SELECT value FROM json_each(?)))
             ORDER BY r.id_receta_medica;
         """
-        # La fecha viaja como texto ISO, igual que se guarda
-        desde = agendadas_desde.isoformat() if agendadas_desde else None
         # Los estados viajan como UN dato JSON '["AGENDADA", ...]' (json_each)
         estados_json = json.dumps(estados) if estados else None
         datos = (
@@ -571,14 +595,12 @@ class ConsultaDAO:
             id_consulta,
             id_propietario,
             id_propietario,
-            desde,
-            desde,
             estados_json,
             estados_json,
         )
         try:
             with self.__conexion_db.obtener_conexion() as conn:
-                filas_c = conn.execute(sql_consultas, datos + (desde,)).fetchall()
+                filas_c = conn.execute(sql_consultas, datos).fetchall()
                 filas_d = conn.execute(sql_detalles, datos).fetchall()
                 filas_r = conn.execute(sql_recetas, datos).fetchall()
         except ERRORES_BD as error:

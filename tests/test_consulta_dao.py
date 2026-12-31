@@ -336,24 +336,6 @@ class TestFiltrosEnLaBD(BaseConsultaDAO):
         )
         self.assertEqual(self.dao.agrupar_por_mascota_del_propietario(99), {})
 
-    def test_agendadas_desde_filtra_estado_y_fecha_y_ordena(self) -> None:
-        tarde = self.agendar_el(date(2026, 12, 20))
-        temprano = self.agendar_el(date(2026, 12, 10), self.rocky)
-        mismo_dia = self.agendar_el(date(2026, 12, 10))
-        self.agendar_el(date(2026, 12, 1))  # antes de la fecha: no sale
-        atendida = self.agendar_el(date(2026, 12, 15))
-        self.diagnosticar(atendida)  # EN_ATENCION: ya no está agendada
-        cancelada = self.agendar_el(date(2026, 12, 16))
-        self.dao.cancelar(cancelada.id_consulta)
-
-        leidas = self.dao.listar_agendadas_desde(date(2026, 12, 10))
-        # Por fecha; el mismo día, por N° (el día límite se incluye)
-        self.assertEqual(
-            [c.id_consulta for c in leidas],
-            [temprano.id_consulta, mismo_dia.id_consulta, tarde.id_consulta],
-        )
-        self.assertEqual(self.dao.listar_agendadas_desde(date(2027, 1, 1)), [])
-
     def test_listar_por_estados_filtra_en_la_bd(self) -> None:
         agendada = self.agendar_el(FECHA)
         atendida = self.agendar_el(FECHA)
@@ -466,7 +448,7 @@ class TestFiltrosEnLaBD(BaseConsultaDAO):
         self.agendar_el(date(2026, 12, 10))
         for leer in (
             lambda: self.dao.agrupar_por_mascota_del_propietario(self.id_pedro),
-            lambda: self.dao.listar_agendadas_desde(date(2026, 12, 1)),
+            lambda: self.dao.listar_por_estados([EstadoConsulta.AGENDADA]),
         ):
             self.conexion.selects.clear()
             leer()

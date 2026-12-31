@@ -1,8 +1,9 @@
-"""ServiciosClinica: los 6 servicios de la clínica, juntos para pasarlos."""
+"""ServiciosClinica: los 7 servicios de la clínica, juntos para pasarlos."""
 
 from dataclasses import dataclass
 
 from services.catalogo_service import CatalogoService
+from services.cita_service import CitaService
 from services.consulta_service import ConsultaService
 from services.farmacia_service import FarmaciaService
 from services.mascota_service import MascotaService
@@ -21,3 +22,4 @@ class ServiciosClinica:
     mascotas: MascotaService
     farmacia: FarmaciaService
     consultas: ConsultaService
+    citas: CitaService

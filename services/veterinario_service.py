@@ -1,6 +1,6 @@
 """VeterinarioService: veterinarios, sus especialidades y especies."""
 
-from dao import ConsultaDAO, VeterinarioDAO
+from dao import CitaDAO, ConsultaDAO, VeterinarioDAO
 from exceptions import (
     DatosInvalidosError,
     ElementoDuplicadoError,
@@ -23,12 +23,14 @@ class VeterinarioService:
         veterinario_dao: VeterinarioDAO,
         catalogo: CatalogoService,
         consulta_dao: ConsultaDAO,
+        cita_dao: CitaDAO,
     ) -> None:
-        """El catálogo dice qué especies/especialidades existen; las consultas
-        solo se CUENTAN (no se elimina a quien ya atendió)."""
+        """El catálogo dice qué especies/especialidades existen; consultas y
+        citas solo se CUENTAN (no se elimina a quien ya las tiene)."""
         self.__veterinarios = veterinario_dao
         self.__catalogo = catalogo
         self.__consultas = consulta_dao
+        self.__citas = cita_dao
 
     def buscar_veterinario_por_rut(self, rut: str) -> Veterinario | None:
         """Busca por RUT en cualquier formato; o None."""
@@ -79,8 +81,8 @@ class VeterinarioService:
         return self.__veterinarios.listar_todos()
 
     def listar_veterinarios_que_atienden(self, id_especie: int) -> list[Veterinario]:
-        """Solo los que atienden esa especie (lo filtra la BD). Para agendar:
-        agendar_consulta igual vuelve a revisar al veterinario elegido."""
+        """Solo los que atienden esa especie (lo filtra la BD). Para elegir:
+        registrar_sin_hora igual vuelve a revisar al veterinario elegido."""
         return self.__veterinarios.listar_por_especie(id_especie)
 
     def actualizar_veterinario(
@@ -100,8 +102,8 @@ class VeterinarioService:
         return veterinario
 
     def eliminar_veterinario(self, id_veterinario: int) -> Veterinario:
-        """Elimina un veterinario SIN consultas (ni canceladas: el historial
-        debe decir quién atendió)."""
+        """Elimina un veterinario SIN consultas ni citas (tampoco canceladas:
+        el historial debe decir quién atendió)."""
         veterinario = self._obtener_veterinario(id_veterinario)
         # Cuenta la BD (COUNT), no Python comparando objetos
         cantidad = self.__consultas.contar_por_veterinario(id_veterinario)
@@ -110,6 +112,14 @@ class VeterinarioService:
                 NO_SE_PUEDE_ELIMINAR.format(
                     nombre=veterinario.nombre_completo,
                     detalle=f"{cantidad} consulta(s) en el historial",
+                )
+            )
+        citas = self.__citas.contar_por_veterinario(id_veterinario)
+        if citas:
+            raise OperacionInvalidaError(
+                NO_SE_PUEDE_ELIMINAR.format(
+                    nombre=veterinario.nombre_completo,
+                    detalle=f"{citas} cita(s) en la agenda",
                 )
             )
         # Sus especialidades y especies se borran solas (ON DELETE CASCADE)

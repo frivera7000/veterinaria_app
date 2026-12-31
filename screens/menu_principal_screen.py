@@ -1,16 +1,17 @@
 """
-Menú principal de VetCare (dashboard del enunciado v3): encabezado con
-sucursal, clima y dólar, y deriva a cada submenú.
-
-Las opciones 1 a 4 tienen los números del enunciado; las secciones que
-el enunciado no pide van después (5 a 9). Salir = 0.
+Menú principal de VetCare (dashboard): encabezado con sucursal, clima y
+dólar, y deriva a cada submenú. Salir = 0.
 """
 
 from datetime import date
 
 from exceptions import VetCareError
 from models import Clima, Feriado
-from services import DolarObtenido, ServiciosClinica, ServiciosExternos
+from services import CitaService, DolarObtenido, ServiciosClinica, ServiciosExternos
+from screens.agenda_screen import (
+    ejecutar_submenu_agenda,
+    mostrar_aviso_por_asignar,
+)
 from screens.auditoria_screen import subflujo_auditoria
 from screens.clima_screen import (
     consultar_clima_para_encabezado,
@@ -24,7 +25,7 @@ from screens.dolar_screen import (
 from screens.feriado_screen import (
     consultar_feriado_para_encabezado,
     mostrar_feriado_encabezado,
-    subflujo_consultas_en_feriados,
+    subflujo_citas_en_feriados,
 )
 from screens.propietarios_screen import ejecutar_submenu_propietarios
 from screens.veterinarios_screen import ejecutar_submenu_veterinarios
@@ -49,6 +50,7 @@ def mostrar_menu_principal(
     clima: Clima | None,
     dolar: DolarObtenido | None,
     feriado: Feriado | None,
+    citas: CitaService,
 ) -> None:
     """Dashboard: encabezado en vivo + opciones del menú principal."""
     mostrar_titulo("VETCARE SYSTEM v3.0", "Gestión clínica y farmacéutica")
@@ -57,16 +59,18 @@ def mostrar_menu_principal(
     # "Hoy" se mira en cada vuelta: si el programa queda abierto de un día
     # para otro, "en 2 días" pasa a "mañana"
     mostrar_feriado_encabezado(feriado, date.today())
+    mostrar_aviso_por_asignar(citas)
     mostrar_separador("=")
     print(" 1. Gestión Farmacéutica e Insumos Médicos")
     print(" 2. Registro de Propietarios y Fichas Clínicas")
-    print(" 3. Agenda en Feriados: Consultas por Confirmar")
+    print(" 3. Agenda en Feriados: Horas por Confirmar")
     print(" 4. Auditoría y Estado de Conectividad de Servicios")
     print(" 5. Veterinarios")
     print(" 6. Mascotas")
     print(" 7. Consultas y Recetas")
     print(" 8. Ver dólar del día")
     print(" 9. Cargar datos de demostración")
+    print("10. Agenda: Reservar Horas y Recibir Pacientes")
     print(" 0. Salir del Sistema")
     mostrar_separador("=")
 
@@ -81,8 +85,8 @@ def subflujo_cargar_demo(servicios: ServiciosClinica) -> None:
         pausar()
         return
 
-    print("\nSe cargarán propietarios, veterinarios, mascotas, medicamentos")
-    print("y consultas de ejemplo (pasan por las mismas validaciones).")
+    print("\nSe cargarán propietarios, veterinarios, mascotas, medicamentos,")
+    print("consultas y citas de ejemplo (pasan por las mismas validaciones).")
     if not pedir_confirmacion("¿Cargar los datos de demostración?"):
         pausar()
         return
@@ -96,6 +100,7 @@ def subflujo_cargar_demo(servicios: ServiciosClinica) -> None:
         for tipo, cantidad in resumen.items():
             print(f"   - {cantidad} {tipo}")
         print("\nSugerencia: en Consultas, atienda la N° 1 o complete la N° 3.")
+        print("En Agenda, reciba a Pedro (RUT 11111111-1) o asigne la hora pendiente.")
     pausar()
 
 
@@ -110,15 +115,17 @@ def iniciar_menu_principal(
     dolar = consultar_dolar_para_encabezado(externos.dolar)
     feriado = consultar_feriado_para_encabezado(externos.feriados)
     while True:
-        mostrar_menu_principal(externos.clima.comuna_sucursal, clima, dolar, feriado)
-        opcion = pedir_opcion(SELECCIONE_OPCION, 0, 9)
+        mostrar_menu_principal(
+            externos.clima.comuna_sucursal, clima, dolar, feriado, servicios.citas
+        )
+        opcion = pedir_opcion(SELECCIONE_OPCION, 0, 10)
 
         if opcion == 1:
             ejecutar_submenu_farmacia(servicios.farmacia, externos.dolar)
         elif opcion == 2:
             ejecutar_submenu_propietarios(servicios.propietarios, externos.clima)
         elif opcion == 3:
-            subflujo_consultas_en_feriados(servicios.consultas)
+            subflujo_citas_en_feriados(servicios.citas)
         elif opcion == 4:
             # El encabezado queda con lo último revisado (None = "no disponible")
             revision = subflujo_auditoria(externos.auditoria)
@@ -137,6 +144,8 @@ def iniciar_menu_principal(
             dolar = subflujo_ver_dolar(externos.dolar)
         elif opcion == 9:
             subflujo_cargar_demo(servicios)
+        elif opcion == 10:
+            ejecutar_submenu_agenda(servicios)
         else:
             limpiar_pantalla()
             print("Saliendo de VetCare... ¡Hasta pronto!")

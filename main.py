@@ -2,10 +2,10 @@
 Punto de entrada: arma las piezas y arranca el menú.
     .env -> configuración (si falta algo, no parte)
     conexión -> crear_tablas (una vez, al iniciar)
-    conexión -> DAOs -> 6 servicios de la clínica -> menú
+    conexión -> DAOs -> 7 servicios de la clínica -> menú
     conexión -> cliente HTTP + DivisaDAO -> servicio del dólar -> menú
     configuración -> cliente HTTP + clave -> servicio del clima -> menú
-    cliente HTTP -> servicio de feriados -> servicio de consultas y menú
+    cliente HTTP -> servicio de feriados -> servicio de citas y menú
     conexión + servicios del dólar, clima y feriados -> auditoría -> menú
 """
 
@@ -17,6 +17,7 @@ from clientes import (
 )
 from config import Configuracion
 from dao import (
+    CitaDAO,
     ConsultaDAO,
     DivisaDAO,
     EspecialidadDAO,
@@ -33,6 +34,7 @@ from screens.menu_principal_screen import iniciar_menu_principal
 from services import (
     AuditoriaService,
     CatalogoService,
+    CitaService,
     ClimaService,
     ConsultaService,
     DolarService,
@@ -63,13 +65,14 @@ def crear_tablas(conexion: ConexionDB) -> None:
     MascotaDAO(conexion).crear_tabla()
     medicamento_dao.crear_tabla()
     ConsultaDAO(conexion, veterinario_dao, medicamento_dao).crear_tabla()
+    CitaDAO(conexion, veterinario_dao).crear_tabla()
     DivisaDAO(conexion).crear_tabla()
 
 
 def armar_servicios(
     conexion: ConexionDB, servicio_feriados: FeriadoService
 ) -> ServiciosClinica:
-    """Crea los DAO y los 6 servicios de la clínica (también lo usan los
+    """Crea los DAO y los 7 servicios de la clínica (también lo usan los
     tests). Cada servicio recibe SOLO los DAO que usa.
 
     Las tablas ya deben existir (crear_tablas): aquí se cargan los catálogos.
@@ -83,12 +86,15 @@ def armar_servicios(
     medicamento_dao = MedicamentoDAO(conexion)
     # ConsultaDAO arma veterinarios y medicamentos con SUS DAO
     consulta_dao = ConsultaDAO(conexion, veterinario_dao, medicamento_dao)
+    cita_dao = CitaDAO(conexion, veterinario_dao)
     # Primero el catálogo: carga especies, especialidades y razas si faltan
     catalogo = CatalogoService(especie_dao, especialidad_dao, raza_dao)
     return ServiciosClinica(
         catalogo=catalogo,
         propietarios=PropietarioService(propietario_dao, mascota_dao, consulta_dao),
-        veterinarios=VeterinarioService(veterinario_dao, catalogo, consulta_dao),
+        veterinarios=VeterinarioService(
+            veterinario_dao, catalogo, consulta_dao, cita_dao
+        ),
         mascotas=MascotaService(mascota_dao, propietario_dao, catalogo, consulta_dao),
         farmacia=FarmaciaService(medicamento_dao, consulta_dao),
         consultas=ConsultaService(
@@ -97,8 +103,9 @@ def armar_servicios(
             veterinario_dao,
             medicamento_dao,
             propietario_dao,
-            servicio_feriados,
+            cita_dao,
         ),
+        citas=CitaService(cita_dao, veterinario_dao, catalogo, servicio_feriados),
     )
 
 
@@ -159,7 +166,7 @@ def main() -> None:
             max_intentos=configuracion.max_intentos,
         ) as cliente_http:
             externos = armar_servicios_externos(conexion, configuracion, cliente_http)
-            # Los de la clínica van después: agendar revisa los feriados
+            # Los de la clínica van después: reservar revisa los feriados
             servicios = armar_servicios(conexion, externos.feriados)
             iniciar_menu_principal(servicios, externos)
     except VetCareError as error:

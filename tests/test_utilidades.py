@@ -22,7 +22,7 @@ from exceptions import (
     ElementoNoEncontradoError,
     PersistenciaError,
 )
-from models import EstadoConsulta, Feriado
+from models import EstadoCita, EstadoConsulta, Feriado
 from screens.mascotas_screen import pedir_raza
 from tests.test_clinica_service import crear_servicio
 from tests.test_feriado_service import crear_feriado_service
@@ -351,7 +351,8 @@ class TestDatosDemo(unittest.TestCase):
                 "veterinarios": 2,
                 "mascotas": 4,
                 "medicamentos": 3,
-                "consultas": 6,
+                "consultas": 5,
+                "citas": 3,
             },
         )
 
@@ -369,7 +370,6 @@ class TestDatosDemo(unittest.TestCase):
                 EstadoConsulta.AGENDADA,
                 EstadoConsulta.AGENDADA,
                 EstadoConsulta.EN_ATENCION,
-                EstadoConsulta.AGENDADA,
                 EstadoConsulta.COMPLETADA,
                 EstadoConsulta.CANCELADA,
             ],
@@ -384,9 +384,9 @@ class TestDatosDemo(unittest.TestCase):
         self.assertEqual(self.servicio.consultas.calcular_costo_consulta(3), 24000)
 
     def test_deja_facturacion_y_stock_descontado(self) -> None:
-        # Consulta 5 COMPLETADA: 15.000 + 2 x 5.000 (Amoxicilina) = 25.000
+        # Consulta 4 COMPLETADA: 15.000 + 2 x 5.000 (Amoxicilina) = 25.000
         cargar_datos_demo(self.servicio)
-        self.assertEqual(self.servicio.consultas.calcular_costo_consulta(5), 25000)
+        self.assertEqual(self.servicio.consultas.calcular_costo_consulta(4), 25000)
         self.assertEqual(
             self.servicio.propietarios.obtener_historial_facturacion(1), 25000
         )
@@ -407,37 +407,44 @@ class TestDatosDemo(unittest.TestCase):
         self.assertEqual(ivermectina.stock, 0)  # aviso SIN STOCK
 
     def test_carga_aunque_hoy_y_en_una_semana_sean_feriado(self) -> None:
-        # El demo agenda hoy y en 7 días: si cae en feriado, confirma igual
+        # El demo reserva desde hoy: si cae en feriado, confirma igual
         hoy = date.today()
         feriados = crear_feriado_service(
             Feriado(hoy, "Feriado de hoy", True),
             Feriado(hoy + timedelta(days=7), "Feriado en una semana", False),
         )
         servicio = crear_servicio(self, feriados)
-        self.assertEqual(cargar_datos_demo(servicio)["consultas"], 6)
+        self.assertEqual(cargar_datos_demo(servicio)["citas"], 3)
 
-    def test_deja_una_consulta_en_feriado_para_el_menu_3(self) -> None:
-        # Un feriado NO irrenunciable: la pantalla 4 tiene qué mostrar
+    def test_deja_la_agenda_lista_para_probar(self) -> None:
         fecha = fecha_feriado_de_demo(date.today())
         feriados = crear_feriado_service(Feriado(fecha, "Glorias Navales", False))
         servicio = crear_servicio(self, feriados)
         cargar_datos_demo(servicio)
-        revision = servicio.consultas.revisar_consultas_en_feriados()
-        vacunas = [
-            (c, f) for c, f in revision.en_feriado if c.motivo.startswith("Vacuna")
-        ]
-        self.assertEqual(len(vacunas), 1)
-        consulta, feriado = vacunas[0]
-        self.assertEqual(consulta.fecha_consulta, fecha)
-        self.assertFalse(feriado.irrenunciable)
+        # Una por asignar, de alguien que no está registrado
+        (pendiente,) = servicio.citas.listar_por_asignar()
+        self.assertIsNone(
+            servicio.propietarios.buscar_propietario_por_rut(pendiente.rut)
+        )
+        # La de Pedro, con veterinario: se puede recibir
+        de_pedro = servicio.citas.buscar_cita_activa("11111111-1")
+        assert de_pedro is not None
+        self.assertEqual(de_pedro.estado, EstadoCita.ASIGNADA)
+        # Y la de Ana: en el feriado (menú 3) si se alcanza a reservar
+        revision = servicio.citas.revisar_citas_en_feriados()
+        self.assertEqual(
+            "12345678-5" in [c.rut for c, _ in revision.en_feriado],
+            fecha <= servicio.citas.ultima_fecha(),
+        )
+        self.assertIsNotNone(servicio.citas.buscar_cita_activa("12345678-5"))
 
     def test_fecha_feriado_de_demo(self) -> None:
-        # Siempre hoy o después, y de la lista de feriados fijos
+        # Siempre después de hoy, de la lista de feriados fijos y no domingo
         casos = {
             date(2026, 12, 9): date(2027, 5, 21),  # ya pasó el 8-12
-            date(2026, 12, 8): date(2026, 12, 8),  # hoy mismo cuenta
+            date(2026, 12, 8): date(2027, 5, 21),  # hoy mismo NO cuenta
             date(2027, 5, 22): date(2027, 7, 16),
-            date(2027, 1, 1): date(2027, 5, 21),
+            date(2027, 7, 16): date(2027, 11, 1),  # el 15-08-2027 es domingo
         }
         for hoy, esperada in casos.items():
             with self.subTest(hoy=hoy):

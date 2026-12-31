@@ -114,13 +114,17 @@ def pedir_email(al_editar: bool = False, email_actual: str = SIN_EMAIL) -> str:
     return texto
 
 
-def subflujo_registrar(servicio: PropietarioService) -> None:
-    """Opción 2: pide los datos y registra (el ID lo pone el sistema)."""
-    mostrar_titulo(SECCION, "Registrar propietario")
-    rut = pedir_texto("\n" + PEDIR_RUT)
+def registrar_propietario(
+    servicio: PropietarioService, rut: str, telefono: str | None = None
+) -> Propietario | None:
+    """Pide los demás datos y registra (None = no se pudo, ya avisó). También la
+    usa la agenda, que ya tiene el RUT y el teléfono de la reserva."""
     nombre = pedir_texto("Nombre: ")
     apellido = pedir_texto("Apellido: ")
-    telefono = pedir_texto(PEDIR_TELEFONO)
+    if telefono is None:
+        telefono = pedir_texto(PEDIR_TELEFONO)
+    else:
+        telefono = pedir_texto("Teléfono", valor_actual=telefono)
     comuna = pedir_comuna(servicio)
     email = pedir_email()
 
@@ -130,12 +134,18 @@ def subflujo_registrar(servicio: PropietarioService) -> None:
         )
     except VetCareError as error:
         mostrar_error_negocio(error)  # datos inválidos, RUT duplicado...
-    else:
-        # else: solo si el try NO lanzó error
-        print(
-            f"\n[OK] Propietario '{propietario.nombre_completo}' registrado "
-            f"con ID {propietario.id_propietario} (RUT {propietario.rut})."
-        )
+        return None
+    print(
+        f"\n[OK] Propietario '{propietario.nombre_completo}' registrado "
+        f"con ID {propietario.id_propietario} (RUT {propietario.rut})."
+    )
+    return propietario
+
+
+def subflujo_registrar(servicio: PropietarioService) -> None:
+    """Opción 2: pide los datos y registra (el ID lo pone el sistema)."""
+    mostrar_titulo(SECCION, "Registrar propietario")
+    registrar_propietario(servicio, pedir_texto("\n" + PEDIR_RUT))
     pausar()
 
 

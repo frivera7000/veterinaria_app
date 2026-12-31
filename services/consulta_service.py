@@ -1,9 +1,10 @@
-"""ConsultaService: agenda, atención, receta y cobro de las consultas."""
+"""ConsultaService: llegada del paciente, atención, receta y cobro."""
 
-from dataclasses import dataclass
-from datetime import date
+from collections.abc import Callable
+from datetime import datetime
 
 from dao import (
+    CitaDAO,
     ConsultaDAO,
     MascotaDAO,
     MedicamentoDAO,
@@ -15,42 +16,25 @@ from exceptions import (
     ElementoDuplicadoError,
     ElementoNoEncontradoError,
     OperacionInvalidaError,
-    ServicioExternoError,
     StockInsuficienteError,
 )
 from models import (
     Consulta,
     DetalleConsulta,
+    EstadoCita,
     EstadoConsulta,
-    Feriado,
     Mascota,
     Medicamento,
     Propietario,
     RecetaMedica,
+    Veterinario,
 )
 from services.ayudantes import buscar_o_none, obtener
-from services.feriado_service import FeriadoService
-from utils.mensajes import (
-    NO_EXISTE_CON_ID,
-    TIPO_FERIADO,
-    TIPO_FERIADO_IRRENUNCIABLE,
-)
-
-
-@dataclass(frozen=True)
-class ConsultasEnFeriado:
-    """Resultado de revisar la agenda contra los feriados (API 3).
-
-    @dataclass escribe el __init__; frozen=True lo deja inmutable."""
-
-    # (consulta, feriado) ordenadas por fecha: recepción debe confirmarlas
-    en_feriado: tuple[tuple[Consulta, Feriado], ...]
-    # No se pudo saber si son feriado (sin internet o año que la API no conoce)
-    sin_verificar: tuple[Consulta, ...]
+from utils.mensajes import NO_EXISTE_CON_ID
 
 
 class ConsultaService:
-    """Ciclo de una consulta: agendar -> diagnóstico -> receta -> completar
+    """Ciclo de una consulta: llega -> diagnóstico -> receta -> completar
     (descuenta stock y cobra) o cancelar. Consulta es la raíz del agregado."""
 
     def __init__(
@@ -60,86 +44,70 @@ class ConsultaService:
         veterinario_dao: VeterinarioDAO,
         medicamento_dao: MedicamentoDAO,
         propietario_dao: PropietarioDAO,
-        feriado_service: FeriadoService,
+        cita_dao: CitaDAO,
+        ahora: Callable[[], datetime] = datetime.now,
     ) -> None:
-        """Mascotas, veterinarios, medicamentos y dueños solo se LEEN (deben
-        existir / para mostrar la ficha). Feriados: regla de agendar (API 3)."""
+        """Lo demás solo se LEE (debe existir / para mostrar la ficha). 'ahora'
+        se inyecta para que los tests no dependan del reloj."""
         self.__consultas = consulta_dao
         self.__mascotas = mascota_dao
         self.__veterinarios = veterinario_dao
         self.__medicamentos = medicamento_dao
         self.__propietarios = propietario_dao
-        self.__feriados = feriado_service
+        self.__citas = cita_dao
+        self.__ahora = ahora
 
     def buscar_consulta_por_id(self, id_consulta: int) -> Consulta | None:
         """La consulta, o None."""
         return buscar_o_none(self.__consultas.obtener_por_id_estricto, id_consulta)
 
-    def agendar_consulta(
-        self,
-        id_mascota: int,
-        id_veterinario: int,
-        fecha_consulta: date,
-        motivo: str,
-        valor_base: int,
-        confirmar_feriado: bool = False,
+    # ---------- Llega el paciente ----------
+
+    def recibir_cita(self, id_cita: int, id_mascota: int, valor_base: int) -> Consulta:
+        """El paciente llegó a su hora: crea la consulta con el veterinario y el
+        motivo de la cita, que queda RECIBIDA."""
+        cita = obtener(
+            self.__citas.obtener_por_id_estricto,
+            id_cita,
+            NO_EXISTE_CON_ID.format(elemento="La cita", id=id_cita),
+        )
+        if cita.estado != EstadoCita.ASIGNADA:
+            raise OperacionInvalidaError(
+                "Solo se recibe una cita ASIGNADA (la cita ID "
+                f"{id_cita} está {cita.estado.value})."
+            )
+        if cita.fecha != self.__ahora().date():
+            raise OperacionInvalidaError(
+                f"La cita ID {id_cita} no es para hoy: es el {cita.fecha:%d-%m-%Y}."
+            )
+        mascota = self._obtener_mascota(id_mascota)
+        dueno = self.__propietarios.obtener_por_id_estricto(
+            self.__mascotas.obtener_id_propietario(id_mascota)
+        )
+        if dueno.rut != cita.rut:
+            raise OperacionInvalidaError(
+                f"{mascota.nombre} no es de quien reservó la hora (RUT {cita.rut})."
+            )
+        self._exigir_que_atienda(cita.veterinario, mascota)
+        # Consulta nueva + cita RECIBIDA: las dos o ninguna
+        return self.__consultas.insertar_de_cita(cita, id_mascota, valor_base)
+
+    def registrar_sin_hora(
+        self, id_mascota: int, id_veterinario: int, motivo: str, valor_base: int
     ) -> Consulta:
-        """Agenda una consulta (hoy o futura; el vet debe atender la especie).
-        En un feriado, solo si 'confirmar_feriado' es True (hay quien atienda)."""
-        # 1. La mascota y el veterinario deben existir
+        """Urgencia: el paciente ya está aquí. Siempre es para hoy, a cualquier
+        hora, y no ocupa cupo en la agenda."""
         mascota = self._obtener_mascota(id_mascota)
         veterinario = obtener(
             self.__veterinarios.obtener_por_id_estricto,
             id_veterinario,
-            f"No se puede agendar. El veterinario ID {id_veterinario} no existe.",
+            NO_EXISTE_CON_ID.format(elemento="El veterinario", id=id_veterinario),
         )
-
-        # 2. Datos limpios por el modelo (todavía no se guarda nada)
-        fecha_consulta, motivo, valor_base, veterinario = Consulta.validar_datos(
-            fecha_consulta, motivo, valor_base, veterinario
-        )
-
-        # 3a. Hoy o futura (aquí y no en el modelo: el DAO carga las antiguas)
-        if fecha_consulta < date.today():
-            raise OperacionInvalidaError(
-                "No se puede agendar una consulta en una fecha pasada."
-            )
-
-        # 3b. El veterinario debe atender la especie de la mascota
-        if not veterinario.puede_atender_especie(mascota.especie):
-            raise OperacionInvalidaError(
-                f"{veterinario.nombre_completo} no atiende la especie "
-                f"{mascota.especie.nombre_especie}."
-            )
-
-        # 3c. Feriado (irrenunciable o no): solo con confirmación explícita
-        feriado = self._feriado_o_none(fecha_consulta)
-        if feriado is not None and confirmar_feriado is not True:
-            tipo = TIPO_FERIADO_IRRENUNCIABLE if feriado.irrenunciable else TIPO_FERIADO
-            raise OperacionInvalidaError(
-                f"El {fecha_consulta:%d-%m-%Y} es {tipo} "
-                f"({feriado.nombre}). Confirme que hay quien atienda para "
-                "agendar igual."
-            )
-
-        # 4. Guardar al final: el DAO la devuelve con su ID
+        self._exigir_que_atienda(veterinario, mascota)
+        # El DAO la valida con el modelo antes de guardarla
         return self.__consultas.insertar(
-            id_mascota, fecha_consulta, motivo, valor_base, veterinario
+            id_mascota, self.__ahora().date(), motivo, valor_base, veterinario
         )
-
-    def consultar_feriado(self, fecha: date) -> Feriado | None:
-        """El feriado de esa fecha, o None si es un día normal (para que la
-        pantalla pregunte ANTES de agendar). Sin internet, ServicioExternoError:
-        "no sé" no es "no es feriado"."""
-        return self.__feriados.buscar_feriado(fecha)
-
-    def _feriado_o_none(self, fecha: date) -> Feriado | None:
-        """Como consultar_feriado, pero sin internet da None: se agenda igual
-        (decidido con Fer: no se deja sin atención a un animal por la API)."""
-        try:
-            return self.__feriados.buscar_feriado(fecha)
-        except ServicioExternoError:
-            return None
 
     # ---------- Detalle clínico ----------
 
@@ -302,25 +270,6 @@ class ConsultaService:
             if id_dueno in duenos
         }
 
-    def revisar_consultas_en_feriados(self) -> ConsultasEnFeriado:
-        """Consultas AGENDADAS de hoy en adelante que caen en feriado, para
-        confirmar que alguien atiende (API 3). Una que no se puede revisar
-        queda aparte: no tumba la lista completa."""
-        # Filtra (AGENDADA, de hoy en adelante) y ordena la BD
-        pendientes = self.__consultas.listar_agendadas_desde(date.today())
-        en_feriado: list[tuple[Consulta, Feriado]] = []
-        sin_verificar: list[Consulta] = []
-        for consulta in pendientes:
-            # FeriadoService pide cada año una sola vez (memoria)
-            try:
-                feriado = self.__feriados.buscar_feriado(consulta.fecha_consulta)
-            except ServicioExternoError:
-                sin_verificar.append(consulta)
-                continue
-            if feriado is not None:
-                en_feriado.append((consulta, feriado))
-        return ConsultasEnFeriado(tuple(en_feriado), tuple(sin_verificar))
-
     # ---------- Internos ----------
 
     def _obtener_consulta(self, id_consulta: int) -> Consulta:
@@ -330,6 +279,15 @@ class ConsultaService:
             id_consulta,
             NO_EXISTE_CON_ID.format(elemento="La consulta", id=id_consulta),
         )
+
+    @staticmethod
+    def _exigir_que_atienda(veterinario: Veterinario, mascota: Mascota) -> None:
+        """OperacionInvalidaError si no atiende la especie de la mascota."""
+        if not veterinario.puede_atender_especie(mascota.especie):
+            raise OperacionInvalidaError(
+                f"{veterinario.nombre_completo} no atiende la especie "
+                f"{mascota.especie.nombre_especie}."
+            )
 
     @staticmethod
     def _obtener_receta_de_consulta(

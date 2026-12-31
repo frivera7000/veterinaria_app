@@ -21,6 +21,7 @@ from pathlib import Path
 
 import dao
 from dao import (
+    CitaDAO,
     ConsultaDAO,
     EspecialidadDAO,
     EspecieDAO,
@@ -55,8 +56,8 @@ class TestSeguridadDeTodosLosDAO(unittest.TestCase):
         """
         archivos = sorted(CARPETA_DAO.glob("*.py"))
         # Control: si la carpeta no se encontrara, el test pasaría sin revisar
-        # __init__ + ayudantes + 9 DAO (8 de la clínica + DivisaDAO)
-        self.assertGreaterEqual(len(archivos), 11)
+        # __init__ + ayudantes + 10 DAO (9 de la clínica + DivisaDAO)
+        self.assertGreaterEqual(len(archivos), 12)
         for archivo in archivos:
             arbol = ast.parse(archivo.read_text(encoding="utf-8"))
             for nodo in ast.walk(arbol):
@@ -107,6 +108,7 @@ class TestSeguridadDeTodosLosDAO(unittest.TestCase):
         veterinarios = VeterinarioDAO(conexion)
         medicamentos = MedicamentoDAO(conexion)
         daos = [
+            CitaDAO(conexion, veterinarios),
             EspecieDAO(conexion),
             EspecialidadDAO(conexion),
             RazaDAO(conexion),
