@@ -1,12 +1,12 @@
-# Secretos locales (la plantilla .env.example SÍ se entrega)
+# Secretos locales (la plantilla .env.example SÍ se sube)
 .env
 
 # Entorno virtual (se recrea con: pip install -r requirements.txt)
 venv/
 .venv/
 
-# Base de datos local: NO se sube (la poblada se entrega aparte, por correo)
-database/*.db
+# Base de datos local y sus archivos temporales (.db-journal): NO se suben
+database/*.db*
 
 # Configuración local de Claude Code y bitácora de trabajo (no son parte del programa)
 .claude/
@@ -16,5 +16,5 @@ CLAUDE.md
 __pycache__/
 *.pyc
 
-# Retroalimentacion del profe (solo local)
+# Documentos solo locales
 retroalimentacion.pdf

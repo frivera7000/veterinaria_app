@@ -34,7 +34,6 @@ OWASP Top 10:2021; el informe está en
    - [Requerimientos No Funcionales (FURPS+)](#requerimientos-no-funcionales-furps)
    - [Matriz de Auditoría Crítica de Respuestas de IA](#matriz-de-auditoría-crítica-de-respuestas-de-ia)
 - [Metodología de Trabajo](#metodología-de-trabajo)
-   - [Roles del Equipo](#roles-del-equipo)
    - [Planificación de Sprints (Sprint Backlog)](#planificación-de-sprints-sprint-backlog)
    - [Product Backlog (Historias de Usuario)](#product-backlog-historias-de-usuario)
    - [Matriz de trazabilidad](#matriz-de-trazabilidad)
@@ -158,7 +157,7 @@ cifra o una condición que se puede comprobar, no un adjetivo como "rápido" o
 | | RNF-P02 | Listar propietarios con sus mascotas y consultas debe usar una **cantidad fija** de consultas SQL, sin importar cuántos registros haya (sin problema N+1). | `PropietarioService`, DAO con `JOIN` y `json_each`. `test_listar_propietarios_no_tiene_problema_n_mas_1`. |
 | | RNF-P03 | Las APIs solo deben consultarse cuando hace falta: si el dólar guardado es de hoy, no se va a internet; los feriados de cada año se piden una sola vez. | `DolarService`, `FeriadoService`. `test_si_el_guardado_es_de_hoy_no_va_a_internet`, `test_cada_anio_se_pide_una_sola_vez`. |
 | **S — Soporte** (mantenibilidad) | RNF-S01 | El código debe separarse en capas (`screens` → `services` → `dao` → `database`, con `models` y `clientes`), con 7 servicios por tema y un DAO por tabla principal. | Sección 1 y 5 de este README; diagramas de la sección 6. |
-| | RNF-S02 | El sistema debe tener pruebas automáticas que pasen al 100 %: **853 tests** con `unittest` (~50 s), comprobados con pruebas de mutación. | `py -m unittest -v`; evidencia en `tests/image/`. |
+| | RNF-S02 | El sistema debe tener pruebas automáticas que pasen al 100 %: **856 tests** con `unittest` (~50 s), comprobados con pruebas de mutación. | `py -m unittest -v`; evidencia en `tests/image/`. |
 | | RNF-S03 | Las dependencias deben estar revisadas y sin vulnerabilidades conocidas (CWE-1104). | `pip-audit` sin hallazgos; hallazgo #6 de `audit/informe_auditoria_ia.md`. |
 | **+ Restricciones** | RNF-+01 | **Diseño:** POO pura en Python 3.11 o superior (probado con 3.14), con tipado estático moderno (`list[...]`, `X \| None`) revisado por Pylance. | `models/`, `services/`; sección 4. |
 | | RNF-+02 | **Implementación:** solo dos librerías externas, `requests` y `python-dotenv`; acceso a datos con `sqlite3` directo, sin ORM. | `requirements.txt`, `dao/`. |
@@ -184,23 +183,9 @@ detalle en la sección 10).
 
 ## Metodología de Trabajo
 
-El proyecto se desarrolló con un enfoque **ágil (Scrum + tablero Kanban en Trello)**: el trabajo se dividió en sprints cortos con un objetivo y resultados claros, y cada requerimiento se convirtió en una **historia de usuario (HU)** del Product Backlog, con sus criterios de aceptación y sus tareas técnicas asignadas a un responsable. Los sprints 1 a 4 los hicieron dos personas; desde el 23-12-2026 el proyecto lo continúa Fernando Rivera.
+El proyecto se desarrolló con un enfoque **ágil**: el trabajo se dividió en sprints cortos con un objetivo y resultados claros, y cada requerimiento se convirtió en una **historia de usuario (HU)** del Product Backlog, con sus criterios de aceptación y sus tareas técnicas. Autor: Fernando Rivera.
 
-### Roles del Equipo
-
-| Rol | Integrante | Justificación y responsabilidades ejecutadas en el proyecto |
-|---|---|---|
-| **Líder de Proyecto** | Fernando Rivera | Coordinó al equipo. Definió el alcance de los sprints ([Planificación de Sprints](#planificación-de-sprints-sprint-backlog)) y qué quedaba para después (login, traspaso de mascotas), registrado en la columna *Product Backlog* y en [Mejoras Futuras](#9-mejoras-futuras). |
-| **Product Owner** | Fernando Rivera | Levantó y priorizó los requerimientos: 22 RF con prioridad Alta, Media o Baja, RNF con FURPS+ y 11 historias de usuario con criterios de aceptación atados a un test. Aceptó cada historia según esos criterios antes de pasarla a *Terminado*. Evidencia: tablas de esta sección, [Product Backlog](#product-backlog-historias-de-usuario) y [`docs/tablero_kanban/01_Product_Backlog/`](docs/tablero_kanban/01_Product_Backlog/). |
-| **Scrum Master** | Luis Torres | Organizó la planificación y la revisión de cada sprint y mantuvo el tablero de Trello al día (5 columnas, límite WIP de 2 en *In progress*). Toda tarjeta pasó por *Code review/Revision* antes de *Terminado*. Evidencia: [Tablero Kanban](#tablero-kanban-y-definición-de-terminado) y las capturas de `docs/tablero_kanban/01_Product_Backlog/` a `05_Terminado/`. |
-| **Developer** | Fernando Rivera y Luis Torres | Implementaron las historias en la arquitectura en capas ([sección 1](#1-arquitectura-del-proyecto)), según el diagrama [`docs/Diagrama_UML_clases.md`](docs/Diagrama_UML_clases.md). **Fernando:** HU-01, HU-02, HU-03, HU-05, HU-06 y HU-11 (propietarios, veterinarios, mascotas, agenda, consultas, receta y cobro). **Luis:** HU-04, HU-07, HU-08, HU-09 y HU-10 (farmacia, `clientes/` de las 3 APIs, `config/` y auditoría de conectividad). |
-| **QA (aseguramiento de calidad)** | Luis Torres | Revisó que cada historia cumpliera la Definición de Terminado: tests en `tests/` al 100 % (hoy son **853**), auditoría de inyección SQL (`test_seguridad_sqli.py`), pruebas de mutación, sesiones simuladas de consola, informe de auditoría SAST en [`audit/informe_auditoria_ia.md`](audit/informe_auditoria_ia.md) y `pip-audit` sin vulnerabilidades. |
-
-### Tablero Kanban y Definición de Terminado
-
-El tablero de Trello, que se usó en los sprints 1 a 4, tiene 5 columnas: **Product Backlog → To Do → In progress (WIP 2) → Code review/Revision → Terminado**. El *Product Backlog* guarda lo que aún no está planificado (por ejemplo, las mejoras futuras); *To Do* tiene lo comprometido para el sprint actual que nadie ha tomado. Cada historia de usuario es una tarjeta con su narrativa, un checklist de *Criterios de Aceptación*, un checklist de *Tareas Técnicas de Implementación*, su responsable (*Members*), sus etiquetas de prioridad y sprint y una fecha límite (*Due Date*) igual al cierre de su sprint. Las tareas de documentación del Sprint 4 también tienen su tarjeta. El tablero está compartido en el *Espacio de Trabajo* de Trello para que ambos integrantes muevan sus tarjetas, y tiene un **límite WIP de 2 tarjetas en *In progress*** (una por integrante): no se empieza una tarea nueva sin terminar o pasar a revisión la anterior.
-
-Las evidencias están en `docs/tablero_kanban/`, en una carpeta numerada por columna: [`01_Product_Backlog`](docs/tablero_kanban/01_Product_Backlog/), [`02_To_Do`](docs/tablero_kanban/02_To_Do/), [`03_In_Progress`](docs/tablero_kanban/03_In_Progress/), [`04_Code_Review`](docs/tablero_kanban/04_Code_Review/) y [`05_Terminado`](docs/tablero_kanban/05_Terminado/). Cada una tiene la captura de la columna completa (`00_columna.png`) y una captura de cada tarjeta abierta con sus detalles.
+### Definición de Terminado
 
 Una historia pasa a **Terminado** solo si cumple la **Definición de Terminado**:
 
@@ -208,18 +193,18 @@ Una historia pasa a **Terminado** solo si cumple la **Definición de Terminado**
 - `py -m unittest` pasa al 100 % y el panel Problemas de VS Code queda en 0.
 - Si la historia cambia pantallas, se probó con una sesión simulada de consola.
 - El README (y el diagrama UML, si corresponde) está actualizado.
-- La tarjeta pasó por la columna *Code review/Revision* antes de ir a *Terminado*.
+- El cambio se revisó antes de darlo por terminado.
 
 ### Planificación de Sprints (Sprint Backlog)
 
-Cada fila es el Sprint Backlog de esa iteración: las historias elegidas del Product Backlog para ese sprint. Las tareas técnicas de cada historia, con su responsable, están en el [Product Backlog](#product-backlog-historias-de-usuario) de más abajo y en las tarjetas del tablero.
+Cada fila es el Sprint Backlog de esa iteración: las historias elegidas del Product Backlog para ese sprint. Las tareas técnicas de cada historia están en el [Product Backlog](#product-backlog-historias-de-usuario) de más abajo.
 
 | Sprint | Fechas | Objetivo | Resultado | Historias |
 |---|---|---|---|---|
 | **Sprint 1** | 02-11-2026 al 16-11-2026 | Núcleo del dominio, orientado a objetos | Modelos con encapsulamiento y validaciones, servicio, pantallas de consola y primeros tests. | HU-01, HU-02, HU-03, HU-04 |
 | **Sprint 2** | 17-11-2026 al 29-11-2026 | Guardar todo en una base de datos | Conexión SQLite, DAO con SQL parametrizado, transacciones, consultas con receta y cobro, tests de inyección SQL y README con UML. | HU-05 (primera versión, sin horas), HU-06 |
 | **Sprint 3** | 30-11-2026 al 09-12-2026 | Integrar las 3 APIs externas | Cliente HTTP resiliente, dólar (mindicador.cl), clima (WeatherAPI), feriados (api.boostr.cl), auditoría de conectividad, informe de auditoría con IA y correcciones posteriores (servicios por tema, dominio sin nulos, re-auditoría). | HU-07, HU-08, HU-09, HU-10 |
-| **Sprint 4** | 14-12-2026 al 21-12-2026 | Documentación | BPMN por opción del menú principal, diagrama de clases en PlantUML, RF, RNF (FURPS+), historias de usuario y tablero Kanban. | Documentación |
+| **Sprint 4** | 14-12-2026 al 21-12-2026 | Documentación | BPMN por opción del menú principal, diagrama de clases en PlantUML, RF, RNF (FURPS+) e historias de usuario. | Documentación |
 | **Sprint 5** | 23-12-2026 al 30-12-2026 | Corregir lo que encontró la revisión | Clave de la API protegida en los errores, lista blanca de sitios, sin clases base innecesarias, raza de la mascota, clima en memoria, errores de red separados. | [Correcciones](#correcciones-después-de-la-revisión) |
 | **Sprint 6** | 30-12-2026 al 31-12-2026 | Agenda de horas | Reservar con RUT, asignar veterinario, recibir al paciente, cambiar, cancelar y atender urgencias sin hora. | HU-05, HU-09, HU-11 |
 
@@ -227,23 +212,23 @@ Cada fila es el Sprint Backlog de esa iteración: las historias elegidas del Pro
 
 Priorizado por valor para la clínica (Alta → Media → Baja). Cada historia indica los RF que cubre, para mantener la trazabilidad con la tabla de requerimientos.
 
-| ID | Historia | Prioridad | RF | Sprint | Responsable |
-|---|---|---|---|---|---|
-| HU-01 | Gestión de propietarios | Alta | RF-01, RF-02, RF-03 | Sprint 1 | Fernando Rivera |
-| HU-02 | Gestión de veterinarios y especialidades | Alta | RF-04, RF-05 | Sprint 1 | Fernando Rivera |
-| HU-03 | Registro de mascotas y pacientes geriátricos | Alta | RF-06, RF-07 | Sprint 1 | Fernando Rivera |
-| HU-04 | Inventario de farmacia | Alta | RF-08, RF-09, RF-10 | Sprint 1 | Luis Torres |
-| HU-05 | Reservar una hora y asignar veterinario | Alta | RF-13, RF-20 | Sprint 6 | Fernando Rivera |
-| HU-06 | Atención, receta, stock y cobro | Alta | RF-15, RF-16, RF-17 | Sprint 2 | Fernando Rivera |
-| HU-07 | Precio de fármacos en dólares | Media | RF-11, RF-12 | Sprint 3 | Luis Torres |
-| HU-08 | Alertas climáticas preventivas | Media | RF-18 | Sprint 3 | Luis Torres |
-| HU-09 | Feriados al reservar | Media | RF-14 | Sprint 3 | Luis Torres |
-| HU-10 | Auditoría de conectividad | Baja | RF-19 | Sprint 3 | Luis Torres |
-| HU-11 | Recibir, cambiar y cancelar horas | Alta | RF-21, RF-22 | Sprint 6 | Fernando Rivera |
+| ID | Historia | Prioridad | RF | Sprint |
+|---|---|---|---|---|
+| HU-01 | Gestión de propietarios | Alta | RF-01, RF-02, RF-03 | Sprint 1 |
+| HU-02 | Gestión de veterinarios y especialidades | Alta | RF-04, RF-05 | Sprint 1 |
+| HU-03 | Registro de mascotas y pacientes geriátricos | Alta | RF-06, RF-07 | Sprint 1 |
+| HU-04 | Inventario de farmacia | Alta | RF-08, RF-09, RF-10 | Sprint 1 |
+| HU-05 | Reservar una hora y asignar veterinario | Alta | RF-13, RF-20 | Sprint 6 |
+| HU-06 | Atención, receta, stock y cobro | Alta | RF-15, RF-16, RF-17 | Sprint 2 |
+| HU-07 | Precio de fármacos en dólares | Media | RF-11, RF-12 | Sprint 3 |
+| HU-08 | Alertas climáticas preventivas | Media | RF-18 | Sprint 3 |
+| HU-09 | Feriados al reservar | Media | RF-14 | Sprint 3 |
+| HU-10 | Auditoría de conectividad | Baja | RF-19 | Sprint 3 |
+| HU-11 | Recibir, cambiar y cancelar horas | Alta | RF-21, RF-22 | Sprint 6 |
 
 #### [HU-01] Gestión de propietarios
 
-**Prioridad:** Alta · **RF:** RF-01, RF-02, RF-03 · **Sprint 1** · **Responsable:** Fernando Rivera
+**Prioridad:** Alta · **RF:** RF-01, RF-02, RF-03 · **Sprint 1**
 
 ```text
 Como:   Recepcionista de VetCare
@@ -260,14 +245,14 @@ Para:   tener los datos de contacto correctos y saber cuánto ha pagado cada cli
 
 **Tareas Técnicas de Implementación:**
 
-- [x] Crear `models/propietario.py` con `@property` y validación en setters. (Responsable: Fernando Rivera)
-- [x] Crear `dao/propietario_dao.py` con SQL parametrizado. (Responsable: Fernando Rivera)
-- [x] Crear `services/propietario_service.py`. (Responsable: Fernando Rivera)
-- [x] Conectar `screens/propietarios_screen.py`. (Responsable: Fernando Rivera)
+- [x] Crear `models/propietario.py` con `@property` y validación en setters.
+- [x] Crear `dao/propietario_dao.py` con SQL parametrizado.
+- [x] Crear `services/propietario_service.py`.
+- [x] Conectar `screens/propietarios_screen.py`.
 
 #### [HU-02] Gestión de veterinarios y especialidades
 
-**Prioridad:** Alta · **RF:** RF-04, RF-05 · **Sprint 1** · **Responsable:** Fernando Rivera
+**Prioridad:** Alta · **RF:** RF-04, RF-05 · **Sprint 1**
 
 ```text
 Como:   Administrador de la clínica
@@ -283,14 +268,14 @@ Para:   dar cada hora solo a un profesional habilitado para esa especie
 
 **Tareas Técnicas de Implementación:**
 
-- [x] Crear `models/veterinario.py`, `especialidad.py` y `especie.py`. (Responsable: Fernando Rivera)
-- [x] Crear `dao/veterinario_dao.py` con las 2 tablas intermedias. (Responsable: Fernando Rivera)
-- [x] Crear `services/veterinario_service.py` y `catalogo_service.py`. (Responsable: Fernando Rivera)
-- [x] Conectar `screens/veterinarios_screen.py`. (Responsable: Fernando Rivera)
+- [x] Crear `models/veterinario.py`, `especialidad.py` y `especie.py`.
+- [x] Crear `dao/veterinario_dao.py` con las 2 tablas intermedias.
+- [x] Crear `services/veterinario_service.py` y `catalogo_service.py`.
+- [x] Conectar `screens/veterinarios_screen.py`.
 
 #### [HU-03] Registro de mascotas y pacientes geriátricos
 
-**Prioridad:** Alta · **RF:** RF-06, RF-07 · **Sprint 1** · **Responsable:** Fernando Rivera
+**Prioridad:** Alta · **RF:** RF-06, RF-07 · **Sprint 1**
 
 ```text
 Como:   Recepcionista de VetCare
@@ -306,14 +291,14 @@ Para:   dar una atención adecuada a la edad de cada paciente
 
 **Tareas Técnicas de Implementación:**
 
-- [x] Crear `models/mascota.py` con `calcular_edad` y `es_paciente_geriatrico`. (Responsable: Fernando Rivera)
-- [x] Crear `dao/mascota_dao.py`. (Responsable: Fernando Rivera)
-- [x] Crear `services/mascota_service.py`. (Responsable: Fernando Rivera)
-- [x] Conectar `screens/mascotas_screen.py`. (Responsable: Fernando Rivera)
+- [x] Crear `models/mascota.py` con `calcular_edad` y `es_paciente_geriatrico`.
+- [x] Crear `dao/mascota_dao.py`.
+- [x] Crear `services/mascota_service.py`.
+- [x] Conectar `screens/mascotas_screen.py`.
 
 #### [HU-04] Inventario de farmacia
 
-**Prioridad:** Alta · **RF:** RF-08, RF-09, RF-10 · **Sprint 1** · **Responsable:** Luis Torres
+**Prioridad:** Alta · **RF:** RF-08, RF-09, RF-10 · **Sprint 1**
 
 ```text
 Como:   Auxiliar de Farmacia de VetCare
@@ -329,14 +314,14 @@ Para:   mantener un inventario confiable y sin duplicados
 
 **Tareas Técnicas de Implementación:**
 
-- [x] Crear `models/medicamento.py`. (Responsable: Luis Torres)
-- [x] Crear `dao/medicamento_dao.py`. (Responsable: Luis Torres)
-- [x] Crear `services/farmacia_service.py` con `difflib`. (Responsable: Luis Torres)
-- [x] Conectar `screens/farmacia_screen.py`. (Responsable: Luis Torres)
+- [x] Crear `models/medicamento.py`.
+- [x] Crear `dao/medicamento_dao.py`.
+- [x] Crear `services/farmacia_service.py` con `difflib`.
+- [x] Conectar `screens/farmacia_screen.py`.
 
 #### [HU-05] Reservar una hora y asignar veterinario
 
-**Prioridad:** Alta · **RF:** RF-13, RF-20 · **Sprint 6** · **Responsable:** Fernando Rivera
+**Prioridad:** Alta · **RF:** RF-13, RF-20 · **Sprint 6**
 
 ```text
 Como:   Recepcionista de VetCare
@@ -353,14 +338,14 @@ Para:   que no se junten más pacientes de los que el equipo puede atender
 
 **Tareas Técnicas de Implementación:**
 
-- [x] Crear `models/cita.py`, `estadocita.py` y `motivocita.py`. (Responsable: Fernando Rivera)
-- [x] Crear `dao/cita_dao.py`, con el cupo calculado en SQL. (Responsable: Fernando Rivera)
-- [x] Crear `services/cita_service.py`. (Responsable: Fernando Rivera)
-- [x] Crear `screens/agenda_screen.py` y el aviso del menú principal. (Responsable: Fernando Rivera)
+- [x] Crear `models/cita.py`, `estadocita.py` y `motivocita.py`.
+- [x] Crear `dao/cita_dao.py`, con el cupo calculado en SQL.
+- [x] Crear `services/cita_service.py`.
+- [x] Crear `screens/agenda_screen.py` y el aviso del menú principal.
 
 #### [HU-06] Atención, receta, stock y cobro
 
-**Prioridad:** Alta · **RF:** RF-15, RF-16, RF-17 · **Sprint 2** · **Responsable:** Fernando Rivera
+**Prioridad:** Alta · **RF:** RF-15, RF-16, RF-17 · **Sprint 2**
 
 ```text
 Como:   Veterinario de VetCare
@@ -376,14 +361,14 @@ Para:   que el stock se descuente y la consulta se cobre automáticamente
 
 **Tareas Técnicas de Implementación:**
 
-- [x] Crear `models/detalleconsulta.py` y `recetamedica.py`. (Responsable: Fernando Rivera)
-- [x] Agregar `completar` transaccional en `dao/consulta_dao.py`. (Responsable: Fernando Rivera)
-- [x] Agregar el submenú de receta en `screens/consultas_screen.py`. (Responsable: Fernando Rivera)
-- [x] Escribir `tests/test_seguridad_sqli.py`. (Responsable: Fernando Rivera)
+- [x] Crear `models/detalleconsulta.py` y `recetamedica.py`.
+- [x] Agregar `completar` transaccional en `dao/consulta_dao.py`.
+- [x] Agregar el submenú de receta en `screens/consultas_screen.py`.
+- [x] Escribir `tests/test_seguridad_sqli.py`.
 
 #### [HU-07] Precio de fármacos en dólares
 
-**Prioridad:** Media · **RF:** RF-11, RF-12 · **Sprint 3** · **Responsable:** Luis Torres
+**Prioridad:** Media · **RF:** RF-11, RF-12 · **Sprint 3**
 
 ```text
 Como:   Auxiliar de Farmacia de VetCare
@@ -399,14 +384,14 @@ Para:   informar precios a clientes extranjeros
 
 **Tareas Técnicas de Implementación:**
 
-- [x] Crear `models/divisa.py`. (Responsable: Luis Torres)
-- [x] Crear `clientes/cliente_http.py` y `clientes/mindicador_cliente.py`. (Responsable: Luis Torres)
-- [x] Crear `dao/divisa_dao.py` y `services/dolar_service.py`. (Responsable: Luis Torres)
-- [x] Conectar `screens/dolar_screen.py` y el detalle de farmacia. (Responsable: Luis Torres)
+- [x] Crear `models/divisa.py`.
+- [x] Crear `clientes/cliente_http.py` y `clientes/mindicador_cliente.py`.
+- [x] Crear `dao/divisa_dao.py` y `services/dolar_service.py`.
+- [x] Conectar `screens/dolar_screen.py` y el detalle de farmacia.
 
 #### [HU-08] Alertas climáticas preventivas
 
-**Prioridad:** Media · **RF:** RF-18 · **Sprint 3** · **Responsable:** Luis Torres
+**Prioridad:** Media · **RF:** RF-18 · **Sprint 3**
 
 ```text
 Como:   Recepcionista de VetCare
@@ -423,14 +408,14 @@ Para:   prevenir golpes de calor en razas braquicéfalas y riesgos de frío en p
 
 **Tareas Técnicas de Implementación:**
 
-- [x] Crear `config/configuracion.py` con `python-dotenv`. (Responsable: Luis Torres)
-- [x] Crear `models/clima.py` y `clientes/weatherapi_cliente.py`. (Responsable: Luis Torres)
-- [x] Crear `services/clima_service.py`. (Responsable: Luis Torres)
-- [x] Conectar `screens/clima_screen.py`. (Responsable: Luis Torres)
+- [x] Crear `config/configuracion.py` con `python-dotenv`.
+- [x] Crear `models/clima.py` y `clientes/weatherapi_cliente.py`.
+- [x] Crear `services/clima_service.py`.
+- [x] Conectar `screens/clima_screen.py`.
 
 #### [HU-09] Feriados al reservar
 
-**Prioridad:** Media · **RF:** RF-14 · **Sprint 3** · **Responsable:** Luis Torres
+**Prioridad:** Media · **RF:** RF-14 · **Sprint 3**
 
 ```text
 Como:   Recepcionista de VetCare
@@ -446,14 +431,14 @@ Para:   confirmar que habrá alguien para atender esos días
 
 **Tareas Técnicas de Implementación:**
 
-- [x] Crear `models/feriado.py` y `clientes/feriados_cliente.py`. (Responsable: Luis Torres)
-- [x] Crear `services/feriado_service.py`. (Responsable: Luis Torres)
-- [x] Conectar `screens/feriado_screen.py`. (Responsable: Luis Torres)
-- [x] Pasar la regla del feriado de las consultas a la agenda (Sprint 6). (Responsable: Fernando Rivera)
+- [x] Crear `models/feriado.py` y `clientes/feriados_cliente.py`.
+- [x] Crear `services/feriado_service.py`.
+- [x] Conectar `screens/feriado_screen.py`.
+- [x] Pasar la regla del feriado de las consultas a la agenda (Sprint 6).
 
 #### [HU-10] Auditoría de conectividad
 
-**Prioridad:** Baja · **RF:** RF-19 · **Sprint 3** · **Responsable:** Luis Torres
+**Prioridad:** Baja · **RF:** RF-19 · **Sprint 3**
 
 ```text
 Como:   Administrador de la clínica
@@ -467,13 +452,13 @@ Para:   detectar fallas a tiempo
 
 **Tareas Técnicas de Implementación:**
 
-- [x] Crear `services/auditoria_service.py`. (Responsable: Luis Torres)
-- [x] Agregar `revisar_integridad` en `database/conexion.py`. (Responsable: Luis Torres)
-- [x] Crear `screens/auditoria_screen.py`. (Responsable: Luis Torres)
+- [x] Crear `services/auditoria_service.py`.
+- [x] Agregar `revisar_integridad` en `database/conexion.py`.
+- [x] Crear `screens/auditoria_screen.py`.
 
 #### [HU-11] Recibir, cambiar y cancelar horas
 
-**Prioridad:** Alta · **RF:** RF-21, RF-22 · **Sprint 6** · **Responsable:** Fernando Rivera
+**Prioridad:** Alta · **RF:** RF-21, RF-22 · **Sprint 6**
 
 ```text
 Como:   Recepcionista de VetCare
@@ -491,10 +476,10 @@ Para:   que la agenda muestre siempre lo que de verdad va a pasar
 
 **Tareas Técnicas de Implementación:**
 
-- [x] Agregar `recibir_cita` y `registrar_sin_hora` en `services/consulta_service.py`. (Responsable: Fernando Rivera)
-- [x] Agregar `insertar_de_cita` en `dao/consulta_dao.py` (una transacción). (Responsable: Fernando Rivera)
-- [x] Agregar `cambiar_hora` y `cancelar` en `services/cita_service.py` y `dao/cita_dao.py`. (Responsable: Fernando Rivera)
-- [x] Agregar las opciones 4 a 7 en `screens/agenda_screen.py`. (Responsable: Fernando Rivera)
+- [x] Agregar `recibir_cita` y `registrar_sin_hora` en `services/consulta_service.py`.
+- [x] Agregar `insertar_de_cita` en `dao/consulta_dao.py` (una transacción).
+- [x] Agregar `cambiar_hora` y `cancelar` en `services/cita_service.py` y `dao/cita_dao.py`.
+- [x] Agregar las opciones 4 a 7 en `screens/agenda_screen.py`.
 
 ---
 
@@ -539,9 +524,7 @@ datos (RNF-R04) y pertenece a la HU-03.
 
 ### Correcciones después de la revisión
 
-Una revisión del código (diciembre de 2026) dejó observaciones que se
-registraron como tarjetas del Product Backlog (capturas en
-[`docs/tablero_kanban/01_Product_Backlog/`](docs/tablero_kanban/01_Product_Backlog/)).
+Una revisión del código (diciembre de 2026) dejó observaciones.
 **Todas están aplicadas**, cada una con sus tests:
 
 | Observación | Qué se hizo |
@@ -1496,7 +1479,7 @@ sigue intacta.
 | **https y lista blanca de sitios, también después de redirigir**: se revisa cada paso y la dirección final, no solo la inicial | `ClienteHTTP._revisar_redirecciones` | Que una redirección lleve la consulta (y la clave) a `http://` sin cifrar (CWE-319; hallazgo #4 de la auditoría) |
 | **Tope de 1 MB por respuesta**, leída por partes (`stream=True` + `iter_content`), y conexión cerrada siempre | `ClienteHTTP._leer_json` | Que una respuesta gigante o comprimida agote la memoria (CWE-770; hallazgo #3) |
 | **Plazo total (timeout × 3, 9 s por defecto) para recibir una respuesta**, medido con `time.monotonic()` (el `timeout` de requests vale por cada lectura, no por toda la respuesta) | `ClienteHTTP._leer_json` | Que un servidor que envía la respuesta de a poco deje el menú congelado (CWE-400; hallazgo #7) |
-| **Dependencias revisadas con `pip-audit`** (sin vulnerabilidades conocidas, 07-12-2026) | `requirements.txt` | Usar una librería con una vulnerabilidad publicada (CWE-1104; hallazgo #6) |
+| **Dependencias revisadas con `pip-audit`** (sin vulnerabilidades conocidas, 31-12-2026) | `requirements.txt` | Usar una librería con una vulnerabilidad publicada (CWE-1104; hallazgo #6) |
 | **Parámetros de la URL con `params={}`** (requests los codifica) + **lista blanca** en lo que viaja en la URL (comuna: letras, espacio, `-`, `'`; código de divisa: `a-z` y `_`) | `ClienteHTTP`, `validar_comuna`, `Divisa` | *Inyección de parámetros*: una comuna `Temuco&key=otra` agregaría otro parámetro |
 | **Respuestas de las APIs validadas como entrada no confiable** (estructura, mapeo a mano sin asignación masiva, contenido validado por el modelo) | `clientes/` | Que una respuesta alterada o dañada meta datos inválidos al sistema |
 | **Comuna solo del catálogo oficial** (346 comunas) | `utils/comunas.py` | Comunas inventadas o mal escritas que la API del clima confundiría con otro lugar |
@@ -1506,15 +1489,9 @@ sigue intacta.
 ### Auditoría de seguridad del código (`audit/`)
 
 El informe [`audit/informe_auditoria_ia.md`](audit/informe_auditoria_ia.md)
-es una **auditoría estática (SAST)** de todo el código, excepto `venv/`,
-`.vscode/`, `audit/` y `tests/`, contra el **OWASP Top 10:2021** y la
-clasificación **CWE**. Se hizo con 2 prompts: uno de SAST sobre el
-consumo de las APIs y otro de auditoría SAST para todo el código. Tiene tabla
-resumen, análisis de
-cada hallazgo, código de refactorización completo, matriz antes/después y
-dictamen. En anexos van la bitácora con los prompts, los controles que ya
-existían (cada uno con el test que lo vigila) y la **verificación humana** de
-cada hallazgo.
+(31-12-2026) es una **auditoría estática (SAST)** de todo el código que se
+ejecuta, incluida la agenda, contra el **OWASP Top 10:2021** y la clasificación
+**CWE**. Cada hallazgo nuevo se demostró con una prueba antes de anotarlo.
 
 | ID | Hallazgo | Severidad | Estado |
 |---|---|---|---|
@@ -1525,12 +1502,13 @@ cada hallazgo.
 | #5 | Datos personales sin cifrar en el `.db` (A02, CWE-312) | Baja | Aceptado: el `.db` no se sube al repositorio y los datos de demostración son ficticios; mejora futura |
 | #6 | Dependencias sin escaneo de vulnerabilidades (A06, CWE-1104) | Baja | **Resuelto** (`pip-audit`, sin vulnerabilidades) |
 | #7 | Sin plazo total para recibir una respuesta lenta (A05, CWE-400) | Baja | **Corregido** (plazo total de 3 veces el timeout) |
+| #8 | Una falla al leer la base de datos cierra el programa (A04, CWE-755) | Baja | **Corregido** (avisa y vuelve al menú) |
+| #9 | Recibir a un paciente cuya cita acaba de cambiar de día en otra ventana (A04, CWE-367) | Baja | **Corregido** (día y hora en el `WHERE`) |
+| #10 | Datos de quien reservó y nunca vino, guardados para siempre (A04, CWE-359) | Baja | Aceptado: borrarlos solo depende del reloj del equipo; mejora futura |
+| #11 | Git no excluye el archivo temporal de SQLite (A05, CWE-538) | Baja | **Corregido** (`database/*.db*`) |
 
-No hubo hallazgos críticos ni altos. Después de las últimas correcciones
-se repitió la auditoría sobre el código que cambió (**re-auditoría del
-09-12**, Anexo E del informe): no aparecieron vulnerabilidades nuevas. La
-agenda de horas es posterior a esa auditoría: la cubren los tests, pero falta
-revisarla con el mismo método.
+No hubo hallazgos críticos ni altos. El informe también dice qué falta
+resolver antes de una versión web.
 
 ---
 
@@ -1718,9 +1696,7 @@ Sistema Veterinarias/
 │
 ├── docs/                        # Documentación del proyecto
 │   ├── Diagrama_UML_clases.md   # Diagrama de clases UML 2.5 en código PlantUML (con su explicación)
-│   ├── bpmn/                    # Un BPMN por opción del menú, de la 1 a la 8 (01_… a 08_….drawio)
-│   └── tablero_kanban/          # Capturas del tablero: 01_Product_Backlog a 05_Terminado
-│                                #   (00_columna.png + una captura por tarjeta)
+│   └── bpmn/                    # Un BPMN por opción del menú, de la 1 a la 8 (01_… a 08_….drawio)
 │
 ├── models/                      # Dominio: POO, encapsulamiento, invariantes
 │   ├── __init__.py              # Exporta todas las clases
@@ -2395,7 +2371,7 @@ Ver la [jerarquía en la sección 3](#3-flujo-y-manejo-de-excepciones-por-capas)
 
 ### Pruebas (`tests/`)
 
-**853 pruebas** con `unittest`. Cada test usa **una base de datos temporal
+**856 pruebas** con `unittest`. Cada test usa **una base de datos temporal
 nueva** y los DAO reales (`armar_servicios` de `main.py`), así se prueban
 también los `CHECK`, las llaves foráneas y las transacciones; la base de
 datos real nunca se toca. Para revisar un resultado se **vuelve a leer** de
@@ -2488,7 +2464,7 @@ En espera ──► Iniciar atención (diagnóstico) ──► Receta (medicamen
 ### Ejecutar las pruebas
 
 ```bash
-py -m unittest -v                              # todas (853, ~2 min)
+py -m unittest -v                              # todas (856, ~2 min)
 py -m unittest tests.test_seguridad_sqli -v    # solo la auditoría SQLi
 py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes en consola)
 ```
@@ -2575,11 +2551,11 @@ El detalle por carpeta está en [10.8](#108-qué-partes-se-apoyaron-en-ia).
 | Control | Qué detecta |
 | :--- | :--- |
 | **Probar antes de afirmar** | Cada afirmación sobre SQLite, Python o una API se comprobó con un script pequeño antes de usarla en el código (casos en 10.4). |
-| **Tests automáticos** (`unittest`, 853) | Que el programa hace lo que debe y que los errores se rechazan. |
+| **Tests automáticos** (`unittest`, 856) | Que el programa hace lo que debe y que los errores se rechazan. |
 | **Pruebas de mutación** | Se rompía el código a propósito en una copia (por ejemplo, quitar una regla) y se revisaba que algún test fallara. Si ningún test fallaba, faltaba un test y se agregaba. |
 | **Sesiones simuladas** | El programa real se ejecutaba con respuestas escritas en un archivo, para revisar las pantallas completas, incluso con las APIs caídas. |
 | **Pylance y Black** | Errores de tipos y formato del código. |
-| **Revisión humana** | El usuario revisaba cada cambio y marcaba la verificación de la auditoría (Anexo D del informe). |
+| **Revisión humana** | El usuario revisa cada cambio y decide qué hacer con cada hallazgo de la auditoría. |
 
 ### 10.3 Sugerencias descartadas
 
@@ -2615,17 +2591,12 @@ Estos casos muestran por qué no se aceptó nada sin probarlo:
 
 ### 10.5 IA en la auditoría de seguridad
 
-La auditoría de [`audit/informe_auditoria_ia.md`](audit/informe_auditoria_ia.md)
-se hizo con dos prompts, copiados tal cual en su Anexo A:
+Se hizo una auditoría el 07-12-2026 y se rehízo completa el 31-12-2026, después
+de la agenda ([`audit/informe_auditoria_ia.md`](audit/informe_auditoria_ia.md)):
+todo el código contra el OWASP Top 10:2021 y CWE.
 
-- **Prompt especializado para SAST avanzado:** consumo de las
-  APIs (timeouts, fuga de credenciales y errores transitorios).
-- **Prompt de auditoría estática (SAST) con formato estricto:** todo el
-  código contra el OWASP Top 10:2021 y CWE.
-
-Se entregó el código **real** del proyecto, no un archivo vulnerable de
-ejemplo. La IA encontró 7 hallazgos (ninguno crítico ni alto) y cada uno se
-trató así:
+La IA revisó el código **real** del proyecto y anotó 11 hallazgos (ninguno
+crítico ni alto):
 
 - **Comprobado antes de aceptarlo.** El #7 (el `timeout` de `requests` vale
   para cada lectura, no para la respuesta completa) se demostró con un
@@ -2639,9 +2610,9 @@ trató así:
   operaciones) y #5 (`.db` sin cifrar). Son mejoras futuras (sección 9): el
   registro necesita saber **quién** hizo el cambio, y eso llega con los
   usuarios.
-- **Re-auditoría (09-12):** después de las últimas correcciones se
-  repitió el prompt 2 sobre el código que cambió. No hubo vulnerabilidades
-  nuevas; el estado de los 7 hallazgos se mantuvo.
+- **Encontrados al rehacerla:** #8 y #9, corregidos con tests, y #11, una línea de
+  `.gitignore`. El #10 se aceptó: un borrado automático dependería del reloj del
+  equipo.
 
 El mismo método sirvió para revisar un **ejemplo "seguro"** de consumo de
 APIs: un script mostró que el mensaje de `ConnectionError` de `requests` incluye la
@@ -2685,4 +2656,4 @@ IA acelera el trabajo, pero el criterio final es humano.
 | Agenda (`cita*.py`, `agenda_screen.py`) | Escrita por la IA con el diseño y las decisiones del usuario | El usuario definió que se reserve solo con el RUT, un RUT una hora, el cupo según el equipo y que recepción asigne a mano; se **descartaron** por ahora los bloqueos de veterinarios |
 | `clientes/`, `config/` (APIs) | Implementado en colaboración con la IA, con decisiones del usuario | Fecha con `[:10]` y `fromisoformat` dejaban pasar datos malos; WeatherAPI devolvía otro país; la clave no puede aparecer en mensajes de error; hallazgos #3, #4 y #7 de la auditoría |
 | `tests/` | Elaborado en conjunto con la IA | El usuario comprobó con pruebas de mutación que detectan errores; se agregaron los tests que faltaban |
-| `audit/` | Generado por IA con dos prompts de auditoría | Cada hallazgo lo verificó el usuario a mano (Anexo D del informe) |
+| `audit/` | Generado por IA | El usuario verificó los hallazgos #1 a #7 y decidió qué hacer con los nuevos (#8 a #11) |

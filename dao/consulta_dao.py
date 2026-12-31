@@ -169,15 +169,22 @@ class ConsultaDAO:
         datos = Consulta.validar_datos(
             cita.fecha, cita.describir_motivo(), valor_base, cita.veterinario
         )
-        # El veterinario se repite en el WHERE: otra ventana pudo cambiarlo
+        # Veterinario, día y hora van en el WHERE: otra ventana pudo cambiarlos
         sql = """
             UPDATE CITA SET estado = 'RECIBIDA'
-            WHERE id_cita = ? AND estado = 'ASIGNADA' AND id_veterinario = ?;
+            WHERE id_cita = ? AND estado = 'ASIGNADA' AND id_veterinario = ?
+              AND fecha = ? AND hora = ?;
         """
         try:
             with self.__conexion_db.obtener_conexion() as conn:
                 cursor = conn.execute(
-                    sql, (cita.id_cita, cita.veterinario.id_veterinario)
+                    sql,
+                    (
+                        cita.id_cita,
+                        cita.veterinario.id_veterinario,
+                        cita.fecha.isoformat(),
+                        cita.hora.strftime("%H:%M"),
+                    ),
                 )
                 if cursor.rowcount == 0:
                     raise OperacionInvalidaError(CITA_CAMBIO_EN_OTRA_VENTANA)

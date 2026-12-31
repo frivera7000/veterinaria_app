@@ -31,7 +31,7 @@ class ConexionDB:
     def obtener_conexion(self):
         """Conexión para un 'with'; todo el bloque es UNA transacción:
         bien -> commit, error -> rollback, siempre -> close. Sin tipo de
-        retorno, como en el ejemplo de clases: @contextmanager ya lo define."""
+        retorno: @contextmanager ya lo define."""
         conn = sqlite3.connect(self.__ruta_db)
         try:
             # Columnas por nombre (fila["precio"])

@@ -804,6 +804,19 @@ class TestRecibir(BaseCitas):
             self.dao().insertar_de_cita(leida, self.firulais, 0)
         self.assertEqual(self.consultas.listar_consultas(), [])
 
+    def test_si_cambio_el_dia_o_la_hora_en_otra_ventana_no_se_recibe(self) -> None:
+        # Sigue ASIGNADA y con el mismo veterinario: solo cambia el momento
+        for fecha, hora in ((MARTES, LAS_11), (SABADO, LAS_11)):
+            leida = self.servicio.buscar_cita_activa("12345678-5")
+            assert leida is not None
+            self.servicio.cambiar_hora(leida.id_cita, fecha, hora)
+            with self.subTest(fecha=fecha, hora=hora):
+                with self.assertRaisesRegex(OperacionInvalidaError, "otra ventana"):
+                    self.dao().insertar_de_cita(leida, self.firulais, 0)
+        (cita,) = self.servicio.listar_citas_del_dia(SABADO)
+        self.assertEqual(cita.estado, EstadoCita.ASIGNADA)
+        self.assertEqual(self.consultas.listar_consultas(), [])
+
     def test_la_urgencia_es_para_hoy_y_no_ocupa_cupo(self) -> None:
         for _ in range(3):
             consulta = self.consultas.registrar_sin_hora(

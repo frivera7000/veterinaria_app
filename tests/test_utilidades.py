@@ -24,6 +24,7 @@ from exceptions import (
 )
 from models import EstadoCita, EstadoConsulta, Feriado
 from screens.mascotas_screen import pedir_raza
+from screens.menu_principal_screen import iniciar_menu_principal
 from tests.test_clinica_service import crear_servicio
 from tests.test_feriado_service import crear_feriado_service
 from utils import (
@@ -456,6 +457,36 @@ class TestDatosDemo(unittest.TestCase):
 # ======================================================================
 # Configuración de prueba, ya validada (clave falsa)
 CONFIGURACION = Configuracion("clavedeprueba1234567890", "Nacimiento")
+
+
+class TestMenuPrincipal(unittest.TestCase):
+    """Una falla dentro de una opción no cierra el programa."""
+
+    MENU = "screens.menu_principal_screen."
+
+    def elegir(self, error: Exception) -> str:
+        """Elige 7 (falla con ese error), Enter y 0 (salir)."""
+        with (
+            patch(self.MENU + "consultar_clima_para_encabezado"),
+            patch(self.MENU + "consultar_dolar_para_encabezado"),
+            patch(self.MENU + "consultar_feriado_para_encabezado"),
+            patch(self.MENU + "limpiar_pantalla"),
+            patch(self.MENU + "mostrar_menu_principal") as menu,
+            patch(self.MENU + "ejecutar_submenu_consultas", side_effect=error),
+        ):
+            salida = simular(iniciar_menu_principal, ["7", "", "0"], Mock(), Mock())[2]
+        self.assertEqual(menu.call_count, 2)  # el menú volvió a aparecer
+        return salida
+
+    def test_si_la_bd_falla_avisa_y_vuelve_al_menu(self) -> None:
+        salida = self.elegir(PersistenciaError("No se pudo leer"))
+        self.assertIn("No se pudo continuar: No se pudo leer", salida)
+        self.assertIn("Saliendo de VetCare", salida)
+
+    def test_un_error_de_programacion_no_se_esconde(self) -> None:
+        # Ese lo atrapa main(), sin mostrar detalles
+        with self.assertRaises(RuntimeError):
+            self.elegir(RuntimeError("bug"))
 
 
 class TestMain(unittest.TestCase):

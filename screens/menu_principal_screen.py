@@ -120,33 +120,42 @@ def iniciar_menu_principal(
         )
         opcion = pedir_opcion(SELECCIONE_OPCION, 0, 10)
 
-        if opcion == 1:
-            ejecutar_submenu_farmacia(servicios.farmacia, externos.dolar)
-        elif opcion == 2:
-            ejecutar_submenu_propietarios(servicios.propietarios, externos.clima)
-        elif opcion == 3:
-            subflujo_citas_en_feriados(servicios.citas)
-        elif opcion == 4:
-            # El encabezado queda con lo último revisado (None = "no disponible")
-            revision = subflujo_auditoria(externos.auditoria)
-            clima = revision.valor_clima
-            dolar = revision.valor_dolar
-            feriado = revision.proximo_feriado
-        elif opcion == 5:
-            ejecutar_submenu_veterinarios(servicios.veterinarios, servicios.catalogo)
-        elif opcion == 6:
-            ejecutar_submenu_mascotas(
-                servicios.mascotas, servicios.catalogo, servicios.propietarios
-            )
-        elif opcion == 7:
-            ejecutar_submenu_consultas(servicios, externos.dolar)
-        elif opcion == 8:
-            dolar = subflujo_ver_dolar(externos.dolar)
-        elif opcion == 9:
-            subflujo_cargar_demo(servicios)
-        elif opcion == 10:
-            ejecutar_submenu_agenda(servicios)
-        else:
+        if opcion == 0:
             limpiar_pantalla()
             print("Saliendo de VetCare... ¡Hasta pronto!")
             return  # vuelve a main.py, que termina
+
+        # Si la BD falla al leer dentro de una opción, se avisa y se vuelve aquí
+        try:
+            if opcion == 1:
+                ejecutar_submenu_farmacia(servicios.farmacia, externos.dolar)
+            elif opcion == 2:
+                ejecutar_submenu_propietarios(servicios.propietarios, externos.clima)
+            elif opcion == 3:
+                subflujo_citas_en_feriados(servicios.citas)
+            elif opcion == 4:
+                # El encabezado queda con lo último revisado (None = "no disponible")
+                revision = subflujo_auditoria(externos.auditoria)
+                clima = revision.valor_clima
+                dolar = revision.valor_dolar
+                feriado = revision.proximo_feriado
+            elif opcion == 5:
+                ejecutar_submenu_veterinarios(
+                    servicios.veterinarios, servicios.catalogo
+                )
+            elif opcion == 6:
+                ejecutar_submenu_mascotas(
+                    servicios.mascotas, servicios.catalogo, servicios.propietarios
+                )
+            elif opcion == 7:
+                ejecutar_submenu_consultas(servicios, externos.dolar)
+            elif opcion == 8:
+                dolar = subflujo_ver_dolar(externos.dolar)
+            elif opcion == 9:
+                subflujo_cargar_demo(servicios)
+            elif opcion == 10:
+                ejecutar_submenu_agenda(servicios)
+        except VetCareError as error:
+            print(f"\n[!] No se pudo continuar: {error}")
+            print("    Vuelve al menú principal. Lo que ya decía [OK] quedó guardado.")
+            pausar()
