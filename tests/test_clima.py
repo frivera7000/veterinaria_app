@@ -97,7 +97,7 @@ class TestCrearClima(unittest.TestCase):
                     crear_clima(humedad=valor)
 
     def test_alertas_usan_la_temperatura_real_no_la_sensacion(self) -> None:
-        # Enunciado: "temperaturas sobre los 28°" (la sensación es solo informativa)
+        # "Sobre los 28°" (la sensación es solo informativa)
         calor_sentido = crear_clima(
             temperatura_c=Decimal("27"), sensacion_termica_c=Decimal("31")
         )

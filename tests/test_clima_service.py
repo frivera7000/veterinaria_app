@@ -240,7 +240,7 @@ class TestAlertasDelPropietario(BaseClimaService):
         self.assertFalse(self.revisar(crear_clima("6")).hay_alertas())
 
     def test_clima_normal_no_alerta(self) -> None:
-        # Bordes del enunciado: 28 justo y 8 justo no alertan
+        # Bordes: 28 justo y 8 justo no alertan
         for temperatura in ("20", "28", "8"):
             with self.subTest(temperatura=temperatura):
                 alertas = self.revisar(crear_clima(temperatura))

@@ -147,7 +147,7 @@ class TestConvertirDesdePesos(unittest.TestCase):
 class TestArancelUSD(unittest.TestCase):
     """medicamento.calcular_arancel_usd(dolar): USD solo en memoria."""
 
-    def test_ejemplo_del_enunciado(self) -> None:
+    def test_precio_en_dolares_exacto(self) -> None:
         # $14.200 a $946,80 -> 14,9979... -> US$ 15,00
         meloxicam = Medicamento(1, "MELOXICAM 0.5%", 14200, 35)
         dolar = crear_divisa(valor=Decimal("946.80"))

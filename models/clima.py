@@ -3,7 +3,7 @@ Clima: el tiempo que hace en una comuna en un momento.
 
 OBJETO DE VALOR inmutable, como Divisa: sin ID ni setters. Solo vive en
 memoria (no se guarda en la BD: un clima viejo daría alertas falsas).
-Las reglas de alerta del enunciado viven AQUÍ, no en la pantalla.
+Las reglas de alerta viven AQUÍ, no en la pantalla.
 """
 
 from datetime import datetime
@@ -25,7 +25,7 @@ from utils.validaciones import (
 class Clima:
     """Temperatura, sensación térmica, humedad, condición y lluvia de una comuna."""
 
-    # Umbrales del enunciado (estrictos: 28 °C justo no alerta)
+    # Umbrales de las alertas (estrictos: 28 °C justo no alerta)
     UMBRAL_CALOR = Decimal(28)  # braquicéfalos (bulldog, pug...): les cuesta respirar
     UMBRAL_FRIO = Decimal(8)  # geriátricos
     _LARGO_CONDICION = 100
@@ -78,7 +78,7 @@ class Clima:
     @property
     def sensacion_termica_c(self) -> Decimal:
         """Lo que se siente con viento y humedad (solo para mostrar: las
-        alertas usan la temperatura real, como dice el enunciado)."""
+        alertas usan la temperatura real)."""
         return self.__sensacion_termica_c
 
     @property

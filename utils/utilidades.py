@@ -20,7 +20,7 @@ from utils.mensajes import NO_SE_GUARDO
 # Formato de fecha chileno: día-mes-año
 FORMATO_FECHA = "%d-%m-%Y"
 
-# Ancho de las pantallas (como el enunciado v3: líneas de 80 caracteres)
+# Ancho de las pantallas: líneas de 80 caracteres
 ANCHO_PANTALLA = 80
 
 
@@ -163,7 +163,7 @@ def mostrar_separador(caracter: str = "-") -> None:
 
 
 def mostrar_titulo(seccion: str, subtitulo: str = "") -> None:
-    """Limpia la pantalla y muestra el encabezado centrado, como el enunciado:
+    """Limpia la pantalla y muestra el encabezado centrado:
     'PROPIETARIOS', 'Listado' -> 'PROPIETARIOS - LISTADO'. La sección va tal
     cual (así 'VETCARE SYSTEM v3.0' conserva la v) y el subtítulo en
     mayúsculas."""

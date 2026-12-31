@@ -274,7 +274,7 @@ class TestLeer(BaseMedicamentoDAO):
                     self.dao.obtener_por_nombre_estricto(distinto)
 
     def test_ningun_dao_devuelve_opcionales(self) -> None:
-        # Regla del profe: los DAO no devuelven Optional (objeto o None).
+        # Regla del proyecto: los DAO no devuelven Optional (objeto o None).
         # Revisa TODOS los DAO de la carpeta dao/, también los que se agreguen.
         for nombre_clase in dao.__all__:
             clase = getattr(dao, nombre_clase)

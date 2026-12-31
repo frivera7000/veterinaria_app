@@ -4,7 +4,7 @@ Pantalla del CLIMA (capa de presentación).
 - Encabezado del menú principal: [SUCURSAL VETCARE] | [CLIMA EN VIVO] y una
   alerta general de una línea.
 - Ficha del propietario: [MONITOREO CLIMÁTICO COMUNAL] con el clima de SU
-  comuna y alertas con los nombres de sus mascotas (formato del enunciado).
+  comuna y alertas con los nombres de sus mascotas.
 
 Solo muestra: "¿hace calor o frío?" lo responde Clima y "¿a quién afecta?",
 ClimaService. Si el clima no se puede obtener, se avisa y el programa sigue.
@@ -150,7 +150,7 @@ def mostrar_alerta(
     recomendaciones: Sequence[str],
     afectados: Sequence[str] = (),
 ) -> None:
-    """Una alerta con el formato del enunciado, cortada a 80 columnas.
+    """Una alerta con sus recomendaciones, cortada a 80 columnas.
     'afectados' es opcional: una línea con guion por mascota.
 
     textwrap corta en palabras completas; subsequent_indent alinea las
