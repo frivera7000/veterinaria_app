@@ -136,6 +136,32 @@ package models {
     COMPLETADA
     CANCELADA
   }
+  class Cita {
+    - id_cita: int
+    - rut: str
+    - telefono: str
+    - especie: Especie
+    - motivo: MotivoCita
+    - comentario: str
+    - fecha: date
+    - hora: time
+    - veterinarios: tuple[Veterinario, ...]
+    - estado: EstadoCita
+    + tiene_veterinario(): bool
+    + describir_motivo(): str
+  }
+  enum EstadoCita {
+    POR_ASIGNAR
+    ASIGNADA
+    RECIBIDA
+    CANCELADA
+  }
+  enum MotivoCita {
+    CONTROL
+    VACUNA
+    ENFERMO
+    OTRO
+  }
   class DetalleConsulta {
     - id_detalle: int
     - diagnostico: str
@@ -192,6 +218,7 @@ package dao {
     + {static} traducir_error(error: Exception, accion: str, duplicado: str | None, referencia: str | None): VetCareError
     + {static} construir(clase: type[T], valores: Any, datos: Any): T
     + {static} texto_a_fecha(texto: object): date
+    + {static} texto_a_hora(texto: object): time
     + {static} es_id_posible(id_buscado: object): bool
     + {static} ids_en_json(ids: Iterable[object]): str
   }
@@ -278,9 +305,9 @@ package dao {
     - conexion_db: ConexionDB
     + crear_tabla(): None
     + insertar(id_mascota: int, fecha_consulta: date, motivo: str, valor_base: int, veterinario: Veterinario): Consulta
+    + insertar_de_cita(cita: Cita, id_mascota: int, valor_base: int): Consulta
     + listar_todas(): list[Consulta]
     + listar_por_mascota(id_mascota: int): list[Consulta]
-    + listar_agendadas_desde(fecha: date): list[Consulta]
     + listar_por_estados(estados: Iterable[EstadoConsulta]): list[Consulta]
     + agrupar_por_mascota_del_propietario(id_propietario: int): dict[int, list[Consulta]]
     + obtener_por_id_estricto(id_consulta: int): Consulta
@@ -293,6 +320,23 @@ package dao {
     + completar(consulta: Consulta): None
     + cancelar(id_consulta: int): None
     + agrupar_por_mascota(): dict[int, list[Consulta]]
+  }
+  class CitaDAO {
+    - conexion_db: ConexionDB
+    + crear_tabla(): None
+    + insertar(rut: str, telefono: str, especie: Especie, motivo: MotivoCita, comentario: str, fecha: date, hora: time, hoy: date): Cita
+    + listar_por_fecha(fecha: date): list[Cita]
+    + listar_por_asignar(desde: date): list[Cita]
+    + listar_activas_por_rut(rut: str, desde: date): list[Cita]
+    + listar_activas_desde(desde: date): list[Cita]
+    + obtener_por_id_estricto(id_cita: int): Cita
+    + listar_horas_llenas(fecha: date, id_especie: int): list[time]
+    + listar_veterinarios_libres(cita: Cita): list[Veterinario]
+    + contar_por_asignar(desde: date): int
+    + contar_por_veterinario(id_veterinario: int): int
+    + asignar_veterinario(id_cita: int, id_veterinario: int): None
+    + cambiar_hora(id_cita: int, fecha: date, hora: time): None
+    + cancelar(id_cita: int): None
   }
   class DivisaDAO {
     - conexion_db: ConexionDB
@@ -307,6 +351,7 @@ package services {
   class ayudantes <<utility>> {
     + {static} buscar_o_none(leer: Callable, id_buscado: int): T | None
     + {static} obtener(leer: Callable, id_buscado: int, mensaje: str): T
+    + {static} exigir_confirmacion_feriado(feriados: FeriadoService, fecha: date, confirmado: bool): None
     + {static} cambiar_datos_persona(persona: Persona, rut: str, nombre: str, apellido: str, telefono: str): None
   }
   class ServiciosClinica <<dataclass>> {
@@ -316,6 +361,7 @@ package services {
     + mascotas: MascotaService
     + farmacia: FarmaciaService
     + consultas: ConsultaService
+    + citas: CitaService
   }
   class ServiciosExternos <<dataclass>> {
     + dolar: DolarService
@@ -382,7 +428,8 @@ package services {
     + revisar_nombre_medicamento(nombre: str): str
   }
   class ConsultaService {
-    + agendar_consulta(id_mascota: int, id_veterinario: int, fecha_consulta: date, motivo: str, valor_base: int, confirmar_feriado: bool): Consulta
+    + recibir_cita(id_cita: int, id_mascota: int, valor_base: int): Consulta
+    + registrar_sin_hora(id_mascota: int, id_veterinario: int, motivo: str, valor_base: int): Consulta
     + agregar_detalle_consulta(id_consulta: int, diagnostico: str, tratamiento: str): DetalleConsulta
     + agregar_receta_a_consulta(id_consulta: int, id_medicamento: int, cantidad: int, instrucciones: str): RecetaMedica
     + modificar_receta_de_consulta(id_consulta: int, id_receta_medica: int, nueva_cantidad: int, nuevas_instrucciones: str): RecetaMedica
@@ -391,10 +438,23 @@ package services {
     + cancelar_consulta(id_consulta: int): Consulta
     + calcular_costo_consulta(id_consulta: int): int
     + listar_consultas(): list[Consulta]
-    + revisar_consultas_en_feriados(): ConsultasEnFeriado
     + buscar_consulta_por_id(id_consulta: int): Consulta | None
-    + consultar_feriado(fecha: date): Feriado | None
     + duenos_y_mascotas_de(consultas: list[Consulta]): dict[int, tuple[Propietario, Mascota]]
+  }
+  class CitaService {
+    + ultima_fecha(): date
+    + horas_del_dia(fecha: date, id_especie: int): list[HoraAgenda]
+    + reservar(rut: str, telefono: str, id_especie: int, motivo: MotivoCita, comentario: str, fecha: date, hora: time, confirmar_feriado: bool): Cita
+    + buscar_cita_activa(rut: str): Cita | None
+    + listar_citas_del_dia(fecha: date): list[Cita]
+    + consultar_feriado(fecha: date): Feriado | None
+    + revisar_citas_en_feriados(): CitasEnFeriado
+    + contar_por_asignar(): int
+    + listar_por_asignar(): list[Cita]
+    + listar_veterinarios_libres(id_cita: int): list[Veterinario]
+    + asignar_veterinario(id_cita: int, id_veterinario: int): Cita
+    + cambiar_hora(id_cita: int, fecha: date, hora: time, confirmar_feriado: bool): Cita
+    + cancelar(id_cita: int): None
   }
   class DolarService {
     + obtener_dolar(): DolarObtenido
@@ -425,9 +485,13 @@ package services {
     + geriatricos: tuple[Mascota, ...]
     + hay_alertas(): bool
   }
-  class ConsultasEnFeriado <<dataclass>> {
-    + en_feriado: tuple[tuple[Consulta, Feriado], ...]
-    + sin_verificar: tuple[Consulta, ...]
+  class HoraAgenda <<dataclass>> {
+    + hora: time
+    + disponible: bool
+  }
+  class CitasEnFeriado <<dataclass>> {
+    + en_feriado: tuple[tuple[Cita, Feriado], ...]
+    + sin_verificar: tuple[Cita, ...]
   }
   class ResultadoAuditoria <<dataclass>> {
     + revisado: datetime
@@ -497,10 +561,20 @@ package screens {
   }
   class consultas_screen <<module>> {
     + ejecutar_submenu_consultas(servicios: ServiciosClinica, servicio_dolar: DolarService): None
-    + subflujo_agendar(servicio: ConsultaService, mascotas_srv: MascotaService, veterinarios: VeterinarioService): None
+    + subflujo_sin_hora(servicio: ConsultaService, mascotas_srv: MascotaService, veterinarios: VeterinarioService): None
     + subflujo_iniciar_atencion(servicio: ConsultaService): None
     + subflujo_recetas(servicio: ConsultaService, farmacia: FarmaciaService): None
     + subflujo_completar(servicio: ConsultaService): None
+  }
+  class agenda_screen <<module>> {
+    + ejecutar_submenu_agenda(servicios: ServiciosClinica): None
+    + subflujo_reservar(servicios: ServiciosClinica): None
+    + subflujo_asignar(servicio: CitaService): None
+    + subflujo_ver_dia(servicio: CitaService): None
+    + subflujo_recibir(servicios: ServiciosClinica): None
+    + subflujo_cambiar_hora(servicios: ServiciosClinica): None
+    + subflujo_cambiar_veterinario(servicio: CitaService): None
+    + subflujo_cancelar(servicio: CitaService): None
   }
   class dolar_screen <<module>> {
     + subflujo_ver_dolar(servicio_dolar: DolarService): DolarObtenido | None
@@ -510,7 +584,8 @@ package screens {
     + mostrar_clima_del_propietario(servicio_clima: ClimaService, propietario: Propietario): None
   }
   class feriado_screen <<module>> {
-    + subflujo_consultas_en_feriados(servicio: ConsultaService): None
+    + subflujo_citas_en_feriados(servicio: CitaService): None
+    + preguntar_si_es_feriado(servicio: CitaService, fecha: date): bool | None
   }
   class auditoria_screen <<module>> {
     + subflujo_auditoria(servicio_auditoria: AuditoriaService): ResultadoAuditoria
@@ -564,6 +639,10 @@ Consulta "1" *-- "0..1" DetalleConsulta : contiene (raíz del agregado)
 DetalleConsulta "1" *-- "*" RecetaMedica : líneas de la receta
 RecetaMedica "*" o-- "1" Medicamento : usa
 Medicamento ..> Divisa : usa para el precio en USD
+Cita "*" --> "1" Especie : animal que viene
+Cita "*" --> "0..1" Veterinario : asignado a
+Cita "*" --> "1" EstadoCita : estado
+Cita "*" --> "1" MotivoCita : motivo
 
 ' --- relaciones de la capa dao
 PropietarioDAO --> ConexionDB
@@ -583,6 +662,10 @@ MedicamentoDAO --> ConexionDB
 MedicamentoDAO ..> ayudantes_dao
 ConsultaDAO --> ConexionDB
 ConsultaDAO ..> ayudantes_dao
+CitaDAO --> ConexionDB
+CitaDAO ..> ayudantes_dao
+CitaDAO --> VeterinarioDAO
+CitaDAO ..> EspecieDAO
 DivisaDAO --> ConexionDB
 DivisaDAO ..> ayudantes_dao
 ConsultaDAO --> VeterinarioDAO
@@ -601,12 +684,14 @@ VeterinarioService ..> ayudantes
 MascotaService ..> ayudantes
 FarmaciaService ..> ayudantes
 ConsultaService ..> ayudantes
+CitaService ..> ayudantes
 ServiciosClinica o-- CatalogoService
 ServiciosClinica o-- PropietarioService
 ServiciosClinica o-- VeterinarioService
 ServiciosClinica o-- MascotaService
 ServiciosClinica o-- FarmaciaService
 ServiciosClinica o-- ConsultaService
+ServiciosClinica o-- CitaService
 ServiciosExternos o-- DolarService
 ServiciosExternos o-- ClimaService
 ServiciosExternos o-- FeriadoService
@@ -620,6 +705,7 @@ PropietarioService o-- ConsultaDAO
 VeterinarioService o-- VeterinarioDAO
 VeterinarioService o-- CatalogoService
 VeterinarioService o-- ConsultaDAO
+VeterinarioService o-- CitaDAO
 MascotaService o-- MascotaDAO
 MascotaService o-- CatalogoService
 MascotaService o-- PropietarioDAO
@@ -631,7 +717,11 @@ ConsultaService o-- MascotaDAO
 ConsultaService o-- VeterinarioDAO
 ConsultaService o-- MedicamentoDAO
 ConsultaService o-- PropietarioDAO
-ConsultaService o-- FeriadoService
+ConsultaService o-- CitaDAO
+CitaService o-- CitaDAO
+CitaService o-- VeterinarioDAO
+CitaService o-- CatalogoService
+CitaService o-- FeriadoService
 DolarService o-- MindicadorCliente
 DolarService o-- DivisaDAO
 ClimaService o-- WeatherApiCliente
@@ -660,6 +750,7 @@ menu_principal_screen ..> veterinarios_screen
 menu_principal_screen ..> mascotas_screen
 menu_principal_screen ..> farmacia_screen
 menu_principal_screen ..> consultas_screen
+menu_principal_screen ..> agenda_screen
 menu_principal_screen ..> feriado_screen
 menu_principal_screen ..> auditoria_screen
 menu_principal_screen ..> dolar_screen
@@ -675,9 +766,14 @@ farmacia_screen ..> FarmaciaService
 farmacia_screen ..> DolarService
 consultas_screen ..> ServiciosClinica
 consultas_screen ..> DolarService
+agenda_screen ..> ServiciosClinica
+agenda_screen ..> CitaService
+agenda_screen ..> feriado_screen
+agenda_screen ..> mascotas_screen
+agenda_screen ..> propietarios_screen
 dolar_screen ..> DolarService
 clima_screen ..> ClimaService
-feriado_screen ..> ConsultaService
+feriado_screen ..> CitaService
 feriado_screen ..> FeriadoService
 auditoria_screen ..> AuditoriaService
 screens ..> utilidades

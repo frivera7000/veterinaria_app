@@ -28,7 +28,7 @@
                 <mxCell id="sis" parent="clinica" style="swimlane;html=1;startSize=30;horizontal=0;" value="Sistema VetCare" vertex="1">
                     <mxGeometry height="420" width="2395" x="30" y="420" as="geometry"/>
                 </mxCell>
-                <mxCell id="t_lee" parent="sis" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=service;fontSize=11;" value="Leer consultas agendadas" vertex="1">
+                <mxCell id="t_lee" parent="sis" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=service;fontSize=11;" value="Leer horas reservadas" vertex="1">
                     <mxGeometry height="64" width="140" x="448" y="43" as="geometry"/>
                 </mxCell>
                 <mxCell id="bd1" parent="sis" style="shape=datastore;whiteSpace=wrap;html=1;fontSize=10;verticalLabelPosition=bottom;verticalAlign=top;" value="Base de datos" vertex="1">
@@ -55,19 +55,19 @@
                 <mxCell id="f_ok2" parent="sis" style="shape=mxgraph.bpmn.event;html=1;verticalLabelPosition=bottom;labelBackgroundColor=#ffffff;verticalAlign=top;align=center;perimeter=ellipsePerimeter;outlineConnect=0;aspect=fixed;outline=end;symbol=general;whiteSpace=wrap;" value="Agenda sin pendientes" vertex="1">
                     <mxGeometry height="40" width="40" x="1372" y="285" as="geometry"/>
                 </mxCell>
-                <mxCell id="g_fer" parent="sis" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=top;labelBackgroundColor=#ffffff;verticalAlign=bottom;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="¿Hay consultas en feriado?" vertex="1">
+                <mxCell id="g_fer" parent="sis" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=top;labelBackgroundColor=#ffffff;verticalAlign=bottom;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="¿Hay horas en feriado?" vertex="1">
                     <mxGeometry height="50" width="50" x="1367" y="57" as="geometry"/>
                 </mxCell>
-                <mxCell id="t_lis" parent="sis" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=service;fontSize=11;" value="Listar consultas por día" vertex="1">
+                <mxCell id="t_lis" parent="sis" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=service;fontSize=11;" value="Listar horas por día" vertex="1">
                     <mxGeometry height="64" width="140" x="1498" y="43" as="geometry"/>
                 </mxCell>
                 <mxCell id="m1" parent="sis" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=top;labelBackgroundColor=#ffffff;verticalAlign=bottom;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="" vertex="1">
                     <mxGeometry height="50" width="50" x="1718" y="50" as="geometry"/>
                 </mxCell>
-                <mxCell id="g_sv" parent="sis" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=top;labelBackgroundColor=#ffffff;verticalAlign=bottom;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="¿Hay consultas sin verificar?" vertex="1">
+                <mxCell id="g_sv" parent="sis" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=top;labelBackgroundColor=#ffffff;verticalAlign=bottom;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="¿Hay horas sin verificar?" vertex="1">
                     <mxGeometry height="50" width="50" x="1892" y="50" as="geometry"/>
                 </mxCell>
-                <mxCell id="t_sv" parent="sis" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=service;fontSize=11;" value="Avisar consultas sin verificar" vertex="1">
+                <mxCell id="t_sv" parent="sis" style="points=[[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0.25,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0],[0,0.25,0]];shape=mxgraph.bpmn.task2;whiteSpace=wrap;rectStyle=rounded;size=10;html=1;container=1;expand=0;collapsible=0;taskMarker=service;fontSize=11;" value="Avisar horas sin verificar" vertex="1">
                     <mxGeometry height="64" width="140" x="1848" y="158" as="geometry"/>
                 </mxCell>
                 <mxCell id="m2" parent="sis" style="shape=mxgraph.bpmn.gateway2;html=1;verticalLabelPosition=top;labelBackgroundColor=#ffffff;verticalAlign=bottom;align=center;perimeter=rhombusPerimeter;outlineConnect=0;outline=none;symbol=none;gwType=exclusive;whiteSpace=wrap;fontSize=10;" value="" vertex="1">

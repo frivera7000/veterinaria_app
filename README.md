@@ -1,8 +1,8 @@
 # VetCare — Sistema de Gestión de Clínica Veterinaria (CLI)
 
 Sistema de consola en **Python** para administrar una clínica veterinaria:
-propietarios, veterinarios, mascotas, farmacia, consultas médicas con
-diagnóstico y receta, y facturación. Está construido con **arquitectura en
+propietarios, veterinarios, mascotas, **agenda de horas**, farmacia, consultas
+médicas con diagnóstico y receta, y facturación. Está construido con **arquitectura en
 capas** (Presentación, Servicio, Acceso a Datos, Modelo y Persistencia), usa
 **SQLite3** como base de datos relacional y aplica **POO estricta**
 (encapsulamiento, herencia, clases abstractas, invariantes en los setters),
@@ -13,8 +13,8 @@ Además consume **tres APIs externas** con `requests`: el **dólar del día**
 (mindicador.cl), para mostrar precios y totales en dólares; el **clima en
 vivo** (WeatherAPI.com) de la sucursal y de la comuna de cada propietario,
 con **alertas preventivas** para sus mascotas; y los **feriados oficiales de
-Chile** (api.boostr.cl), para avisar al agendar en un feriado y listar las
-consultas que hay que confirmar. Si internet falla, el programa sigue
+Chile** (api.boostr.cl), para avisar al reservar en un feriado y listar las
+horas que hay que confirmar. Si internet falla, el programa sigue
 funcionando, y la opción **Auditoría y estado de conectividad** revisa en el
 momento si la base de datos y las tres APIs responden.
 
@@ -22,7 +22,6 @@ El código pasó por una **auditoría de seguridad estática (SAST)** contra el
 OWASP Top 10:2021; el informe está en
 [`audit/informe_auditoria_ia.md`](audit/informe_auditoria_ia.md).
 
-> Curso: Programación Orientada a Objetos Seguro — INACAP.
 > Dependencias externas: `requests` y `python-dotenv`; el resto es la
 > biblioteca estándar de Python.
 
@@ -34,12 +33,12 @@ OWASP Top 10:2021; el informe está en
    - [Requerimientos Funcionales (RF)](#requerimientos-funcionales-rf)
    - [Requerimientos No Funcionales (FURPS+)](#requerimientos-no-funcionales-furps)
    - [Matriz de Auditoría Crítica de Respuestas de IA](#matriz-de-auditoría-crítica-de-respuestas-de-ia)
-- [Metodología de Trabajo Ágil y Roles en el Proyecto](#metodología-de-trabajo-ágil-y-roles-en-el-proyecto)
+- [Metodología de Trabajo](#metodología-de-trabajo)
    - [Roles del Equipo](#roles-del-equipo)
    - [Planificación de Sprints (Sprint Backlog)](#planificación-de-sprints-sprint-backlog)
    - [Product Backlog (Historias de Usuario)](#product-backlog-historias-de-usuario)
    - [Matriz de trazabilidad](#matriz-de-trazabilidad)
-   - [Retroalimentación recibida y plan de corrección](#retroalimentación-recibida-y-plan-de-corrección)
+   - [Correcciones después de la revisión](#correcciones-después-de-la-revisión)
 - [Reglas de Negocio, Invariantes y Decisiones de Diseño](#reglas-de-negocio-invariantes-y-decisiones-de-diseño)
    - [Reglas de negocio](#reglas-de-negocio)
    - [Encapsulamiento y reutilización](#encapsulamiento-y-reutilización)
@@ -49,6 +48,7 @@ OWASP Top 10:2021; el informe está en
    - [Integración con APIs externas](#integración-con-apis-externas)
    - [Alertas climáticas preventivas](#alertas-climáticas-preventivas)
    - [Catálogo de comunas](#catálogo-de-comunas)
+   - [Agenda de horas](#agenda-de-horas)
    - [Feriados oficiales (API 3)](#feriados-oficiales-api-3)
    - [Auditoría y estado de conectividad (opción 4)](#auditoría-y-estado-de-conectividad-opción-4)
 2. [Seguridad y Prevención de SQL Injection (OWASP A03)](#2-seguridad-y-prevención-de-sql-injection-owasp-a03)
@@ -75,7 +75,7 @@ Antes del sistema, la clínica registraba fichas y cobros de forma manual,
 sin control del stock de medicamentos ni trazabilidad de las consultas.
 Tampoco contaba con información del clima para prevenir riesgos en mascotas
 sensibles, ni con el valor del dólar para informar precios, ni con un aviso
-al agendar en días feriados. Además, los datos de los clientes debían
+al reservar en días feriados. Además, los datos de los clientes debían
 protegerse frente a entradas maliciosas.
 
 A partir de ese análisis se definieron los requerimientos del sistema. Cada
@@ -92,17 +92,18 @@ test que lo valida (columna *Criterio de medición*).
 | Fichas de propietarios, veterinarios y mascotas llevadas a mano (datos repetidos o mal escritos) | RF-01, RF-04, RF-06, RF-07 | HU-01, HU-02, HU-03 |
 | Cobros hechos a mano: no se sabía cuánto costaba una consulta ni cuánto había pagado cada cliente | RF-03, RF-17 | HU-01, HU-06 |
 | Sin control del stock de medicamentos | RF-08, RF-09, RF-10, RF-16 | HU-04, HU-06 |
-| Sin trazabilidad de las consultas (quién atendió, qué se diagnosticó y qué se recetó) | RF-02, RF-05, RF-13, RF-15 | HU-01, HU-02, HU-05, HU-06 |
+| Sin trazabilidad de las consultas (quién atendió, qué se diagnosticó y qué se recetó) | RF-02, RF-05, RF-15, RF-21 | HU-01, HU-02, HU-06, HU-11 |
+| Horas anotadas a mano: dos pacientes a la misma hora, o un veterinario que no atiende ese animal | RF-13, RF-20, RF-22 | HU-05, HU-11 |
 | Sin información del clima para prevenir riesgos en mascotas sensibles | RF-18 | HU-08 |
 | Sin el valor del dólar para informar precios | RF-11, RF-12 | HU-07 |
-| Sin aviso al agendar en días feriados | RF-14 | HU-09 |
+| Sin aviso al reservar en días feriados | RF-14 | HU-09 |
 | Datos de los clientes expuestos a entradas maliciosas | RNF-F01, RNF-F02, RNF-F03, RNF-F04 | — |
 | Dependencia de servicios externos (APIs) que pueden fallar | RF-19, RNF-R03 | HU-10 |
 
-Cada uno de los 19 RF responde al menos a una de estas necesidades, y cada
+Cada uno de los 22 RF responde al menos a una de estas necesidades, y cada
 necesidad queda cubierta por al menos un requerimiento.
 
-**Prioridad:** **Alta** = sin esto la clínica no puede operar (CRUD y consultas);
+**Prioridad:** **Alta** = sin esto la clínica no puede operar (CRUD, agenda y consultas);
 **Media** = agrega valor, pero el sistema funciona sin él (APIs, ayudas);
 **Baja** = apoyo (diagnóstico).
 
@@ -112,7 +113,7 @@ necesidad queda cubierta por al menos un requerimiento.
 |---|---|---|---|---|---|
 | RF-01 | Registro de propietarios | Al registrar un propietario, el sistema debe validar que el RUT tenga dígito verificador correcto (módulo 11) y sin espacios internos, que el teléfono tenga 9 dígitos y que la comuna sea una de las 346 comunas de Chile. Si un dato falla, debe lanzar `DatosInvalidosError` sin guardar nada ni gastar un ID. | **Transaccional:** `test_rut_invalido` rechaza el 100 % de los casos incompletos o maliciosos (`"12345678-9"`, `"1234-5"`, `"12 345 678-5"`, dígitos árabes o de ancho completo) y `test_registro_fallido_no_guarda_ni_gasta_id` comprueba que la BD queda intacta. | Alta | `Propietario`, `utils/validaciones.py`, `utils/comunas.py`, `PropietarioService`, `PropietarioDAO`, `propietarios_screen.py` |
 | RF-02 | Eliminar propietarios | Al eliminar un propietario, el sistema debe impedirlo si tiene mascotas registradas e indicar cuáles son. | **Booleano:** `test_no_se_elimina_con_mascotas`: el error nombra a la mascota "Luna" y el propietario sigue existiendo. | Alta | `PropietarioService`, `PropietarioDAO` (FK como segunda barrera) |
-| RF-03 | Ficha integral y facturación del propietario | Al ver la ficha de un propietario, el sistema debe mostrar sus datos, sus mascotas y el total facturado, sumando **solo** las consultas COMPLETADAS de todas sus mascotas. | **Numérico:** `test_historial_suma_solo_consultas_completadas`: con consultas completadas de $25.000 y $10.000, una cancelada de $99.000 y una agendada de $50.000, el total es exactamente **$35.000**. | Alta | `Propietario`, `PropietarioService.obtener_historial_facturacion`, `propietarios_screen.py` |
+| RF-03 | Ficha integral y facturación del propietario | Al ver la ficha de un propietario, el sistema debe mostrar sus datos, sus mascotas y el total facturado, sumando **solo** las consultas COMPLETADAS de todas sus mascotas. | **Numérico:** `test_historial_suma_solo_consultas_completadas`: con consultas completadas de $25.000 y $10.000, una cancelada de $99.000 y una en espera de $50.000, el total es exactamente **$35.000**. | Alta | `Propietario`, `PropietarioService.obtener_historial_facturacion`, `propietarios_screen.py` |
 | RF-04 | Registro de veterinarios | Al registrar un veterinario, el sistema debe exigir al menos una especialidad del catálogo y un RUT que no esté repetido entre veterinarios. | **Transaccional:** `test_lista_de_especialidades_invalida`, `test_rut_duplicado` y `test_registro_fallido_no_gasta_id`. | Alta | `Veterinario`, `Especialidad`, `VeterinarioService`, `VeterinarioDAO`, `veterinarios_screen.py` |
 | RF-05 | Especies exóticas | Al asignar una especie exótica (por ejemplo, conejo) a un veterinario, el sistema debe exigir que tenga al menos una especialidad habilitada para exóticos; si no la tiene, debe rechazar la asignación sin modificar al veterinario. | **Booleano:** `test_especie_exotica_a_veterinario_general_se_rechaza`: lanza `OperacionInvalidaError` y la lista de especies del veterinario sigue vacía. | Alta | `Veterinario.atiende_exoticos`, `Especie`, `VeterinarioService`, `CatalogoService` |
 | RF-06 | Registro de mascotas | Al registrar una mascota, el sistema debe rechazar que un mismo dueño tenga dos mascotas con el mismo nombre y la misma especie (sin importar mayúsculas ni espacios) y rechazar una fecha de nacimiento futura. | **Transaccional:** `test_mismo_dueno_misma_especie_mismo_nombre`, `test_duplicado_con_ene_y_espacios_al_medio` y `test_fecha_nacimiento_invalida`. | Alta | `Mascota`, `MascotaService`, `MascotaDAO`, `mascotas_screen.py` |
@@ -120,15 +121,18 @@ necesidad queda cubierta por al menos un requerimiento.
 | RF-08 | Registro de medicamentos | Al registrar un medicamento, el sistema debe guardar su nombre en MAYÚSCULAS y rechazarlo si ya existe, aunque esté escrito con otras mayúsculas o espacios. | **Transaccional:** `test_nombre_duplicado`: "Amoxicilina", "AMOXICILINA" y "  amoxicilina  " se rechazan y queda **1** solo registro. | Alta | `Medicamento`, `FarmaciaService`, `MedicamentoDAO`, `farmacia_screen.py` |
 | RF-09 | Nombres de medicamentos mal escritos | Al escribir el nombre de un medicamento, el sistema debe sugerir los nombres parecidos ya registrados (similitud ≥ 0,8) y avisar si una unidad de medida no es conocida. | **Booleano:** `test_sugiere_parecidos_pero_no_iguales_ni_distintos`: "AMOXISILINA" sugiere "AMOXICILINA" e "IBUPROFENO" no sugiere nada; `test_avisa_unidades_desconocidas`: "500M" genera aviso y "500MG" no. | Media | `FarmaciaService.buscar_medicamentos_parecidos`, `FarmaciaService.unidades_desconocidas`, `farmacia_screen.py` |
 | RF-10 | Proteger el historial de farmacia | Al eliminar un medicamento o corregir su nombre, el sistema debe impedirlo si el medicamento aparece en alguna receta. | **Booleano:** `test_no_se_elimina_si_esta_recetado`, `test_no_se_elimina_si_ya_se_cobro` y `test_no_se_corrige_si_esta_en_una_receta`. | Alta | `FarmaciaService`, `ConsultaDAO.contar_recetas_con_medicamento`, `MedicamentoDAO` (FK) |
-| RF-11 | Conversión de fármacos a dólares (API 1) | Al ver el detalle de un medicamento, el sistema debe obtener el dólar desde mindicador.cl y calcular **en memoria** el precio en USD (precio en pesos ÷ dólar, redondeado a 2 decimales), sin guardar ese valor en la BD. | **Métrico:** `test_ejemplo_del_enunciado`: un fármaco de $14.200 con dólar a $946,80 da exactamente **US$ 15,00**; `test_camino_completo_sqlite_objeto_usd` y `test_no_cambia_el_precio_en_pesos`: la tabla MEDICAMENTO conserva solo el precio en pesos. | Media | `Medicamento.calcular_arancel_usd`, `Divisa`, `MindicadorCliente`, `DolarService`, `farmacia_screen.py` |
+| RF-11 | Conversión de fármacos a dólares (API 1) | Al ver el detalle de un medicamento, el sistema debe obtener el dólar desde mindicador.cl y calcular **en memoria** el precio en USD (precio en pesos ÷ dólar, redondeado a 2 decimales), sin guardar ese valor en la BD. | **Métrico:** `test_precio_en_dolares_exacto`: un fármaco de $14.200 con dólar a $946,80 da exactamente **US$ 15,00**; `test_camino_completo_sqlite_objeto_usd` y `test_no_cambia_el_precio_en_pesos`: la tabla MEDICAMENTO conserva solo el precio en pesos. | Media | `Medicamento.calcular_arancel_usd`, `Divisa`, `MindicadorCliente`, `DolarService`, `farmacia_screen.py` |
 | RF-12 | Dólar sin conexión (API 1) | Si mindicador.cl no responde, el sistema debe usar el último valor del dólar guardado en la BD y avisar que es un respaldo. | **Booleano:** `test_sin_internet_usa_el_guardado_y_avisa`: `es_respaldo = True` con el valor guardado ($1.000 del 01-12). | Media | `DolarService`, `DivisaDAO`, `dolar_screen.py` |
-| RF-13 | Agendar consultas | Al agendar una consulta, el sistema debe exigir una fecha de hoy o futura y un veterinario que atienda la especie de la mascota; si algo falla, no debe guardar nada. | **Transaccional:** `test_fecha_pasada_se_rechaza` (ayer → error), `test_veterinario_que_no_atiende_la_especie` y `test_agendar_fallido_no_deja_nada_a_medias`. | Alta | `Consulta`, `ConsultaService.agendar_consulta`, `ConsultaDAO`, `consultas_screen.py` |
-| RF-14 | Feriados al agendar (API 3) | Al agendar en una fecha que es feriado según api.boostr.cl, el sistema debe pedir confirmación; si no se confirma, no debe guardar nada. Sin internet, debe agendar igual mostrando un aviso. | **Transaccional:** `test_feriado_sin_confirmar_se_rechaza_y_no_guarda_nada` (lista vacía, no gasta ID) y `test_sin_internet_se_agenda_igual`. | Media | `FeriadoService`, `FeriadosCliente`, `ConsultaService`, `consultas_screen.py`, `feriado_screen.py` |
+| RF-13 | Reservar una hora | Al reservar, el sistema debe pedir solo RUT, teléfono, animal y motivo (quien reserva puede no estar registrado) y ofrecer bloques de 30 minutos, de lunes a sábado de 9:00 a 19:00, dentro de este mes y los dos siguientes. Una hora sin cupo, según cuántos veterinarios atienden ese animal, no se puede elegir, y un RUT solo puede tener una hora activa. Si algo falla, no debe guardar nada. | **Numérico / Transaccional:** `test_dos_veterinarios_dos_cupos` (con 2 veterinarios, la tercera reserva a la misma hora se rechaza), `test_domingo_y_fechas_pasadas_no_se_atienden`, `test_se_reserva_este_mes_y_los_dos_siguientes`, `test_un_rut_solo_tiene_una_cita_activa` y `test_datos_invalidos_no_guardan_nada`. | Alta | `Cita`, `CitaService.reservar`, `CitaDAO`, `agenda_screen.py` |
+| RF-14 | Feriados al reservar (API 3) | Al reservar o cambiar una hora a una fecha que es feriado según api.boostr.cl, el sistema debe pedir confirmación; si no se confirma, no debe guardar nada. Sin internet, debe reservar igual mostrando un aviso. | **Transaccional:** `test_feriado_pide_confirmacion` y `test_sin_internet_se_reserva_igual`. | Media | `FeriadoService`, `FeriadosCliente`, `CitaService`, `agenda_screen.py`, `feriado_screen.py` |
 | RF-15 | Atención y receta | Al iniciar la atención, el sistema debe registrar el diagnóstico una sola vez y pasar la consulta a EN_ATENCION; solo en ese estado se pueden agregar, modificar o quitar medicamentos de la receta. | **Booleano:** `test_registrar_detalle_inicia_la_atencion`, `test_detalle_se_registra_una_sola_vez`, `test_no_se_receta_en_consulta_agendada` y `test_tabla_completa_de_transiciones`. | Alta | `Consulta`, `DetalleConsulta`, `RecetaMedica`, `EstadoConsulta`, `ConsultaService` |
 | RF-16 | Gestión de stock | Al completar una consulta, el sistema debe descontar el stock de todas las recetas en **una sola transacción SQL**; si falta stock de un medicamento, debe abortar sin descontar ninguno e indicar qué falta. | **Numérico:** `test_completar_descuenta_stock`: con stock 10 y 4, al recetar 3 y 1 el stock queda en **7 y 3**; `test_sin_stock_no_completa_ni_descuenta_nada`: al pedir 50 con stock 10, el error dice "AMOXICILINA (se piden 50, hay 10)" y los stocks siguen en (10, 4). | Alta | `Consulta.medicamentos_sin_stock`, `ConsultaService.finalizar_consulta`, `ConsultaDAO.completar` |
 | RF-17 | Facturación de la consulta | Al calcular el costo de una consulta, el sistema debe sumar el valor de la atención más los medicamentos recetados y, al completarla, congelar el precio cobrado. | **Numérico:** `test_costo_total_consulta`: 20.000 + 2 × 5.000 + 1 × 3.000 = **$33.000**; `test_precio_queda_congelado_al_completar`: si después el precio sube a $9.000, el costo sigue en $30.000. | Alta | `Consulta.calcular_costo_total_consulta`, `RecetaMedica`, `ConsultaService` |
 | RF-18 | Monitoreo climático y alertas (API 2) | Al ver la ficha de un propietario, el sistema debe consultar el clima de su comuna en WeatherAPI; si la temperatura supera los 28 °C, debe alertar por sus mascotas de raza braquicéfala y por sus perros y gatos sin raza registrada, y si baja de 8 °C o llueve, por sus mascotas geriátricas. | **Booleano / Condicional:** `test_calor_segun_la_raza_registrada` (31,2 °C → alerta al pug, al persa y al gato sin raza; no al labrador), `test_frio_alerta_geriatricos_de_cualquier_especie` (6 °C → perro de 12 años y conejo de 6) y `test_clima_normal_no_alerta`. | Media | `Clima`, `WeatherApiCliente`, `ClimaService.revisar_clima_de`, `clima_screen.py` |
 | RF-19 | Auditoría de conectividad | Al elegir la opción 4 del menú, el sistema debe revisar la BD y las 3 APIs y mostrar si están disponibles y su tiempo de respuesta; si una falla, debe seguir revisando las demás. | **Booleano:** `test_una_falla_no_detiene_las_demas` (3 de 4 operativas) y `test_todas_las_apis_caidas` (la BD sigue disponible: 1 de 4). | Baja | `AuditoriaService`, `ConexionDB.revisar_integridad`, `auditoria_screen.py` |
+| RF-20 | Asignar veterinario | Al asignar un veterinario a una hora reservada, el sistema debe ofrecer solo a los que atienden ese animal y no tienen otra cita a esa hora, y avisar en el menú principal cuántas horas esperan veterinario. | **Booleano:** `test_solo_ofrece_a_los_que_atienden_y_estan_libres`, `test_no_asigna_a_uno_ocupado_ni_a_quien_no_atiende` y `test_cuenta_solo_las_pendientes`. | Alta | `CitaService.asignar_veterinario`, `CitaDAO`, `agenda_screen.py`, `menu_principal_screen.py` |
+| RF-21 | Recibir al paciente | Cuando el paciente llega a su hora, el sistema debe crear la consulta con el veterinario y el motivo de la cita y dejar la cita RECIBIDA, las dos cosas o ninguna. Una urgencia sin hora se atiende el mismo día sin ocupar cupo. | **Transaccional:** `test_crea_la_consulta_con_los_datos_de_la_cita`, `test_si_falla_la_consulta_la_cita_no_queda_recibida` y `test_la_urgencia_es_para_hoy_y_no_ocupa_cupo`. | Alta | `ConsultaService.recibir_cita`, `ConsultaService.registrar_sin_hora`, `ConsultaDAO.insertar_de_cita` |
+| RF-22 | Cambiar o cancelar una hora | Al cambiar el día o la hora, el sistema debe aplicar las mismas reglas que al reservar y mantener al veterinario si está libre; si no, la cita vuelve a esperar veterinario. Al cancelar, debe liberar la hora y permitir que ese RUT reserve otra. | **Booleano:** `test_mantiene_al_veterinario_libre_y_suelta_la_hora`, `test_si_el_veterinario_esta_ocupado_vuelve_a_por_asignar` y `test_cancelar_libera_la_hora_y_el_rut`. | Alta | `CitaService.cambiar_hora`, `CitaService.cancelar`, `CitaDAO`, `agenda_screen.py` |
 
 ### Requerimientos No Funcionales (FURPS+)
 
@@ -147,19 +151,19 @@ cifra o una condición que se puede comprobar, no un adjetivo como "rápido" o
 | | RNF-U02 | Los datos deben mostrarse en formato chileno: fechas `DD-MM-AAAA`, pesos `$15.000`, RUT con puntos y teléfono `+56 9 1234 5678`. | `utils/utilidades.py`. `TestPedirFecha`, `test_formatear_pesos_con_punto_de_miles`, `test_formatear_rut_con_puntos`, `test_formatear_telefono_chileno`. |
 | | RNF-U03 | Los errores deben mostrarse con un mensaje claro (`[!] REGLA DE NEGOCIO: ...`), sin traceback (CWE-209); Ctrl+C debe cerrar el programa con un mensaje. | `main.py`, `mostrar_error_negocio`. `test_mostrar_error_negocio`, `test_error_inesperado_no_muestra_detalles_internos`, `test_ctrl_c_o_fin_de_entrada_salen_con_un_mensaje`. |
 | **R — Confiabilidad** | RNF-R01 | **Transacciones atómicas:** si una operación falla a mitad, se debe deshacer completa (todo o nada). | `ConexionDB`, `ConsultaDAO.completar`. `test_rollback_de_todo_el_bloque_si_hay_error`, `test_sin_stock_no_completa_ni_descuenta_nada`. |
-| | RNF-R02 | **Concurrencia:** dos ventanas abiertas no deben poder despachar el mismo stock (sin "actualización perdida"). | `stock = stock - ? WHERE stock >= ?`. `test_otra_ventana_no_puede_despachar_el_stock_que_ya_salio`. |
-| | RNF-R03 | **Tolerancia a fallas de red:** solo se reintentan las fallas pasajeras (timeout, sin conexión, 429 y 5xx), con una pausa que se duplica; si una API cae, el sistema debe seguir funcionando (respaldo del dólar, clima "no disponible", agenda con aviso). | `ClienteHTTP`, servicios de las APIs. `test_falla_pasajera_y_luego_responde`, `test_pausa_crece_al_doble`, `test_errores_4xx_no_se_reintentan`, `test_una_falla_no_detiene_las_demas`. |
+| | RNF-R02 | **Concurrencia:** dos ventanas abiertas no deben poder despachar el mismo stock (sin "actualización perdida") ni tomar el mismo último cupo de la agenda. | `stock = stock - ? WHERE stock >= ?`; `BEGIN IMMEDIATE` en `CitaDAO`. `test_otra_ventana_no_puede_despachar_el_stock_que_ya_salio`, `test_dos_ventanas_no_toman_el_mismo_ultimo_cupo`. |
+| | RNF-R03 | **Tolerancia a fallas de red:** solo se reintentan las fallas pasajeras (timeout, sin conexión, 429 y 5xx), con una pausa que se duplica; si una API cae, el sistema debe seguir funcionando (respaldo del dólar, clima "no disponible", reserva con aviso). | `ClienteHTTP`, servicios de las APIs. `test_falla_pasajera_y_luego_responde`, `test_pausa_crece_al_doble`, `test_errores_4xx_no_se_reintentan`, `test_una_falla_no_detiene_las_demas`. |
 | | RNF-R04 | **Integridad de la BD:** claves foráneas activadas, tablas `STRICT` con `CHECK` y `UNIQUE` como segunda barrera. | `ConexionDB`, cada DAO. `test_llaves_foraneas_activadas`, `test_fk_rechaza_hijo_con_padre_inexistente`, `test_bd_con_una_pagina_danada_responde_false`. |
 | **P — Rendimiento** | RNF-P01 | Cada petición a una API debe tener un **timeout de 3 s** y **máximo 2 intentos** (ajustables en el `.env`), un **plazo total de 3 veces el timeout** (9 s) para recibir la respuesta y un tamaño **máximo de 1 MB**. | `Configuracion` (valores por defecto y máximos), `ClienteHTTP`. `test_h07_respuesta_que_llega_de_a_poco_se_corta`, `test_h03_respuesta_demasiado_grande_se_corta`. |
 | | RNF-P02 | Listar propietarios con sus mascotas y consultas debe usar una **cantidad fija** de consultas SQL, sin importar cuántos registros haya (sin problema N+1). | `PropietarioService`, DAO con `JOIN` y `json_each`. `test_listar_propietarios_no_tiene_problema_n_mas_1`. |
 | | RNF-P03 | Las APIs solo deben consultarse cuando hace falta: si el dólar guardado es de hoy, no se va a internet; los feriados de cada año se piden una sola vez. | `DolarService`, `FeriadoService`. `test_si_el_guardado_es_de_hoy_no_va_a_internet`, `test_cada_anio_se_pide_una_sola_vez`. |
-| **S — Soporte** (mantenibilidad) | RNF-S01 | El código debe separarse en capas (`screens` → `services` → `dao` → `database`, con `models` y `clientes`), con 6 servicios por tema y un DAO por tabla principal. | Sección 1 y 5 de este README; diagramas de la sección 6. |
-| | RNF-S02 | El sistema debe tener pruebas automáticas que pasen al 100 %: **781 tests** con `unittest` (~50 s), comprobados con pruebas de mutación. | `py -m unittest -v`; evidencia en `tests/image/`. |
+| **S — Soporte** (mantenibilidad) | RNF-S01 | El código debe separarse en capas (`screens` → `services` → `dao` → `database`, con `models` y `clientes`), con 7 servicios por tema y un DAO por tabla principal. | Sección 1 y 5 de este README; diagramas de la sección 6. |
+| | RNF-S02 | El sistema debe tener pruebas automáticas que pasen al 100 %: **853 tests** con `unittest` (~50 s), comprobados con pruebas de mutación. | `py -m unittest -v`; evidencia en `tests/image/`. |
 | | RNF-S03 | Las dependencias deben estar revisadas y sin vulnerabilidades conocidas (CWE-1104). | `pip-audit` sin hallazgos; hallazgo #6 de `audit/informe_auditoria_ia.md`. |
 | **+ Restricciones** | RNF-+01 | **Diseño:** POO pura en Python 3.11 o superior (probado con 3.14), con tipado estático moderno (`list[...]`, `X \| None`) revisado por Pylance. | `models/`, `services/`; sección 4. |
 | | RNF-+02 | **Implementación:** solo dos librerías externas, `requests` y `python-dotenv`; acceso a datos con `sqlite3` directo, sin ORM. | `requirements.txt`, `dao/`. |
 | | RNF-+03 | **Interfaz externa:** consumo de 3 APIs REST con respuestas JSON por HTTPS (mindicador.cl, WeatherAPI, api.boostr.cl). | `clientes/`. |
-| | RNF-+04 | **Físicas:** almacenamiento embebido en SQLite (`database/clinica_vetcare.db`), ejecución en consola (CLI) de Windows 10 con PowerShell; el `.env` y el `venv/` no se entregan. | `database/`, `.gitignore`, `.env.example`. |
+| | RNF-+04 | **Físicas:** almacenamiento embebido en SQLite (`database/clinica_vetcare.db`), ejecución en consola (CLI) de Windows 10 con PowerShell; el `.env`, el `venv/` y los `.db` no se suben al repositorio. | `database/`, `.gitignore`, `.env.example`. |
 
 ### Matriz de Auditoría Crítica de Respuestas de IA
 
@@ -169,7 +173,7 @@ detalle en la sección 10).
 
 | Salida habitual de la IA | Falla de diseño o sesgo detectado | Corrección aplicada | Evidencia |
 |---|---|---|---|
-| **Criterios de aceptación vagos:** la primera versión de los RF decía, por ejemplo, "el sistema debe permitir registrar propietarios validando el RUT". | No es verificable ni cuantificable: no dice qué casos se rechazan ni qué pasa con la BD si falla. | Cada RF se reescribió con su condición de error y un criterio de medición atado a un test con valores exactos. | Tabla de RF (RF-01 a RF-19). |
+| **Criterios de aceptación vagos:** la primera versión de los RF decía, por ejemplo, "el sistema debe permitir registrar propietarios validando el RUT". | No es verificable ni cuantificable: no dice qué casos se rechazan ni qué pasa con la BD si falla. | Cada RF se reescribió con su condición de error y un criterio de medición atado a un test con valores exactos. | Tabla de RF (RF-01 a RF-22). |
 | **Omisión de restricciones técnicas:** el ejemplo "seguro" de consumo de APIs imprimía el error de `requests` al fallar la conexión. | Solo cubre el camino feliz: el mensaje de `ConnectionError` incluye la URL con `?key=...`, por lo que se filtra la clave (CWE-532/209). | `ClienteHTTP` nunca muestra los mensajes de `requests` y la clave solo se carga desde `.env`. | `test_la_clave_no_aparece_en_los_mensajes_de_error`. |
 | **Supuesto sin probar:** "con `timeout=5` la petición nunca demora más de 5 segundos". | El `timeout` de `requests` vale por cada lectura, no por la respuesta completa: un servidor de prueba que enviaba la respuesta de a poco tardó 4 s con `timeout=1`. | Plazo total (timeout × 3) medido con `time.monotonic()` (hallazgo #7 de la auditoría). | `test_h07_respuesta_que_llega_de_a_poco_se_corta`. |
 | **Validación débil de datos externos:** leer la fecha de una API con `texto[:10]` o con `datetime.fromisoformat`. | Deja pasar fechas con basura al final y formatos como `"20261225"` o `"2026-W52-5"`. | Se exige primero el formato `AAAA-MM-DD` con una expresión regular y después se convierte. | `test_fecha_con_otro_formato_o_imposible` (feriados) y `test_fecha_invalida` (dólar). |
@@ -178,23 +182,23 @@ detalle en la sección 10).
 
 ---
 
-## Metodología de Trabajo Ágil y Roles en el Proyecto
+## Metodología de Trabajo
 
-El proyecto se desarrolló con un enfoque **ágil (Scrum + tablero Kanban en Trello)**: el trabajo se dividió en sprints cortos con un objetivo y entregables claros, y cada requerimiento se convirtió en una **historia de usuario (HU)** del Product Backlog, con sus criterios de aceptación y sus tareas técnicas asignadas a un responsable.
+El proyecto se desarrolló con un enfoque **ágil (Scrum + tablero Kanban en Trello)**: el trabajo se dividió en sprints cortos con un objetivo y resultados claros, y cada requerimiento se convirtió en una **historia de usuario (HU)** del Product Backlog, con sus criterios de aceptación y sus tareas técnicas asignadas a un responsable. Los sprints 1 a 4 los hicieron dos personas; desde el 23-12-2026 el proyecto lo continúa Fernando Rivera.
 
 ### Roles del Equipo
 
 | Rol | Integrante | Justificación y responsabilidades ejecutadas en el proyecto |
 |---|---|---|
-| **Líder de Proyecto** | Fernando Rivera | Coordinó al equipo y fue el contacto con el docente. Definió el alcance de las 4 entregas ([Planificación de Sprints](#planificación-de-sprints-sprint-backlog)) y qué quedaba fuera de esta versión (login, horario por bloques, traspaso de mascotas), registrado en la columna *Product Backlog* y en [Mejoras Futuras](#9-mejoras-futuras). |
-| **Product Owner** | Fernando Rivera | Levantó y priorizó los requerimientos: 19 RF con prioridad Alta, Media o Baja, RNF con FURPS+ y 10 historias de usuario con criterios de aceptación atados a un test. Aceptó cada historia según esos criterios antes de pasarla a *Terminado*. Evidencia: tablas de esta sección, [Product Backlog](#product-backlog-historias-de-usuario) y [`docs/tablero_kanban/01_Product_Backlog/`](docs/tablero_kanban/01_Product_Backlog/). |
+| **Líder de Proyecto** | Fernando Rivera | Coordinó al equipo. Definió el alcance de los sprints ([Planificación de Sprints](#planificación-de-sprints-sprint-backlog)) y qué quedaba para después (login, traspaso de mascotas), registrado en la columna *Product Backlog* y en [Mejoras Futuras](#9-mejoras-futuras). |
+| **Product Owner** | Fernando Rivera | Levantó y priorizó los requerimientos: 22 RF con prioridad Alta, Media o Baja, RNF con FURPS+ y 11 historias de usuario con criterios de aceptación atados a un test. Aceptó cada historia según esos criterios antes de pasarla a *Terminado*. Evidencia: tablas de esta sección, [Product Backlog](#product-backlog-historias-de-usuario) y [`docs/tablero_kanban/01_Product_Backlog/`](docs/tablero_kanban/01_Product_Backlog/). |
 | **Scrum Master** | Luis Torres | Organizó la planificación y la revisión de cada sprint y mantuvo el tablero de Trello al día (5 columnas, límite WIP de 2 en *In progress*). Toda tarjeta pasó por *Code review/Revision* antes de *Terminado*. Evidencia: [Tablero Kanban](#tablero-kanban-y-definición-de-terminado) y las capturas de `docs/tablero_kanban/01_Product_Backlog/` a `05_Terminado/`. |
-| **Developer** | Fernando Rivera y Luis Torres | Implementaron las historias en la arquitectura en capas ([sección 1](#1-arquitectura-del-proyecto)), según el diagrama [`docs/Diagrama_UML_clases.md`](docs/Diagrama_UML_clases.md). **Fernando:** HU-01, HU-02, HU-03, HU-05 y HU-06 (propietarios, veterinarios, mascotas, consultas, receta y cobro). **Luis:** HU-04, HU-07, HU-08, HU-09 y HU-10 (farmacia, `clientes/` de las 3 APIs, `config/` y auditoría de conectividad). |
-| **QA (aseguramiento de calidad)** | Luis Torres | Revisó que cada historia cumpliera la Definición de Terminado: **781 tests** en `tests/` al 100 % (incluye `test_seguridad_sqli.py`), pruebas de mutación, sesiones simuladas de consola, informe de auditoría SAST en [`audit/informe_auditoria_ia.md`](audit/informe_auditoria_ia.md) y `pip-audit` sin vulnerabilidades. |
+| **Developer** | Fernando Rivera y Luis Torres | Implementaron las historias en la arquitectura en capas ([sección 1](#1-arquitectura-del-proyecto)), según el diagrama [`docs/Diagrama_UML_clases.md`](docs/Diagrama_UML_clases.md). **Fernando:** HU-01, HU-02, HU-03, HU-05, HU-06 y HU-11 (propietarios, veterinarios, mascotas, agenda, consultas, receta y cobro). **Luis:** HU-04, HU-07, HU-08, HU-09 y HU-10 (farmacia, `clientes/` de las 3 APIs, `config/` y auditoría de conectividad). |
+| **QA (aseguramiento de calidad)** | Luis Torres | Revisó que cada historia cumpliera la Definición de Terminado: tests en `tests/` al 100 % (hoy son **853**), auditoría de inyección SQL (`test_seguridad_sqli.py`), pruebas de mutación, sesiones simuladas de consola, informe de auditoría SAST en [`audit/informe_auditoria_ia.md`](audit/informe_auditoria_ia.md) y `pip-audit` sin vulnerabilidades. |
 
 ### Tablero Kanban y Definición de Terminado
 
-El tablero de Trello tiene 5 columnas: **Product Backlog → To Do → In progress (WIP 2) → Code review/Revision → Terminado**. El *Product Backlog* guarda lo que aún no está planificado (por ejemplo, las mejoras futuras); *To Do* tiene lo comprometido para el sprint actual que nadie ha tomado. Cada historia de usuario es una tarjeta con su narrativa, un checklist de *Criterios de Aceptación*, un checklist de *Tareas Técnicas de Implementación*, su responsable (*Members*), sus etiquetas de prioridad y sprint y una fecha límite (*Due Date*) igual al cierre de su sprint. Las tareas de documentación del Sprint 4 también tienen su tarjeta. El tablero está compartido en el *Espacio de Trabajo* de Trello para que ambos integrantes muevan sus tarjetas, y tiene un **límite WIP de 2 tarjetas en *In progress*** (una por integrante): no se empieza una tarea nueva sin terminar o pasar a revisión la anterior.
+El tablero de Trello, que se usó en los sprints 1 a 4, tiene 5 columnas: **Product Backlog → To Do → In progress (WIP 2) → Code review/Revision → Terminado**. El *Product Backlog* guarda lo que aún no está planificado (por ejemplo, las mejoras futuras); *To Do* tiene lo comprometido para el sprint actual que nadie ha tomado. Cada historia de usuario es una tarjeta con su narrativa, un checklist de *Criterios de Aceptación*, un checklist de *Tareas Técnicas de Implementación*, su responsable (*Members*), sus etiquetas de prioridad y sprint y una fecha límite (*Due Date*) igual al cierre de su sprint. Las tareas de documentación del Sprint 4 también tienen su tarjeta. El tablero está compartido en el *Espacio de Trabajo* de Trello para que ambos integrantes muevan sus tarjetas, y tiene un **límite WIP de 2 tarjetas en *In progress*** (una por integrante): no se empieza una tarea nueva sin terminar o pasar a revisión la anterior.
 
 Las evidencias están en `docs/tablero_kanban/`, en una carpeta numerada por columna: [`01_Product_Backlog`](docs/tablero_kanban/01_Product_Backlog/), [`02_To_Do`](docs/tablero_kanban/02_To_Do/), [`03_In_Progress`](docs/tablero_kanban/03_In_Progress/), [`04_Code_Review`](docs/tablero_kanban/04_Code_Review/) y [`05_Terminado`](docs/tablero_kanban/05_Terminado/). Cada una tiene la captura de la columna completa (`00_columna.png`) y una captura de cada tarjeta abierta con sus detalles.
 
@@ -210,12 +214,14 @@ Una historia pasa a **Terminado** solo si cumple la **Definición de Terminado**
 
 Cada fila es el Sprint Backlog de esa iteración: las historias elegidas del Product Backlog para ese sprint. Las tareas técnicas de cada historia, con su responsable, están en el [Product Backlog](#product-backlog-historias-de-usuario) de más abajo y en las tarjetas del tablero.
 
-| Sprint | Fechas | Objetivo | Entregables | Historias |
+| Sprint | Fechas | Objetivo | Resultado | Historias |
 |---|---|---|---|---|
-| **Sprint 1** | 02-11-2026 al 16-11-2026 | Programa en Python orientado a objetos (núcleo del dominio) | Modelos con encapsulamiento y validaciones, servicio, pantallas de consola y primeros tests. | HU-01, HU-02, HU-03, HU-04 |
-| **Sprint 2** | 17-11-2026 al 29-11-2026 | Programa en Python orientado a objetos e integrado con base de datos y librerías | Conexión SQLite, DAO con SQL parametrizado, transacciones, consultas con receta y cobro, tests de inyección SQL y README con UML. | HU-05, HU-06 |
-| **Sprint 3** | 30-11-2026 al 09-12-2026 | Programa en Python orientado a objetos e integrado con base de datos, librerías y APIs | Cliente HTTP resiliente, dólar (mindicador.cl), clima (WeatherAPI), feriados (api.boostr.cl), auditoría de conectividad, informe de auditoría con IA y correcciones posteriores (servicios por tema, dominio sin nulos, re-auditoría). | HU-07, HU-08, HU-09, HU-10 |
+| **Sprint 1** | 02-11-2026 al 16-11-2026 | Núcleo del dominio, orientado a objetos | Modelos con encapsulamiento y validaciones, servicio, pantallas de consola y primeros tests. | HU-01, HU-02, HU-03, HU-04 |
+| **Sprint 2** | 17-11-2026 al 29-11-2026 | Guardar todo en una base de datos | Conexión SQLite, DAO con SQL parametrizado, transacciones, consultas con receta y cobro, tests de inyección SQL y README con UML. | HU-05 (primera versión, sin horas), HU-06 |
+| **Sprint 3** | 30-11-2026 al 09-12-2026 | Integrar las 3 APIs externas | Cliente HTTP resiliente, dólar (mindicador.cl), clima (WeatherAPI), feriados (api.boostr.cl), auditoría de conectividad, informe de auditoría con IA y correcciones posteriores (servicios por tema, dominio sin nulos, re-auditoría). | HU-07, HU-08, HU-09, HU-10 |
 | **Sprint 4** | 14-12-2026 al 21-12-2026 | Documentación | BPMN por opción del menú principal, diagrama de clases en PlantUML, RF, RNF (FURPS+), historias de usuario y tablero Kanban. | Documentación |
+| **Sprint 5** | 23-12-2026 al 30-12-2026 | Corregir lo que encontró la revisión | Clave de la API protegida en los errores, lista blanca de sitios, sin clases base innecesarias, raza de la mascota, clima en memoria, errores de red separados. | [Correcciones](#correcciones-después-de-la-revisión) |
+| **Sprint 6** | 30-12-2026 al 31-12-2026 | Agenda de horas | Reservar con RUT, asignar veterinario, recibir al paciente, cambiar, cancelar y atender urgencias sin hora. | HU-05, HU-09, HU-11 |
 
 ### Product Backlog (Historias de Usuario)
 
@@ -227,12 +233,13 @@ Priorizado por valor para la clínica (Alta → Media → Baja). Cada historia i
 | HU-02 | Gestión de veterinarios y especialidades | Alta | RF-04, RF-05 | Sprint 1 | Fernando Rivera |
 | HU-03 | Registro de mascotas y pacientes geriátricos | Alta | RF-06, RF-07 | Sprint 1 | Fernando Rivera |
 | HU-04 | Inventario de farmacia | Alta | RF-08, RF-09, RF-10 | Sprint 1 | Luis Torres |
-| HU-05 | Agendar consultas | Alta | RF-13 | Sprint 2 | Fernando Rivera |
+| HU-05 | Reservar una hora y asignar veterinario | Alta | RF-13, RF-20 | Sprint 6 | Fernando Rivera |
 | HU-06 | Atención, receta, stock y cobro | Alta | RF-15, RF-16, RF-17 | Sprint 2 | Fernando Rivera |
 | HU-07 | Precio de fármacos en dólares | Media | RF-11, RF-12 | Sprint 3 | Luis Torres |
 | HU-08 | Alertas climáticas preventivas | Media | RF-18 | Sprint 3 | Luis Torres |
-| HU-09 | Feriados al agendar | Media | RF-14 | Sprint 3 | Luis Torres |
+| HU-09 | Feriados al reservar | Media | RF-14 | Sprint 3 | Luis Torres |
 | HU-10 | Auditoría de conectividad | Baja | RF-19 | Sprint 3 | Luis Torres |
+| HU-11 | Recibir, cambiar y cancelar horas | Alta | RF-21, RF-22 | Sprint 6 | Fernando Rivera |
 
 #### [HU-01] Gestión de propietarios
 
@@ -265,7 +272,7 @@ Para:   tener los datos de contacto correctos y saber cuánto ha pagado cada cli
 ```text
 Como:   Administrador de la clínica
 Quiero: registrar veterinarios con una o más especialidades y asignarles las especies que atienden
-Para:   agendar cada consulta solo con un profesional habilitado para esa especie
+Para:   dar cada hora solo a un profesional habilitado para esa especie
 ```
 
 **Criterios de Aceptación:**
@@ -327,28 +334,29 @@ Para:   mantener un inventario confiable y sin duplicados
 - [x] Crear `services/farmacia_service.py` con `difflib`. (Responsable: Luis Torres)
 - [x] Conectar `screens/farmacia_screen.py`. (Responsable: Luis Torres)
 
-#### [HU-05] Agendar consultas
+#### [HU-05] Reservar una hora y asignar veterinario
 
-**Prioridad:** Alta · **RF:** RF-13 · **Sprint 2** · **Responsable:** Fernando Rivera
+**Prioridad:** Alta · **RF:** RF-13, RF-20 · **Sprint 6** · **Responsable:** Fernando Rivera
 
 ```text
 Como:   Recepcionista de VetCare
-Quiero: agendar consultas para una mascota con un veterinario que atienda su especie
-Para:   organizar la agenda de la clínica sin errores
+Quiero: reservar una hora con el RUT del dueño y asignarle después un veterinario
+Para:   que no se junten más pacientes de los que el equipo puede atender
 ```
 
 **Criterios de Aceptación:**
 
-- [x] Fecha de hoy o futura (`test_fecha_pasada_se_rechaza`).
-- [x] El veterinario atiende la especie de la mascota.
-- [x] Si falla, no queda nada guardado (`test_agendar_fallido_no_deja_nada_a_medias`).
+- [x] Las horas sin cupo se ven, pero no se pueden elegir (`test_las_no_disponibles_no_tienen_numero`).
+- [x] El cupo depende de cuántos veterinarios atienden ese animal (`test_dos_veterinarios_dos_cupos`).
+- [x] Un RUT solo tiene una hora activa (`test_un_rut_solo_tiene_una_cita_activa`).
+- [x] Solo se asigna a quien atiende el animal y está libre (`test_no_asigna_a_uno_ocupado_ni_a_quien_no_atiende`).
 
 **Tareas Técnicas de Implementación:**
 
-- [x] Crear `models/consulta.py` como raíz del agregado y `estadoconsulta.py`. (Responsable: Fernando Rivera)
-- [x] Crear `dao/consulta_dao.py`. (Responsable: Fernando Rivera)
-- [x] Crear `services/consulta_service.py`. (Responsable: Fernando Rivera)
-- [x] Conectar `screens/consultas_screen.py`. (Responsable: Fernando Rivera)
+- [x] Crear `models/cita.py`, `estadocita.py` y `motivocita.py`. (Responsable: Fernando Rivera)
+- [x] Crear `dao/cita_dao.py`, con el cupo calculado en SQL. (Responsable: Fernando Rivera)
+- [x] Crear `services/cita_service.py`. (Responsable: Fernando Rivera)
+- [x] Crear `screens/agenda_screen.py` y el aviso del menú principal. (Responsable: Fernando Rivera)
 
 #### [HU-06] Atención, receta, stock y cobro
 
@@ -386,7 +394,7 @@ Para:   informar precios a clientes extranjeros
 **Criterios de Aceptación:**
 
 - [x] Consume mindicador.cl sin valores escritos a mano en el código.
-- [x] Cálculo en memoria; la tabla MEDICAMENTO no tiene columna en dólares (`test_ejemplo_del_enunciado`).
+- [x] Cálculo en memoria; la tabla MEDICAMENTO no tiene columna en dólares (`test_precio_en_dolares_exacto`).
 - [x] Sin internet usa el último valor guardado en la tabla DIVISA y avisa (`test_sin_internet_usa_el_guardado_y_avisa`).
 
 **Tareas Técnicas de Implementación:**
@@ -409,7 +417,7 @@ Para:   prevenir golpes de calor en razas braquicéfalas y riesgos de frío en p
 **Criterios de Aceptación:**
 
 - [x] Clave de WeatherAPI solo desde `.env`, nunca visible.
-- [x] Más de 28 °C: alerta para perros y gatos (`test_calor_solo_alerta_perros_y_gatos`).
+- [x] Más de 28 °C: alerta según la raza (`test_calor_segun_la_raza_registrada`).
 - [x] Menos de 8 °C o lluvia: alerta para geriátricos.
 - [x] Si la API falla, la ficha se muestra igual con "clima no disponible".
 
@@ -420,28 +428,28 @@ Para:   prevenir golpes de calor en razas braquicéfalas y riesgos de frío en p
 - [x] Crear `services/clima_service.py`. (Responsable: Luis Torres)
 - [x] Conectar `screens/clima_screen.py`. (Responsable: Luis Torres)
 
-#### [HU-09] Feriados al agendar
+#### [HU-09] Feriados al reservar
 
 **Prioridad:** Media · **RF:** RF-14 · **Sprint 3** · **Responsable:** Luis Torres
 
 ```text
 Como:   Recepcionista de VetCare
-Quiero: saber si una fecha es feriado al agendar y ver las consultas agendadas en feriados
+Quiero: saber si una fecha es feriado al reservar y ver las horas reservadas en feriados
 Para:   confirmar que habrá alguien para atender esos días
 ```
 
 **Criterios de Aceptación:**
 
-- [x] Si la fecha es feriado, pide confirmación; sin confirmar no guarda nada.
-- [x] Sin internet se agenda igual con aviso (`test_sin_internet_se_agenda_igual`).
+- [x] Si la fecha es feriado, pide confirmación; sin confirmar no guarda nada (`test_feriado_pide_confirmacion`).
+- [x] Sin internet se reserva igual con aviso (`test_sin_internet_se_reserva_igual`).
 - [x] El menú muestra el próximo feriado.
 
 **Tareas Técnicas de Implementación:**
 
 - [x] Crear `models/feriado.py` y `clientes/feriados_cliente.py`. (Responsable: Luis Torres)
 - [x] Crear `services/feriado_service.py`. (Responsable: Luis Torres)
-- [x] Integrar la regla en `services/consulta_service.py`. (Responsable: Luis Torres)
 - [x] Conectar `screens/feriado_screen.py`. (Responsable: Luis Torres)
+- [x] Pasar la regla del feriado de las consultas a la agenda (Sprint 6). (Responsable: Fernando Rivera)
 
 #### [HU-10] Auditoría de conectividad
 
@@ -463,14 +471,39 @@ Para:   detectar fallas a tiempo
 - [x] Agregar `revisar_integridad` en `database/conexion.py`. (Responsable: Luis Torres)
 - [x] Crear `screens/auditoria_screen.py`. (Responsable: Luis Torres)
 
+#### [HU-11] Recibir, cambiar y cancelar horas
+
+**Prioridad:** Alta · **RF:** RF-21, RF-22 · **Sprint 6** · **Responsable:** Fernando Rivera
+
+```text
+Como:   Recepcionista de VetCare
+Quiero: recibir al paciente que llega a su hora, y mover o cancelar una hora si me llaman
+Para:   que la agenda muestre siempre lo que de verdad va a pasar
+```
+
+**Criterios de Aceptación:**
+
+- [x] Al recibir se crea la consulta y la cita queda RECIBIDA, las dos o ninguna (`test_si_falla_la_consulta_la_cita_no_queda_recibida`).
+- [x] Solo se recibe el día de la cita (`test_solo_el_dia_de_la_cita`).
+- [x] Cambiar la hora sigue las mismas reglas que reservar (`test_mismas_reglas_que_al_reservar`).
+- [x] Cancelar libera la hora y el RUT (`test_cancelar_libera_la_hora_y_el_rut`).
+- [x] Una urgencia se atiende sin hora y no ocupa cupo (`test_la_urgencia_es_para_hoy_y_no_ocupa_cupo`).
+
+**Tareas Técnicas de Implementación:**
+
+- [x] Agregar `recibir_cita` y `registrar_sin_hora` en `services/consulta_service.py`. (Responsable: Fernando Rivera)
+- [x] Agregar `insertar_de_cita` en `dao/consulta_dao.py` (una transacción). (Responsable: Fernando Rivera)
+- [x] Agregar `cambiar_hora` y `cancelar` en `services/cita_service.py` y `dao/cita_dao.py`. (Responsable: Fernando Rivera)
+- [x] Agregar las opciones 4 a 7 en `screens/agenda_screen.py`. (Responsable: Fernando Rivera)
+
 ---
 
 ### Matriz de trazabilidad
 
 Une cada requerimiento con la historia de usuario que lo entrega, el BPMN que
 modela su proceso, las clases del [diagrama de clases](docs/Diagrama_UML_clases.md)
-que lo implementan y el test que lo comprueba. Hay un BPMN por opción del menú
-principal, por eso algunos RF no tienen uno propio (su proceso ocurre dentro de
+que lo implementan y el test que lo comprueba. Hay un BPMN por cada opción del 1 al 8
+del menú principal, por eso algunos RF no tienen uno propio (su proceso ocurre dentro de
 otra opción).
 
 | RF | Historia | BPMN (opción) | Clases del diagrama UML | Test que lo comprueba |
@@ -485,15 +518,18 @@ otra opción).
 | RF-08 | HU-04 | [1](docs/bpmn/01_submenu_farmacia.drawio) | `Medicamento`, `FarmaciaService`, `MedicamentoDAO` | `test_nombre_duplicado` |
 | RF-09 | HU-04 | [1](docs/bpmn/01_submenu_farmacia.drawio) | `FarmaciaService.buscar_medicamentos_parecidos`, `FarmaciaService.unidades_desconocidas` | `test_sugiere_parecidos_pero_no_iguales_ni_distintos` |
 | RF-10 | HU-04 | — | `FarmaciaService`, `ConsultaDAO.contar_recetas_con_medicamento`, `MedicamentoDAO` | `test_no_se_elimina_si_esta_recetado` |
-| RF-11 | HU-07 | [8](docs/bpmn/08_dolar_del_dia.drawio) | `Medicamento.calcular_arancel_usd`, `Divisa`, `MindicadorCliente`, `DolarService` | `test_ejemplo_del_enunciado` |
+| RF-11 | HU-07 | [8](docs/bpmn/08_dolar_del_dia.drawio) | `Medicamento.calcular_arancel_usd`, `Divisa`, `MindicadorCliente`, `DolarService` | `test_precio_en_dolares_exacto` |
 | RF-12 | HU-07 | [8](docs/bpmn/08_dolar_del_dia.drawio) | `DolarService`, `DivisaDAO` | `test_sin_internet_usa_el_guardado_y_avisa` |
-| RF-13 | HU-05 | — | `Consulta`, `ConsultaService.agendar_consulta`, `ConsultaDAO` | `test_fecha_pasada_se_rechaza` |
-| RF-14 | HU-09 | [3](docs/bpmn/03_agenda_feriados.drawio) | `FeriadoService`, `FeriadosCliente`, `ConsultaService` | `test_feriado_sin_confirmar_se_rechaza_y_no_guarda_nada` |
+| RF-13 | HU-05 | — | `Cita`, `EstadoCita`, `MotivoCita`, `CitaService.reservar`, `CitaDAO` | `test_dos_veterinarios_dos_cupos` |
+| RF-14 | HU-09 | [3](docs/bpmn/03_agenda_feriados.drawio) | `FeriadoService`, `FeriadosCliente`, `CitaService` | `test_feriado_pide_confirmacion` |
 | RF-15 | HU-06 | [7](docs/bpmn/07_submenu_consultas.drawio) | `Consulta`, `DetalleConsulta`, `RecetaMedica`, `EstadoConsulta`, `ConsultaService` | `test_registrar_detalle_inicia_la_atencion` |
 | RF-16 | HU-06 | — | `Consulta.medicamentos_sin_stock`, `ConsultaService.finalizar_consulta`, `ConsultaDAO.completar` | `test_completar_descuenta_stock` |
 | RF-17 | HU-06 | — | `Consulta.calcular_costo_total_consulta`, `RecetaMedica`, `ConsultaService` | `test_costo_total_consulta` |
-| RF-18 | HU-08 | [2](docs/bpmn/02_submenu_propietarios.drawio) | `Clima`, `WeatherApiCliente`, `ClimaService.revisar_clima_de` | `test_calor_solo_alerta_perros_y_gatos` |
+| RF-18 | HU-08 | [2](docs/bpmn/02_submenu_propietarios.drawio) | `Clima`, `WeatherApiCliente`, `ClimaService.revisar_clima_de` | `test_calor_segun_la_raza_registrada` |
 | RF-19 | HU-10 | [4](docs/bpmn/04_auditoria_conectividad.drawio) | `AuditoriaService`, `ConexionDB.revisar_integridad` | `test_una_falla_no_detiene_las_demas` |
+| RF-20 | HU-05 | — | `CitaService.asignar_veterinario`, `CitaDAO.listar_veterinarios_libres` | `test_solo_ofrece_a_los_que_atienden_y_estan_libres` |
+| RF-21 | HU-11 | — | `ConsultaService.recibir_cita`, `ConsultaService.registrar_sin_hora`, `ConsultaDAO.insertar_de_cita` | `test_crea_la_consulta_con_los_datos_de_la_cita` |
+| RF-22 | HU-11 | — | `CitaService.cambiar_hora`, `CitaService.cancelar`, `CitaDAO` | `test_mantiene_al_veterinario_libre_y_suelta_la_hora` |
 
 El BPMN de la opción 6 (eliminar mascota) modela la regla de no borrar una
 mascota con historial clínico, que se apoya en la integridad de la base de
@@ -501,39 +537,27 @@ datos (RNF-R04) y pertenece a la HU-03.
 
 ---
 
-### Retroalimentación recibida y plan de corrección
+### Correcciones después de la revisión
 
-Se realizó una revisión del código y de la documentación.
-Las observaciones que se referían a la **documentación** se corrigieron de
-inmediato. Las que piden **cambiar código** no se aplicaron en esta entrega:
-el diagrama de clases UML debe representar el código entregado, y cambiarlo a
-última hora sin sus pruebas pondría en riesgo lo que ya funciona. Por eso
-quedaron registradas como tarjetas del **Product Backlog** en Trello, con su
-prioridad y sus tareas técnicas (capturas en
+Una revisión del código (diciembre de 2026) dejó observaciones que se
+registraron como tarjetas del Product Backlog (capturas en
 [`docs/tablero_kanban/01_Product_Backlog/`](docs/tablero_kanban/01_Product_Backlog/)).
+**Todas están aplicadas**, cada una con sus tests:
 
-**Corregido en esta entrega (documentación):**
-
-| Observación | Corrección | Dónde |
-|---|---|---|
-| El diagrama de la base de datos omitía la columna `nombre` de la tabla `DIVISA` | Se agregó la columna | [Modelo de la base de datos](#62-modelo-de-la-base-de-datos-mermaid) |
-| La sección 3.1 del informe de auditoría mostraba una versión antigua de `ClienteHTTP` (`models.validaciones`, `typing.Optional`) | Se reemplazó por el código actual de `clientes/cliente_http.py` | [`audit/informe_auditoria_ia.md`](audit/informe_auditoria_ia.md), sección 3.1 |
-| El Anexo D dejaba vacía la columna "Decisión" de los hallazgos #1 y #5 | Se completó: ambos aceptados como mejora futura | `audit/informe_auditoria_ia.md`, Anexo D |
-| El conteo de pruebas difería (715 en el Anexo A.2 y 720 en el resto) | Se aclaró que 715 era el total el día de la re-auditoría y que hoy son 720 | `audit/informe_auditoria_ia.md`, Anexo A.2 |
-
-**Pendiente en el Product Backlog (código):**
-
-| Prioridad | Observación del profesor | Tarjeta del backlog | Captura |
-|---|---|---|---|
-| Alta | `ClienteHTTP` encadena el error crudo de `requests`, que trae la URL con `?key=` (CWE-209); `main.py` abre 3 sesiones HTTP que no se cierran; timeout e intentos fijos en el código; sin lista blanca de hosts ni `parse_constant` | Proteger la clave de la API en los errores y cerrar las sesiones HTTP | [ver](docs/tablero_kanban/01_Product_Backlog/Proteger_la_clave_de_la_API_y_cerrar_sesiones_HTTP.png) |
-| Media | `BaseDAO` y `BaseService` usan herencia solo para compartir métodos estáticos (sobreingeniería); `crear_tabla()` en cada `__init__`; `_texto_a_fecha()` sin regex estricto; `_validar_datos()` duplica a `_limpiar()` | Reemplazar BaseDAO y BaseService por funciones utilitarias | [ver](docs/tablero_kanban/01_Product_Backlog/Reemplazar_BaseDAO_y_BaseService.png) |
-| Media | Quedan `None` internos pese a la regla "sin None": `_ids_en_json()`, `_buscar_o_none()` y `DolarService._leer_guardado()` | Eliminar los None internos en servicios y DAO | [ver](docs/tablero_kanban/01_Product_Backlog/Eliminar_los_None_internos.png) |
-| Media | La capa `clientes/` no fue solicitada y duplica la capa de servicios; dólar, clima, feriados y auditoría se pasan sueltos al menú | Reubicar o justificar la capa clientes/ | [ver](docs/tablero_kanban/01_Product_Backlog/Reubicar_o_justificar_la_capa_clientes.png) |
-| Baja | `divisa_dao.py`: mensaje engañoso con un código que no es texto, CHECK que acepta "1034,97" o "100abc", sin historial; `DolarService` no atrapa `PersistenciaError` | Reforzar las validaciones del respaldo del dólar (DivisaDAO) | [ver](docs/tablero_kanban/01_Product_Backlog/Reforzar_validaciones_del_respaldo_del_dolar.png) |
-| Baja | `formatear_telefono()` sin `isascii()`, `limpiar_pantalla()` sin `OSError`, `mostrar_error_negocio()` con `Exception`, una sola excepción para todos los errores de red, sin caché con tiempo de vida | Detalles menores de utilidades y excepciones | [ver](docs/tablero_kanban/01_Product_Backlog/Detalles_menores_de_utilidades_y_excepciones.png) |
-
-Cuando se aplique cada tarjeta, se actualizarán el código, sus tests, el
-[diagrama de clases](docs/Diagrama_UML_clases.md) y este README.
+| Observación | Qué se hizo |
+|---|---|
+| El error de `requests` trae la URL con la clave, y quedaba guardado dentro del nuestro (CWE-209) | `ClienteHTTP` lanza su error fuera del `except`: no conserva el original |
+| Tres sesiones HTTP que nadie cerraba | Un solo `ClienteHTTP` para las 3 APIs, que se cierra al salir |
+| Sin lista blanca de sitios; el JSON aceptaba `NaN` e `Infinity` | `SITIOS_PERMITIDOS`, revisada también al redirigir; esos valores se rechazan |
+| Timeout e intentos fijos en el código | Opcionales en el `.env`, con un máximo |
+| Clases base usadas solo para compartir funciones | Funciones en `dao/ayudantes.py` y `services/ayudantes.py`; las tablas se crean una vez, al iniciar |
+| Fechas sin un formato estricto y `None` internos | `convertir_fecha_iso` exige `AAAA-MM-DD`; se quitaron los `None` internos de los DAO y servicios |
+| Dólar, clima, feriados y auditoría sueltos en el menú | Agrupados en `ServiciosExternos` |
+| Respaldo del dólar: `CHECK` permisivo y sin tolerar una falla de la BD | `CHECK` estricto; si la BD falla, se muestra igual el dólar que llegó de internet |
+| La alerta de calor no sabía la raza | Catálogo de razas y raza en cada mascota |
+| El clima se pedía en cada ficha | Queda en memoria 10 minutos |
+| Un solo error para todas las fallas de las APIs | `ErrorDeRed`, `ErrorHTTP` y `DatosExternosInvalidosError` |
+| Detalles de las utilidades de consola | Teléfono solo con dígitos ASCII; limpiar la pantalla no cierra el programa si falla |
 
 ---
 
@@ -561,11 +585,16 @@ Cuando se aplique cada tarjeta, se actualizarán el código, sus tests, el
 6. **Regla de exóticos:** una especie exótica solo se asigna a un veterinario
    que tenga alguna especialidad habilitada para exóticos; no se le puede
    quitar esa especialidad mientras atienda exóticos, ni su única especialidad.
-7. **Agendar:** fecha de hoy o futura, y el veterinario debe atender la
-   especie de la mascota. Si la fecha es **feriado** (irrenunciable o no),
-   solo se agenda con confirmación explícita (hay quien atienda); si no se
-   puede saber porque la API no responde, se agenda igual avisando.
-8. **Estados de la consulta:** el diagnóstico se registra una sola vez y pasa
+7. **Reservar una hora:** bloques de 30 minutos, de lunes a sábado de 9:00 a
+   19:00, desde hoy hasta el último día del mes subsiguiente. En cada bloque
+   caben tantos pacientes como veterinarios atienden ese animal. **Un RUT
+   tiene una sola hora activa** (pendiente, de hoy en adelante). El motivo se
+   elige de una lista; "Otro" exige un comentario. Si la fecha es **feriado**
+   (irrenunciable o no), solo se reserva con confirmación explícita (hay
+   quien atienda); si no se puede saber porque la API no responde, se reserva
+   igual avisando.
+8. **Estados de la consulta:** nace AGENDADA (en espera) cuando el paciente
+   llega; el diagnóstico se registra una sola vez y pasa
    la consulta a EN_ATENCION; la receta solo se cambia EN_ATENCION;
    COMPLETADA y CANCELADA son finales.
 9. **Stock:** solo baja al **completar** una consulta, y **todo o nada**: si
@@ -596,13 +625,20 @@ Cuando se aplique cada tarjeta, se actualizarán el código, sus tests, el
     registrada (con un mensaje que lo aclara); menos de 8 °C o
     lluvia → alerta para sus pacientes geriátricos de cualquier especie. Se
     usa la temperatura real, no la sensación térmica.
-17. **Consultas en feriados:** la opción 3 lista solo las consultas
-    AGENDADAS de hoy en adelante que caen en feriado (las canceladas, en
-    atención o completadas no hay que confirmarlas). Una consulta que no se
-    puede revisar (sin internet o año que la API aún no publica) se muestra
+17. **Horas en feriados:** la opción 3 lista solo las horas pendientes de hoy
+    en adelante que caen en feriado (las canceladas o ya recibidas no hay que
+    confirmarlas). Una que no se puede revisar (sin internet o año que la API aún no publica) se muestra
     aparte y no impide revisar las demás.
 18. **Auditoría de conectividad:** cada revisión va siempre a internet (nunca
     responde con lo guardado) y revisa todas las piezas aunque alguna falle.
+19. **Estados de la cita:** POR_ASIGNAR → ASIGNADA → RECIBIDA, o CANCELADA.
+    Recepción asigna al veterinario a mano, solo entre los que atienden ese
+    animal y están libres. Solo se cambia o cancela una pendiente que no haya
+    pasado; las citas no se borran (historial) y su ID no se reutiliza.
+20. **Recibir al paciente:** solo una cita ASIGNADA y de hoy; la mascota debe
+    ser del RUT que reservó y el veterinario debe atender su especie. Una
+    **urgencia sin hora** se registra siempre para hoy y no ocupa cupo.
+21. **Veterinario con citas:** no se elimina, igual que con consultas.
 
 ### Encapsulamiento y reutilización
 
@@ -690,8 +726,8 @@ Cuando se aplique cada tarjeta, se actualizarán el código, sus tests, el
   tanto Veterinarios como Mascotas. Los ayudantes comunes son
   funciones (`services/ayudantes.py`), sin herencia: no guardan datos.
 - **La base de datos filtra, Python no:** para saber qué veterinarios
-  atienden una especie, cuántas recetas tiene un medicamento o qué consultas
-  caen en feriado se usa `WHERE`, `JOIN` y `COUNT`, en vez de traer todas las
+  atienden una especie, cuántas recetas tiene un medicamento o qué horas del
+  día están llenas se usa `WHERE`, `JOIN` y `COUNT`, en vez de traer todas las
   filas y recorrerlas. Traer listados completos solo se hace cuando la
   pantalla los muestra completos.
 - **`@contextmanager` solo en `ConexionDB`:** la transacción (commit,
@@ -711,8 +747,7 @@ Cuando se aplique cada tarjeta, se actualizarán el código, sus tests, el
   fallaría.
 - **Datos de demostración por los servicios**, no con SQL directo: pasan por
   las mismas validaciones que un usuario.
-- **Carpeta `clientes/` aparte de `services/`**: el enunciado no la pedía;
-  se agregó porque "hablar con internet" (URL, JSON, reintentos) y "decidir
+- **Carpeta `clientes/` aparte de `services/`**, porque "hablar con internet" (URL, JSON, reintentos) y "decidir
   qué hacer" (respaldo, a quién alertar) son responsabilidades distintas. Es
   la misma separación que hay con la base de datos: un cliente es a una API
   lo que un DAO es a SQLite. No repite al servicio: `MindicadorCliente` sabe
@@ -746,26 +781,39 @@ Cuando se aplique cada tarjeta, se actualizarán el código, sus tests, el
   que no usan la base de datos. Se aceptan las 346 y no solo las cercanas a
   la clínica: los clientes pueden venir de otras
   comunas, y la sucursal se puede cambiar en el `.env` sin tocar el código.
-- **API 3 = feriados** (del catálogo oficial), elegida tras probar también
+- **API 3 = feriados**, elegida tras probar también
   Farmacias de Turno MINSAL (datos sucios: farmacias con fechas de meses
   atrás y nombres dañados como `�U�OA`), TheDogAPI (exige clave y no dice
   qué razas son braquicéfalas) y QR Server (devuelve una imagen, no JSON).
-  Los feriados se integran con una regla real de la clínica (agendar).
+  Los feriados se integran con una regla real de la clínica (reservar).
 - **Feriado: preguntar, no bloquear**, ni siquiera en los irrenunciables: si
-  hay un veterinario disponible, una urgencia debe poder agendarse.
+  hay un veterinario disponible, la hora debe poder reservarse.
 - **La regla del feriado en el servicio** (`confirmar_feriado`), aunque la
   pregunta la hace la pantalla: la regla no depende de que cada pantalla se
   acuerde de preguntar.
-- **`FeriadoService` inyectado en `ConsultaService`** (igual que los DAO): en
+- **`FeriadoService` inyectado en `CitaService`** (igual que los DAO): en
   los tests se reemplaza por uno simulado, sin internet, con los feriados que
   cada prueba necesita.
 - **Feriados en memoria, sin tabla:** cambian muy poco y se piden una vez por
   año y sesión; guardarlos agregaría una tabla y un DAO sin una ganancia clara.
 - **El año de los feriados no va en el `.env`:** sale de la fecha (hoy, o la
-  fecha de la consulta). En el `.env` habría que cambiarlo a mano cada 1 de
+  fecha de la reserva). En el `.env` habría que cambiarlo a mano cada 1 de
   enero.
-- **Opción 3 = consultas por confirmar** y no un calendario: un calendario
+- **Opción 3 = horas por confirmar** y no un calendario: un calendario
   solo informa; la lista sirve para una tarea concreta de recepción.
+- **Cita y consulta, en tablas distintas:** la cita es una promesa (alguien
+  dice que vendrá) y la consulta es lo que pasó. Quien reserva puede no estar
+  registrado, así que `CITA` guarda un RUT y no apunta a `PROPIETARIO`; los
+  datos del dueño y de la mascota se piden cuando llegan.
+- **El veterinario lo asigna una persona**, no el sistema: recepción sabe
+  quién está operando o de vacaciones. El sistema solo impide lo imposible
+  (que no atienda ese animal o que ya esté ocupado).
+- **Una sola consulta SQL decide el cupo** (`SQL_HORAS_LLENAS`): la misma que
+  marca una hora como no disponible la revisa al guardar, dentro de la
+  transacción. Es prudente: si dos equipos comparten veterinarios puede
+  marcar llena una hora que todavía cabría, pero nunca promete de más.
+- **El horario son constantes de `CitaService`**, no reglas de la tabla: si
+  la clínica cambia su horario, las citas antiguas se siguen leyendo.
 - **La auditoría siempre va a internet:** responder con el dólar guardado o
   los feriados en memoria daría un `[OK]` aunque no hubiera conexión, la misma
   trampa de "no sé ≠ sí" que se evitó con los feriados.
@@ -782,8 +830,9 @@ Cuando se aplique cada tarjeta, se actualizarán el código, sus tests, el
 
 ## Diagramas de Procesos (BPMN 2.0)
 
-Se elaboró un diagrama BPMN por cada opción funcional del menú principal
-(la opción 9, datos de demostración, no forma parte del sistema entregable).
+Hay un diagrama BPMN por cada opción del 1 al 8 del menú principal. La 9
+(datos de demostración) no es un proceso de la clínica, y la 10 (agenda)
+todavía no tiene el suyo.
 Los archivos están en [`docs/bpmn/`](docs/bpmn/) y se abren en VS Code con la
 extensión **Draw.io Integration**.
 
@@ -791,7 +840,7 @@ extensión **Draw.io Integration**.
 |---|---|---|---|
 | 1 | [`01_submenu_farmacia.drawio`](docs/bpmn/01_submenu_farmacia.drawio) | Registrar medicamento | Auxiliar de Farmacia, Sistema |
 | 2 | [`02_submenu_propietarios.drawio`](docs/bpmn/02_submenu_propietarios.drawio) | Ver ficha del propietario con alertas del clima | Tutor, Recepcionista, Veterinario, Sistema, API WeatherAPI |
-| 3 | [`03_agenda_feriados.drawio`](docs/bpmn/03_agenda_feriados.drawio) | Revisar consultas agendadas en feriado | Tutor, Recepcionista, Sistema, API Feriados |
+| 3 | [`03_agenda_feriados.drawio`](docs/bpmn/03_agenda_feriados.drawio) | Revisar horas reservadas en feriado | Tutor, Recepcionista, Sistema, API Feriados |
 | 4 | [`04_auditoria_conectividad.drawio`](docs/bpmn/04_auditoria_conectividad.drawio) | Revisar base de datos y las 3 APIs | Administrador, Sistema, APIs externas |
 | 5 | [`05_submenu_veterinarios.drawio`](docs/bpmn/05_submenu_veterinarios.drawio) | Registrar veterinario | Administrador, Sistema |
 | 6 | [`06_submenu_mascotas.drawio`](docs/bpmn/06_submenu_mascotas.drawio) | Eliminar mascota | Tutor, Recepcionista, Sistema |
@@ -846,7 +895,7 @@ En caso de existir alguna, el sistema muestra en pantalla las mismas que son com
 
 El proceso culmina independientemente con la ficha revisada.
 
-### Opción 3: Revisar consultas agendadas en feriado
+### Opción 3: Revisar horas reservadas en feriado
 
 Diagrama: [`docs/bpmn/03_agenda_feriados.drawio`](docs/bpmn/03_agenda_feriados.drawio)
 
@@ -860,9 +909,9 @@ Diagrama: [`docs/bpmn/03_agenda_feriados.drawio`](docs/bpmn/03_agenda_feriados.d
 - Clínica VetCare, pool con dos carriles: Recepcionista y sistema
 - Api de feriados- Externo, entrega los feriados oficiales de Chile.
 
-El proceso comienza cuando la recepcionista abre la agenda en feriados desde el menú, el sistema busca si existe consultas agendadas donde el día corresponda, en caso de que no se avisa que no tiene pendientes y el proceso termina.
+El proceso comienza cuando la recepcionista abre la agenda en feriados desde el menú, el sistema busca si existen horas reservadas donde el día corresponda, en caso de que no se avisa que no tiene pendientes y el proceso termina.
 
-Si existen consultas en feriado, el sistema las agrupa por días y las muestra con el nombre del feriado y los detalles de la consulta, con esto la recepcionista puede llamar a cada tutor, siendo una tarea manual para confirmar la hora en la situación que el veterinario no esté disponible se cambie la misma.
+Si existen horas en feriado, el sistema las agrupa por días y las muestra con el nombre del feriado y los detalles de la reserva, con esto la recepcionista puede llamar a cada tutor, siendo una tarea manual para confirmar la hora en la situación que el veterinario no esté disponible se cambie la misma.
 
 ### Opción 4: Revisar base de datos y las 3 APIs
 
@@ -931,7 +980,7 @@ Diagrama: [`docs/bpmn/07_submenu_consultas.drawio`](docs/bpmn/07_submenu_consult
 - Tutor (participante externo).
 - Pool de la Clínica VetCare y sus tres carriles: Recepcionista, Veterinario y Sistema.
 
-El proceso empieza cuando el tutor llega con su mascota a la hora agendada, la recepcionista confirma su llegada y el veterinario atiende a la mascota.
+El proceso empieza cuando el tutor llega con su mascota a la hora agendada, la recepcionista confirma su llegada (Agenda, opción 4, que crea la consulta) y el veterinario atiende a la mascota.
 
 Luego el veterinario abre la opción "iniciar atención" y el sistema lista las consultas agendadas que hay en la base de datos. Si no hay ninguna, el proceso termina sin consultas para atender.
 
@@ -971,7 +1020,7 @@ Cuando hay un valor el sistema lo muestra con fecha y si es un respaldo también
      │  solo habla con los servicios
      ▼
 [ Servicios (services/) ] ─────────────► [ Modelos de dominio (models/) ]
-     │  6 de la clínica (uno por tema),            ▲          ▲
+     │  7 de la clínica (uno por tema),            ▲          ▲
      │  DolarService, ClimaService,                │          │ (JSON -> objeto)
      │  FeriadoService, AuditoriaService           │          │
      ├──► [ Clientes de APIs (clientes/) ] ────────┼──────────┘
@@ -983,18 +1032,18 @@ Cuando hay un valor el sistema lo muestra con fecha y si es un respaldo también
 [ Persistencia (database/) ]  conexión, transacción, PRAGMA foreign_keys
      │
      ▼
-[ database/clinica_vetcare.db ]  (se entrega con datos; si falta, se crea sola)
+[ database/clinica_vetcare.db ]  (si falta, se crea sola)
 ```
 
 - **Presentación (`screens/`)**: menús de consola. Pide datos, llama a los
   servicios y muestra el resultado o el error. **No tiene reglas de negocio**
   y nunca habla con un DAO, con la base de datos ni con internet.
 - **Servicios (`services/`)**: las reglas de la clínica están repartidas en
-  **seis servicios, uno por tema** (responsabilidad única): `CatalogoService`
+  **siete servicios, uno por tema** (responsabilidad única): `CatalogoService`
   (especies, especialidades y razas), `PropietarioService` (incluye la facturación),
   `VeterinarioService` (regla de exóticos), `MascotaService`,
-  `FarmaciaService` (inventario) y `ConsultaService` (agenda, receta, cobro y
-  feriados). Importan los ayudantes de `services/ayudantes.py` y cada uno
+  `FarmaciaService` (inventario), `CitaService` (agenda de horas y feriados) y
+  `ConsultaService` (recibir al paciente, receta y cobro). Importan los ayudantes de `services/ayudantes.py` y cada uno
   recibe **solo los DAO de su tema** (Farmacia no puede leer propietarios).
   `ServiciosClinica` solo los agrupa para que `main.py` los entregue al menú.
   No guardan listas en memoria: **la base de datos es la única fuente de
@@ -1011,7 +1060,7 @@ Cuando hay un valor el sistema lo muestra con fecha y si es un respaldo también
 - **Configuración (`config/`)**: `Configuracion` lee el `.env` una vez al
   iniciar y valida cada dato.
 - **DAO (`dao/`)**: un DAO por entidad (y uno por agregado: `ConsultaDAO`
-  maneja la consulta, su detalle y su receta). Crea su tabla, convierte filas
+  maneja la consulta, su detalle y su receta). Tiene el SQL de su tabla, convierte filas
   en objetos (*hidratación*) y traduce los errores de SQLite a errores propios.
 - **Modelos (`models/`)**: entidades del dominio con atributos privados,
   `@property` y setters que validan. Los modelos **no saben que existe una
@@ -1025,7 +1074,7 @@ Cuando hay un valor el sistema lo muestra con fecha y si es un respaldo también
 `input()` ni `print()` en ellos). De `utils/` solo usan tres módulos sin
 consola: `validaciones` (reglas de formato), `comunas` (catálogo oficial) y
 `mensajes` (textos que se repetían en varios archivos). Las dependencias se
-**inyectan** por el constructor (cada servicio recibe sus DAO; `ConsultaService`
+**inyectan** por el constructor (cada servicio recibe sus DAO; `CitaService`
 también el `FeriadoService`; cada DAO recibe la `ConexionDB`). Así, los
 tests usan exactamente las mismas clases con una base de datos temporal, sin tocar la real. Lo mismo con internet: los clientes
 reciben el `ClienteHTTP` y este recibe la sesión de `requests`, así los tests
@@ -1037,7 +1086,7 @@ usan una sesión simulada (sin internet y sin esperar segundos reales).
 |---|---|---|---|
 | **1. mindicador.cl** (dólar observado, sin clave) | Pesos por 1 dólar y su fecha | Encabezado del menú, opción 8, detalle de un medicamento (Farmacia 7) y total de una consulta (Consultas 3) | Se muestra el **último valor guardado** (tabla `DIVISA`) con el aviso `[!] Valor guardado del ...`; si no hay ninguno, "no disponible" |
 | **2. WeatherAPI.com** (clima actual, con clave en `.env`) | Temperatura, sensación térmica, humedad, condición y si llueve | Encabezado del menú (clima de la sucursal) y ficha del propietario (clima de **su** comuna, con alertas) | `[!] Clima no disponible: ...` y la pantalla se muestra igual |
-| **3. api.boostr.cl** (feriados de Chile, sin clave) | Fecha, nombre y si es irrenunciable de cada feriado del año | Encabezado del menú (próximo feriado), al agendar una consulta ("¿agendar igual?") y opción 3 (consultas agendadas en feriados) | Encabezado "no disponible"; al agendar, aviso `[!] No se pudo verificar...` y se agenda igual; en la opción 3, las consultas que no se pudieron revisar se listan aparte |
+| **3. api.boostr.cl** (feriados de Chile, sin clave) | Fecha, nombre y si es irrenunciable de cada feriado del año | Encabezado del menú (próximo feriado), al reservar una hora ("¿Agendar igual?") y opción 3 (horas reservadas en feriados) | Encabezado "no disponible"; al reservar, aviso `[!] No se pudo verificar...` y se reserva igual; en la opción 3, las horas que no se pudieron revisar se listan aparte |
 
 Cada API pasa por las mismas cuatro piezas, cada una con una sola tarea:
 
@@ -1119,7 +1168,7 @@ internet, cuándo y con qué datos):
 (`WEATHER_API_KEY`) y la comuna de la sucursal (`VETCARE_COMUNA_SUCURSAL`)
 se leen del archivo `.env` con `python-dotenv`. Si falta un dato o está mal
 escrito, el programa **avisa y no inicia** (es mejor fallar al partir que a
-mitad de una atención). El `.env` **no se entrega**: se entrega
+mitad de una atención). El `.env` **no se sube al repositorio**: se sube
 `.env.example`, la plantilla sin clave. Los tiempos de espera
 (`VETCARE_TIMEOUT_SEGUNDOS` y `VETCARE_MAX_INTENTOS`) son **opcionales**: si
 faltan se usan 3 s y 2 intentos, pero mal escritos tampoco dejan iniciar.
@@ -1146,7 +1195,7 @@ del propietario afecta** (`revisar_clima_de(propietario)` devuelve un
 
 | Condición (temperatura real, no la sensación térmica) | Mascotas nombradas | Por qué |
 |---|---|---|
-| **Más de 28 °C** | Las de **raza braquicéfala** (`raza.es_braquicefala`) y los **perros y gatos sin raza registrada**, con un mensaje fijo que lo aclara | El enunciado habla de razas caninas, pero los gatos persa e himalayo también son braquicéfalos (hocico corto) y sufren el calor igual. Una raza conocida que no es braquicéfala (labrador, siamés...) no genera alerta |
+| **Más de 28 °C** | Las de **raza braquicéfala** (`raza.es_braquicefala`) y los **perros y gatos sin raza registrada**, con un mensaje fijo que lo aclara | Es común hablar solo de razas caninas, pero los gatos persa e himalayo también son braquicéfalos (hocico corto) y sufren el calor igual. Una raza conocida que no es braquicéfala (labrador, siamés...) no genera alerta |
 | **Menos de 8 °C o lluvia** | Los **pacientes geriátricos** de cualquier especie, con su edad | La edad geriátrica ya está en el catálogo de especies (perro desde 7 años, conejo desde 5...) |
 
 Si hay calor y lluvia el mismo día, salen las dos alertas. Ejemplo de la
@@ -1206,9 +1255,44 @@ Comunas parecidas:
   propietario, a la comuna de la sucursal del `.env`, al clima y al cliente
   de WeatherAPI.
 
+### Agenda de horas
+
+La opción 10 del menú principal. Una **cita** (`CITA`) es la hora reservada; la
+**consulta** (`CONSULTA`) nace cuando el paciente llega.
+
+```
+Reservar (RUT, teléfono, animal, motivo, día y hora)
+   │
+   ▼
+POR_ASIGNAR ──► recepción elige veterinario ──► ASIGNADA ──► llega el paciente ──► RECIBIDA
+   │                                               │                              (+ consulta)
+   └───────────────────────┬───────────────────────┘
+                           └──► CANCELADA (libera la hora)
+```
+
+- **Reservar es corto:** quien llama puede no estar registrado, así que no se
+  piden los datos de la mascota. Si el RUT ya es de un propietario, Enter
+  mantiene su teléfono. Si ese RUT ya tiene una hora pendiente, se muestra y
+  no se reserva otra.
+- **Las horas sin cupo se ven, pero no tienen número** para elegirlas. El cupo
+  de cada bloque de 30 minutos es la cantidad de veterinarios que atienden ese
+  animal; una cita de otro animal también cuenta si la atendería alguno de
+  ellos.
+- **Dos ventanas a la vez:** el cupo se revisa otra vez al guardar, dentro de
+  una transacción `BEGIN IMMEDIATE` (la segunda ventana espera a la primera),
+  y un índice `UNIQUE` impide que un veterinario tenga dos citas a la misma
+  hora.
+- **Aviso en el menú principal:** cuántas horas esperan veterinario.
+- **Al recibir** se registran el dueño y la mascota si es su primera visita, y
+  se crea la consulta con el veterinario y el motivo de la cita.
+- **Cambiar el día o la hora** mantiene al veterinario si está libre; si no,
+  la cita vuelve a POR_ASIGNAR y se ofrece elegir otro.
+- **Una urgencia** se registra en Consultas, opción 2, sin hora y sin ocupar
+  cupo.
+
 ### Feriados oficiales (API 3)
 
-API elegida del catálogo oficial: **Feriados Oficiales de Chile**
+API: **Feriados Oficiales de Chile**
 (`https://api.boostr.cl/holidays/{año}.json`). Se usa en tres lugares:
 
 1. **Encabezado del menú:** el próximo feriado y cuánto falta.
@@ -1217,42 +1301,24 @@ API elegida del catálogo oficial: **Feriados Oficiales de Chile**
  [PRÓXIMO FERIADO]  : Inmaculada Concepción, martes 08-12 (en 2 días)
 ```
 
-2. **Al agendar una consulta:** si la fecha es feriado (irrenunciable o no),
+2. **Al reservar o cambiar una hora:** si la fecha es feriado (irrenunciable o no),
    el sistema pregunta si hay quien atienda. La clínica puede abrir en un
    feriado si hay personal, así que **no se bloquea**: se pide confirmar.
 
 ```
-Fecha de la consulta (DD-MM-AAAA): 25-12-2026
 [!] El 25-12-2026 es feriado irrenunciable: Navidad.
 ¿Hay quien atienda ese día? ¿Agendar igual? (s/n):
 ```
 
    La regla vive en el **servicio**, no solo en la pantalla:
-   `agendar_consulta(..., confirmar_feriado=False)` rechaza un feriado que
+   `CitaService.reservar(..., confirmar_feriado=False)` rechaza un feriado que
    no venga confirmado con `True`. Así, aunque una pantalla se olvide de
-   preguntar, nunca se agenda un feriado sin confirmación.
+   preguntar, nunca se reserva en un feriado sin confirmación.
 
-3. **Opción 3 del menú, "Agenda en Feriados: Consultas por Confirmar"**
-   (la Pantalla 4 del enunciado): las consultas AGENDADAS que caen en un
-   feriado, agrupadas por día, con el tutor y su teléfono, para que
-   recepción confirme quién atiende o llame para cambiar la hora.
-
-```
-================================================================================
-                  AGENDA EN FERIADOS - CONSULTAS POR CONFIRMAR
-================================================================================
- [CONSULTAS AGENDADAS EN DÍAS FERIADOS]:
-
- viernes 25-12-2026 - Navidad (irrenunciable)
- 1. Consulta N° 5: Rocky (PERRO) con Carlos Soto
-    * Tutor    : Pedro Díaz
-    * Teléfono : +56 9 9887 7665
-    * Motivo   : Urgencia: vomitos
---------------------------------------------------------------------------------
- Indicación: confirme que el veterinario atiende ese día; si no,
- llame al tutor para cambiar la hora (Consultas > Cancelar y agendar).
-================================================================================
-```
+3. **Opción 3 del menú, "Agenda en Feriados: Horas por Confirmar"**: las horas
+   reservadas que caen en un feriado, agrupadas por día, con el teléfono de
+   quien reservó, para que recepción confirme quién atiende o llame para
+   cambiar la hora (Agenda, opción 5).
 
 **Mañas de la API** (probadas con la API real):
 
@@ -1268,7 +1334,7 @@ Fecha de la consulta (DD-MM-AAAA): 25-12-2026
 **"No sé" no es "no":** si la API no responde, `FeriadoService.buscar_feriado`
 lanza `ServicioExternoError` en vez de devolver `None` ("no es feriado").
 Así la pantalla dice "no se pudo verificar" y la opción 3 lista esas
-consultas aparte, en vez de mostrar un `[OK]` falso. Los feriados **no se
+horas aparte, en vez de mostrar un `[OK]` falso. Los feriados **no se
 guardan** en la base de datos: se piden por año y quedan en memoria mientras
 el programa está abierto (si la API falló, se vuelve a intentar en la
 siguiente pregunta).
@@ -1388,7 +1454,7 @@ conn.execute(sql, (patron,))
 
 ### Cómo se comprueba
 
-`tests/test_seguridad_sqli.py` revisa **los 9 DAO** a la vez (los 8 de la
+`tests/test_seguridad_sqli.py` revisa **los 10 DAO** a la vez (los 9 de la
 clínica y `DivisaDAO`; este último se busca por código y no por ID, así que
 sus ataques están en `test_divisa_dao.py`):
 
@@ -1396,7 +1462,7 @@ sus ataques están en `test_divisa_dao.py`):
 |---|---|
 | `test_ningun_sql_se_arma_pegando_texto` | Lee el código de cada archivo de `dao/` con `ast` (el "árbol" que arma Python al leer un archivo) y falla si encuentra un f-string, `+`, `%` o `.format()` con SQL, o un `execute()` sin un SQL fijo. Si alguien agrega un DAO inseguro en el futuro, este test lo detecta. |
 | `test_el_revisor_detecta_un_dao_inseguro` | Le entrega código inseguro **escrito como texto** (nunca se ejecuta ni queda en el proyecto) y comprueba que el revisor lo detecta. |
-| `test_ids_raros_o_ataques_no_traen_nada_ni_cierran_el_programa` | Con una BD de demostración, ataca `obtener_por_id_estricto` de los 7 DAO con `"1 OR 1=1"`, `"' OR '1'='1"`, `True`, `1.0`, `None`... Todos responden "no existe", sin traer datos ni cerrar el programa. |
+| `test_ids_raros_o_ataques_no_traen_nada_ni_cierran_el_programa` | Con una BD de demostración, ataca `obtener_por_id_estricto` de los 9 DAO con `"1 OR 1=1"`, `"' OR '1'='1"`, `True`, `1.0`, `None`... Todos responden "no existe", sin traer datos ni cerrar el programa. |
 
 Además, cada `tests/test_*_dao.py` ataca las búsquedas de su propia tabla con
 `' OR '1'='1`, `' OR 1=1 --`, `'; DROP TABLE ...; --` y
@@ -1421,10 +1487,11 @@ sigue intacta.
 | **Listas de IDs como UN solo parámetro** (`WHERE id IN (SELECT value FROM json_each(?))`): el SQL queda fijo aunque la lista cambie de largo | `ids_en_json` (`dao/ayudantes.py`), `listar_por_ids`, `listar_por_estados` | Armar `IN (?, ?, ?...)` pegando texto según el largo de la lista (lo que el revisor `ast` prohíbe) |
 | **Datos validados ANTES del INSERT** (`validar_datos` del modelo) y objeto armado por el DAO con el ID de la BD, dentro de la transacción | `models/`, cada `insertar` | Objetos a medias o sin ID; un ID gastado por un registro que falló |
 | **Transacciones atómicas** (todo o nada) | `ConexionDB` y `ConsultaDAO.completar` | Consultas cobradas a medias, stock descontado sin cobrar |
+| **Cupo de la agenda revisado al guardar**, en una transacción `BEGIN IMMEDIATE`, más un índice `UNIQUE` veterinario + día + hora | `CitaDAO` | Que dos ventanas tomen el mismo último cupo, o que un veterinario quede con dos pacientes a la misma hora |
 | **Operaciones en SQL contra "actualización perdida"** (`stock = stock - ? WHERE stock >= ?`, `stock + ? <= ?`) | `ConsultaDAO`, `MedicamentoDAO` | Que dos ventanas abiertas descuenten o repongan el mismo stock y una pise a la otra |
 | **`subprocess` sin `shell=True`** para limpiar la pantalla | `utils/utilidades.py` | Inyección de comandos del sistema operativo |
 | **Sin usuarios ni contraseñas escritos en el código** (no hay "superadmin" oculto) | todo el proyecto | Puertas traseras (CWE-798) |
-| **Clave de la API fuera del código**: en el `.env` (no se entrega), validada al iniciar y **nunca mostrada** (no sale en `repr` ni en los mensajes de error; un test lo revisa) | `config/configuracion.py`, `WeatherApiCliente` | Filtrar la credencial en el código entregado o en pantalla (CWE-798) |
+| **Clave de la API fuera del código**: en el `.env` (no se sube al repositorio), validada al iniciar y **nunca mostrada** (no sale en `repr` ni en los mensajes de error; un test lo revisa) | `config/configuracion.py`, `WeatherApiCliente` | Filtrar la credencial en el código publicado o en pantalla (CWE-798) |
 | **Solo `https://`** y **timeout** en toda petición | `ClienteHTTP` | Datos viajando sin cifrar (CWE-319); programa colgado esperando a un servidor |
 | **https y lista blanca de sitios, también después de redirigir**: se revisa cada paso y la dirección final, no solo la inicial | `ClienteHTTP._revisar_redirecciones` | Que una redirección lleve la consulta (y la clave) a `http://` sin cifrar (CWE-319; hallazgo #4 de la auditoría) |
 | **Tope de 1 MB por respuesta**, leída por partes (`stream=True` + `iter_content`), y conexión cerrada siempre | `ClienteHTTP._leer_json` | Que una respuesta gigante o comprimida agote la memoria (CWE-770; hallazgo #3) |
@@ -1434,16 +1501,16 @@ sigue intacta.
 | **Respuestas de las APIs validadas como entrada no confiable** (estructura, mapeo a mano sin asignación masiva, contenido validado por el modelo) | `clientes/` | Que una respuesta alterada o dañada meta datos inválidos al sistema |
 | **Comuna solo del catálogo oficial** (346 comunas) | `utils/comunas.py` | Comunas inventadas o mal escritas que la API del clima confundiría con otro lugar |
 | **Año de los feriados validado antes de armar la URL** (solo un entero de 2000 a 2100) y **cada feriado revisado contra el año pedido** | `FeriadosCliente` | Que algo como `2026/../otra` viaje en la ruta; aceptar los feriados de otro año que la API devuelve sin avisar |
-| **Confirmación explícita para agendar en feriado** (`confirmar_feriado is True`, no basta `"s"` ni `1`) revisada en el servicio | `ConsultaService.agendar_consulta` | Que una pantalla mal hecha agende un feriado sin preguntar |
+| **Confirmación explícita para reservar en feriado** (`confirmar_feriado is True`, no basta `"s"` ni `1`) revisada en el servicio | `CitaService.reservar`, `CitaService.cambiar_hora` | Que una pantalla mal hecha reserve en un feriado sin preguntar |
 
 ### Auditoría de seguridad del código (`audit/`)
 
 El informe [`audit/informe_auditoria_ia.md`](audit/informe_auditoria_ia.md)
 es una **auditoría estática (SAST)** de todo el código, excepto `venv/`,
 `.vscode/`, `audit/` y `tests/`, contra el **OWASP Top 10:2021** y la
-clasificación **CWE**. Se hizo con 2 prompts de la clase: el de SAST de la
-Semana 13 (sobre el consumo de las APIs) y el de auditoría SAST (para todo el
-código). Sigue el formato del informe de ejemplo: tabla resumen, análisis de
+clasificación **CWE**. Se hizo con 2 prompts: uno de SAST sobre el
+consumo de las APIs y otro de auditoría SAST para todo el código. Tiene tabla
+resumen, análisis de
 cada hallazgo, código de refactorización completo, matriz antes/después y
 dictamen. En anexos van la bitácora con los prompts, los controles que ya
 existían (cada uno con el test que lo vigila) y la **verificación humana** de
@@ -1455,13 +1522,15 @@ cada hallazgo.
 | #2 | Sin registro de operaciones (A09, CWE-778) | Media | Aceptado: se hará junto con los usuarios, porque el registro debe decir **quién** |
 | #3 | Respuesta de la API sin tope de tamaño (A05, CWE-770) | Baja | **Corregido** (tope de 1 MB) |
 | #4 | https solo en la dirección inicial (A02, CWE-319) | Baja | **Corregido** (https también al final) |
-| #5 | Datos personales sin cifrar en el `.db` (A02, CWE-312) | Baja | Aceptado: el `.db` entregado solo tiene datos de demostración (ficticios); mejora futura |
+| #5 | Datos personales sin cifrar en el `.db` (A02, CWE-312) | Baja | Aceptado: el `.db` no se sube al repositorio y los datos de demostración son ficticios; mejora futura |
 | #6 | Dependencias sin escaneo de vulnerabilidades (A06, CWE-1104) | Baja | **Resuelto** (`pip-audit`, sin vulnerabilidades) |
 | #7 | Sin plazo total para recibir una respuesta lenta (A05, CWE-400) | Baja | **Corregido** (plazo total de 3 veces el timeout) |
 
 No hubo hallazgos críticos ni altos. Después de las últimas correcciones
 se repitió la auditoría sobre el código que cambió (**re-auditoría del
-09-12**, Anexo E del informe): no aparecieron vulnerabilidades nuevas.
+09-12**, Anexo E del informe): no aparecieron vulnerabilidades nuevas. La
+agenda de horas es posterior a esa auditoría: la cubren los tests, pero falta
+revisarla con el mismo método.
 
 ---
 
@@ -1495,7 +1564,7 @@ traceback de Python.
    ──► El menú sigue funcionando.
 ```
 
-**Cómo se ve un método del DAO** (mismo patrón que el DAO del profesor):
+**Cómo se ve un método del DAO** (todos siguen el mismo patrón):
 el `with` abre la transacción que entrega `ConexionDB` (el único
 `@contextmanager` del proyecto: hace `commit`, `rollback` y `close`), y el
 `except` del propio método traduce el error de SQLite:
@@ -1537,13 +1606,13 @@ a la vista.
 | Lugar equivocado del clima o lista de feriados vacía | `ServicioExternoError` ("no encontró la comuna", "aún no tiene los del año ...") | `WeatherApiCliente`, `FeriadosCliente` |
 | Redirección a `http://` o a un sitio fuera de la lista | `ServicioExternoError` ("dirección no segura", "sitio no permitido") | `ClienteHTTP` |
 | Archivo `.db` dañado o que no se puede abrir, al revisar la integridad | `PersistenciaError` (sin detalles técnicos) | `ConexionDB.revisar_integridad` |
-| Fecha de feriado sin confirmar al agendar | `OperacionInvalidaError` ("Confirme que hay quien atienda...") | `ConsultaService.agendar_consulta` |
+| Fecha de feriado sin confirmar al reservar | `OperacionInvalidaError` ("Confirme que hay quien atienda...") | `exigir_confirmacion_feriado` (`services/ayudantes.py`) |
 | Falta un dato del `.env` o está mal escrito | `ConfiguracionError` (el programa no inicia) | `Configuracion.cargar` |
 | Ctrl+C / error inesperado | Mensaje genérico, sin traceback | `main.py` |
 
 Los errores de las APIs **no cortan la pantalla**: el encabezado muestra "no
 disponible", la ficha del propietario muestra `[!] Clima no disponible: ...`,
-el dólar usa su respaldo guardado y, sin los feriados, la consulta se agenda
+el dólar usa su respaldo guardado y, sin los feriados, la hora se reserva
 igual con un aviso, y la auditoría (opción 4) muestra cada falla con su
 motivo y sigue con las demás. Solo un `.env` incompleto detiene el inicio
 (fail-fast).
@@ -1600,16 +1669,16 @@ VetCareError
 | `json` | Lista de IDs como un solo parámetro SQL (`'[2, 7]'`) |
 | `contextlib.contextmanager` | Conexión y transacción con `with` (commit/rollback/close) |
 | `abc` (`ABC`, `abstractmethod`) | Clase abstracta: `Persona` |
-| `enum` | `EstadoConsulta` (AGENDADA, EN_ATENCION, COMPLETADA, CANCELADA) |
-| `datetime` | Fechas de nacimiento, de consulta y de feriados |
+| `enum` | `EstadoConsulta`, `EstadoCita` y `MotivoCita` |
+| `datetime` | Fechas de nacimiento, de consulta y de feriados; horas de la agenda |
 | `pathlib` | Ruta absoluta de la BD (funciona desde cualquier carpeta) |
-| `typing`, `collections.abc` | Anotaciones de tipos. Se usa la forma moderna: `list[int]`, `dict[str, int]`, `X \| None` (PEP 585 y 604); `typing.List`, `Optional`... están marcados como *deprecated alias* en la documentación de Python desde 3.9. De `typing` solo quedan `Any`, `TypeVar` y `TYPE_CHECKING`; `Callable` e `Iterable` vienen de `collections.abc`. `ConexionDB.obtener_conexion` no lleva tipo de retorno, igual que el ejemplo de clases (`@contextmanager` ya lo define) |
+| `typing`, `collections.abc` | Anotaciones de tipos. Se usa la forma moderna: `list[int]`, `dict[str, int]`, `X \| None` (PEP 585 y 604); `typing.List`, `Optional`... están marcados como *deprecated alias* en la documentación de Python desde 3.9. De `typing` solo quedan `Any`, `TypeVar` y `TYPE_CHECKING`; `Callable` e `Iterable` vienen de `collections.abc`. `ConexionDB.obtener_conexion` no lleva tipo de retorno (`@contextmanager` ya lo define) |
 | `re` | RUT, email, unidades de medicamentos, código de divisa, clave de la API, fecha de un feriado |
 | `difflib` | "¿Quiso decir...?" con medicamentos y comunas parecidas |
 | `decimal` | Dólar, montos en USD y temperaturas exactos (`float` no lo es) |
-| `dataclasses` | Resultados inmutables: `DolarObtenido`, `AlertasClima`, `ConsultasEnFeriado`, `Configuracion`, `ServiciosClinica`, `ServiciosExternos` |
+| `dataclasses` | Resultados inmutables: `DolarObtenido`, `AlertasClima`, `HoraAgenda`, `CitasEnFeriado`, `Configuracion`, `ServiciosClinica`, `ServiciosExternos` |
 | `unicodedata` | Comparar comunas sin tildes (`"Ñuñoa"` -> `"nunoa"`) |
-| `textwrap` | Cortar las alertas a 80 columnas sin partir palabras; acortar el motivo en la lista de feriados |
+| `textwrap` | Cortar las alertas a 80 columnas sin partir palabras; acortar el motivo en las listas |
 | `time` | Pausa entre reintentos de una petición |
 | `subprocess`, `os` | Limpiar la pantalla (sin `shell=True`); leer variables del `.env` |
 | `unittest`, `unittest.mock`, `tempfile`, `ast` | Pruebas automatizadas |
@@ -1631,9 +1700,9 @@ Sistema Veterinarias/
 ├── main.py                      # Punto de entrada: carga .env, crear_tablas(), armar_servicios() y main()
 ├── README.md                    # Este documento
 ├── requirements.txt             # requests y python-dotenv
-├── .env.example                 # Plantilla de configuración (se entrega SIN clave)
-├── .env                         # Configuración real con la clave (NO se entrega)
-├── .gitignore                   # Lo que no se sube: .env, venv/, __pycache__/
+├── .env.example                 # Plantilla de configuración (SIN clave)
+├── .env                         # Configuración real con la clave (NO se sube)
+├── .gitignore                   # Lo que no se sube: .env, *.db, venv/, __pycache__/
 │
 ├── audit/
 │   └── informe_auditoria_ia.md  # Auditoría de seguridad (SAST) contra OWASP Top 10:2021
@@ -1645,12 +1714,12 @@ Sistema Veterinarias/
 ├── database/                    # Persistencia
 │   ├── __init__.py              # Exporta ConexionDB y RUTA_DB_POR_DEFECTO
 │   ├── conexion.py              # ConexionDB: context manager (commit/rollback/close), PRAGMA FK, integridad
-│   └── clinica_vetcare.db       # Base de datos SQLite con datos de demostración (si falta, se crea vacía)
+│   └── clinica_vetcare.db       # Base de datos SQLite (NO se sube; si falta, se crea vacía)
 │
 ├── docs/                        # Documentación del proyecto
 │   ├── Diagrama_UML_clases.md   # Diagrama de clases UML 2.5 en código PlantUML (con su explicación)
-│   ├── bpmn/                    # Un BPMN por opción del menú principal (01_… a 08_….drawio)
-│   └── tablero_kanban/          # Evidencias del tablero: 01_Product_Backlog a 05_Terminado
+│   ├── bpmn/                    # Un BPMN por opción del menú, de la 1 a la 8 (01_… a 08_….drawio)
+│   └── tablero_kanban/          # Capturas del tablero: 01_Product_Backlog a 05_Terminado
 │                                #   (00_columna.png + una captura por tarjeta)
 │
 ├── models/                      # Dominio: POO, encapsulamiento, invariantes
@@ -1666,6 +1735,10 @@ Sistema Veterinarias/
 │   ├── detalleconsulta.py       # DetalleConsulta: diagnóstico, tratamiento, receta
 │   ├── estadoconsulta.py        # Enum EstadoConsulta
 │   ├── consulta.py              # Consulta: raíz del agregado, máquina de estados
+│   ├── raza.py                  # Raza (catálogo): especie y si es braquicéfala
+│   ├── cita.py                  # Cita: una hora reservada con el RUT del dueño
+│   ├── estadocita.py            # Enum EstadoCita
+│   ├── motivocita.py            # Enum MotivoCita (control, vacuna, enfermo, otro)
 │   ├── divisa.py                # Divisa: valor del dólar (objeto de valor inmutable)
 │   ├── clima.py                 # Clima: clima actual y sus riesgos (objeto de valor inmutable)
 │   └── feriado.py               # Feriado: fecha, nombre, irrenunciable (objeto de valor inmutable)
@@ -1688,6 +1761,7 @@ Sistema Veterinarias/
 │   ├── mascota_dao.py           # MASCOTA
 │   ├── medicamento_dao.py       # MEDICAMENTO
 │   ├── consulta_dao.py          # CONSULTA + DETALLE_CONSULTA + RECETA_MEDICA
+│   ├── cita_dao.py              # CITA: horas reservadas y cupos de cada bloque
 │   └── divisa_dao.py            # DIVISA: último dólar obtenido (respaldo sin internet)
 │
 ├── services/
@@ -1698,8 +1772,9 @@ Sistema Veterinarias/
 │   ├── veterinario_service.py   # VeterinarioService: especialidades, especies, regla de exóticos
 │   ├── mascota_service.py       # MascotaService: mascotas
 │   ├── farmacia_service.py      # FarmaciaService: medicamentos, precio y stock
-│   ├── consulta_service.py      # ConsultaService: agenda, receta, cobro y feriados
-│   ├── servicios_clinica.py     # ServiciosClinica: agrupa los 6 (sin lógica)
+│   ├── cita_service.py          # CitaService: agenda de horas y feriados
+│   ├── consulta_service.py      # ConsultaService: recibir al paciente, receta y cobro
+│   ├── servicios_clinica.py     # ServiciosClinica: agrupa los 7 (sin lógica)
 │   ├── servicios_externos.py    # ServiciosExternos: agrupa dólar, clima, feriados y auditoría
 │   ├── dolar_service.py         # DolarService: guardado, internet o respaldo
 │   ├── clima_service.py         # ClimaService: clima y a qué mascotas alertar
@@ -1713,10 +1788,11 @@ Sistema Veterinarias/
 │   ├── veterinarios_screen.py
 │   ├── mascotas_screen.py
 │   ├── farmacia_screen.py
+│   ├── agenda_screen.py         # Opción 10: reservar, asignar, recibir, cambiar, cancelar
 │   ├── consultas_screen.py
 │   ├── dolar_screen.py          # Encabezado, opción 8 y total en dólares
 │   ├── clima_screen.py          # Encabezado y panel del clima con alertas
-│   ├── feriado_screen.py        # Encabezado y opción 3 (consultas en feriados)
+│   ├── feriado_screen.py        # Encabezado y opción 3 (horas en feriados)
 │   └── auditoria_screen.py      # Opción 4: estado de la BD y de las APIs
 │
 ├── exceptions/
@@ -1734,7 +1810,7 @@ Sistema Veterinarias/
 └── tests/                       # Pruebas automatizadas (unittest, BD temporal)
     ├── image/                   # Capturas de la ejecución de los tests
     ├── test_seguridad_sqli.py   # Auditoría SQLi de los DAO
-    ├── test_clinica_service.py  # Reglas de negocio de los 6 servicios (con los DAO reales)
+    ├── test_clinica_service.py  # Reglas de negocio de los servicios (con los DAO reales)
     ├── test_conexion.py         # ConexionDB: commit, rollback, FK
     ├── test_catalogos_dao.py    # EspecieDAO, EspecialidadDAO y RazaDAO
     ├── test_propietario_dao.py
@@ -1742,6 +1818,9 @@ Sistema Veterinarias/
     ├── test_mascota_dao.py
     ├── test_medicamento_dao.py
     ├── test_consulta_dao.py
+    ├── test_cita.py             # Cita y CitaDAO
+    ├── test_cita_service.py     # Agenda: horario, cupos, asignar, cambiar, recibir
+    ├── test_agenda_screen.py    # Pantallas de la agenda, con el teclado simulado
     ├── test_divisa_dao.py
     ├── test_divisa.py           # Divisa y precio en USD de un medicamento
     ├── test_clima.py            # Clima y sus umbrales de riesgo
@@ -1791,7 +1870,7 @@ El modelo de la base de datos (6.2) está en Mermaid: GitHub lo dibuja solo y en
 
 ### 6.1 Del diagrama al código
 
-**Tres relaciones que conviene leer con calma:**
+**Lo que conviene leer con calma:**
 
 - **`RecetaMedica o-- Medicamento` (agregación):** una línea de la receta
   *usa* un medicamento del inventario, pero el medicamento existe por su
@@ -1806,6 +1885,9 @@ El modelo de la base de datos (6.2) está en Mermaid: GitHub lo dibuja solo y en
   relación **no se guarda en una tabla aparte**: cada atención es una
   `Consulta`, que une a una mascota con un veterinario en una fecha (en UML,
   `Consulta` es la *clase asociación* de esa relación).
+- **`Cita` no se une con `Propietario`:** guarda solo el RUT, porque quien
+  reserva puede no estar registrado todavía. Sí conoce la especie y, cuando
+  recepción lo asigna, al veterinario (0 o 1: `tiene_veterinario()`).
 - **Sin `None` en el dominio:** todo objeto nace **ya guardado, con su ID**
   (lo arma el DAO después del `INSERT`); el detalle de una consulta es una
   lista de 0 o 1 elemento (`tiene_detalle()`); un propietario sin correo tiene
@@ -1830,7 +1912,8 @@ relación del UML):
 | **Composición** `Consulta *-- DetalleConsulta *-- RecetaMedica` | Las partes solo se agregan **a través de `Consulta`** (raíz del agregado), sin setter público; el detalle es una tupla de 0 o 1 | `DETALLE_CONSULTA.id_consulta UNIQUE` (0..1) y `RECETA_MEDICA.id_detalle`; las tres tablas las maneja **un** DAO |
 | **Agregación** `RecetaMedica o-- Medicamento` | La receta **recibe** un `Medicamento` que ya existe (no lo crea) | Llave foránea `RECETA_MEDICA.id_medicamento`; un medicamento recetado no se puede borrar |
 | **Dependencia** `Medicamento ..> Divisa` | `Divisa` llega como **parámetro** de `calcular_arancel_usd(dolar)` y no se guarda en el objeto | Nada: el precio en dólares no se guarda |
-| **Enumeración** `EstadoConsulta` | `class EstadoConsulta(Enum)` | `CHECK (estado IN ('AGENDADA', ...))` |
+| **Asociación 0 a 1** `Cita --> Veterinario` | Tupla de 0 o 1 (`tiene_veterinario()`; leer `veterinario` sin tenerlo lanza `DatosInvalidosError`) | `CITA.id_veterinario`, `NULL` mientras nadie esté asignado; un `CHECK` exige que calce con el estado |
+| **Enumeración** `EstadoConsulta`, `EstadoCita`, `MotivoCita` | `class EstadoConsulta(Enum)` | `CHECK (estado IN ('AGENDADA', ...))` |
 
 ### 6.2 Modelo de la base de datos (Mermaid)
 
@@ -1849,6 +1932,8 @@ erDiagram
     CONSULTA ||--o| DETALLE_CONSULTA : "tiene 0 o 1"
     DETALLE_CONSULTA ||--o{ RECETA_MEDICA : "líneas"
     MEDICAMENTO ||--o{ RECETA_MEDICA : "se receta en"
+    ESPECIE ||--o{ CITA : "animal que viene"
+    VETERINARIO |o--o{ CITA : "asignado a"
 
     PROPIETARIO {
         INTEGER id_propietario PK
@@ -1929,6 +2014,18 @@ erDiagram
         TEXT instrucciones
         INTEGER precio_cobrado "0 = sin cobrar (NOT NULL)"
     }
+    CITA {
+        INTEGER id_cita PK
+        TEXT rut "de quien reserva (sin FK)"
+        TEXT telefono "9 dígitos"
+        INTEGER id_especie FK
+        TEXT motivo "CONTROL, VACUNA, ENFERMO, OTRO"
+        TEXT comentario "obligatorio si es OTRO"
+        TEXT fecha "ISO"
+        TEXT hora "HH:MM, 24 horas"
+        INTEGER id_veterinario FK "NULL = por asignar"
+        TEXT estado "POR_ASIGNAR, ASIGNADA, RECIBIDA, CANCELADA"
+    }
     DIVISA {
         TEXT codigo PK "a-z y _ (ej: dolar)"
         TEXT nombre "nombre de la divisa"
@@ -1936,6 +2033,10 @@ erDiagram
         TEXT fecha "ISO"
     }
 ```
+
+`CITA` no tiene llave foránea a `PROPIETARIO`: quien reserva puede no estar
+registrado. Un índice `UNIQUE` (veterinario, fecha y hora, sin contar las
+canceladas) impide dos citas del mismo veterinario a la misma hora.
 
 `DIVISA` no se relaciona con las demás: guarda solo el **último** dólar
 obtenido, como respaldo para cuando internet falle (si llega uno más viejo,
@@ -1947,8 +2048,9 @@ feriados tampoco se guardan (viven en memoria).
 
 Todas las tablas son `STRICT` (SQLite rechaza un texto en una columna
 `INTEGER`) y, salvo `DIVISA` (su llave es el código), usan `AUTOINCREMENT`
-(un ID borrado no se reutiliza). Ninguna columna de datos admite `NULL`
-(`NOT NULL` en todas). Los
+(un ID borrado no se reutiliza). La única columna que admite `NULL` es
+`CITA.id_veterinario` (cita por asignar); en Python eso es una tupla vacía,
+no un `None`. Los
 `CHECK` repiten las reglas que nunca cambian (precio > 0, fechas válidas,
 mayúsculas, estados permitidos) como **segunda barrera**; los topes que la
 clínica podría querer cambiar viven solo en el modelo.
@@ -1964,8 +2066,8 @@ clínica podría querer cambiar viven solo en el modelo.
   está en su DAO.
 - **`armar_servicios(conexion, servicio_feriados) -> ServiciosClinica`**:
   crea los DAO (con las tablas ya listas), carga los catálogos y le entrega a
-  cada uno de los 6 servicios **solo los DAO que usa** (inyección de
-  dependencias manual); `ConsultaService` recibe también el de feriados. Los
+  cada uno de los 7 servicios **solo los DAO que usa** (inyección de
+  dependencias manual); `CitaService` recibe también el de feriados. Los
   tests usan esta misma función, con un servicio de feriados simulado.
 - **`armar_servicio_feriados(cliente_http) -> FeriadoService`**: `ClienteHTTP`
   → `FeriadosCliente`. Sin base de datos ni clave.
@@ -2009,14 +2111,14 @@ Python):
 | Transacción | El `with` de `obtener_conexion()`: `commit()` si todo salió bien, `rollback()` ante cualquier error (también Ctrl+C), `close()` siempre | Todo o nada: nunca queda una operación a medias ni el archivo bloqueado |
 | Tablas | `STRICT`, `CHECK`, `UNIQUE`, `FOREIGN KEY`, `AUTOINCREMENT` | La BD es la segunda barrera: rechaza lo que el modelo no alcanzó a frenar (por ejemplo, otra ventana) |
 
-**Lógica del CRUD** (igual en los 9 DAO; siempre con marcadores `?`):
+**Lógica del CRUD** (igual en los 10 DAO; siempre con marcadores `?`):
 
 | Operación | SQL | Lógica |
 |---|---|---|
 | **Registrar** | `INSERT` | El modelo limpia los datos (`validar_datos`) → `INSERT` → `cursor.lastrowid` da el ID → el DAO arma el objeto **dentro** de la transacción. Si algo falla, `rollback` y no se gasta ID |
 | **Consultar** | `SELECT ... WHERE ... = ?` (con `JOIN` para las relaciones) | Cada fila se convierte en objeto **por el constructor**, que vuelve a validar (una fila dañada da `PersistenciaError`). Buscar uno que no existe lanza `ElementoNoEncontradoError`; buscar varios devuelve una lista (puede ser vacía) |
 | **Actualizar** | `UPDATE ... WHERE id = ?` | `cursor.rowcount == 0` = ese ID no existe (si no, parecería que se guardó). Los números que cambian otras ventanas se actualizan **en el SQL** (`stock = stock + ?`), no con un valor calculado en Python |
-| **Eliminar** | `DELETE ... WHERE id = ?` | El servicio revisa antes y explica por qué no se puede ("tiene 2 mascotas"); la pantalla pide confirmación s/n; la llave foránea es la segunda barrera (`ReferenciaIntegridadError`). Las consultas nunca se eliminan: se cancelan (historial clínico) |
+| **Eliminar** | `DELETE ... WHERE id = ?` | El servicio revisa antes y explica por qué no se puede ("tiene 2 mascotas"); la pantalla pide confirmación s/n; la llave foránea es la segunda barrera (`ReferenciaIntegridadError`). Las consultas y las citas nunca se eliminan: se cancelan (historial) |
 
 ### Dominio (`models/`)
 
@@ -2031,6 +2133,10 @@ Python):
   (`bool` estricto: `1` o `"true"` se rechazan); `dias_que_faltan(hoy)`
   (0 = hoy, negativo = ya pasó). Recibe `hoy` como parámetro para que los
   tests no dependan del día en que se ejecutan.
+- **`Cita`**: una hora reservada (RUT, teléfono, especie, motivo, comentario,
+  fecha y hora), sin setters. `tiene_veterinario()`, `veterinario` y
+  `describir_motivo()` (el texto que pasa a la consulta: "Control: ..."). El
+  constructor revisa que el estado y el veterinario calcen.
 - **`Persona` (ABC)** → **`Propietario`**, **`Veterinario`**: datos
   personales validados; `obtener_rol()` abstracto;
   `_validar_datos_persona(...)` reúne las 4 reglas comunes (la reutilizan los
@@ -2061,7 +2167,7 @@ iniciar (`crear_tablas`). Lo común son funciones de **`dao/ayudantes.py`**:
 `traducir_error` (devuelve el error propio que corresponde a un error de
 SQLite; el `raise ... from error` lo hace cada método), `construir` (hidrata
 por el constructor, que vuelve a validar), `ids_en_json` (lista de IDs como un
-solo parámetro), `texto_a_fecha` y `es_id_posible`. Antes de un `INSERT` se
+solo parámetro), `texto_a_fecha`, `texto_a_hora` y `es_id_posible`. Antes de un `INSERT` se
 llama a `validar_datos` del modelo. Cada método abre su
 transacción con `with self.__conexion_db.obtener_conexion() as conn:` dentro
 de un `try/except` (ver sección 3). **Regla del proyecto: ningún DAO devuelve
@@ -2079,7 +2185,8 @@ todos los DAO.
 | `VeterinarioDAO` | `insertar(rut, ..., especialidades) -> Veterinario` (con sus especialidades, en una transacción), `agregar_especialidad`, `quitar_especialidad`, `asignar_especie`, `listar_todos`, `listar_por_ids`, `listar_por_especie` (JOIN: solo los que atienden esa especie), `obtener_por_*_estricto`, `existe_rut`, `actualizar`, `eliminar` |
 | `MascotaDAO` | `insertar(id_propietario, nombre, fecha_nacimiento, raza) -> Mascota`, `listar_todas`, `listar_por_propietario`, `agrupar_por_propietario`, `agrupar_por_consulta` (dueño y mascota de esas consultas, con JOIN), `obtener_por_id_estricto`, `obtener_id_propietario`, `existe_igual`, `actualizar`, `eliminar` |
 | `MedicamentoDAO` | `insertar(nombre_comercial, precio, stock) -> Medicamento`, `listar_todos`, `listar_por_ids`, `obtener_por_id_estricto`, `obtener_por_nombre_estricto` (sin contar espacios, usa el índice UNIQUE), `existe_nombre`, `buscar_por_termino` (`LIKE ? ESCAPE`), `actualizar`, `actualizar_precio`, `actualizar_nombre`, `reponer_stock` (`stock + ?`), `eliminar` |
-| `ConsultaDAO` | `insertar(id_mascota, fecha, motivo, valor_base, veterinario) -> Consulta`, `registrar_detalle(id_consulta, diagnostico, tratamiento) -> DetalleConsulta`, `insertar_receta(id_detalle, cantidad, instrucciones, medicamento) -> RecetaMedica`, `actualizar_receta`, `eliminar_receta`, `cancelar`, `completar` (estado + stock + precios en UNA transacción); lecturas filtradas por la BD: `listar_todas`, `listar_por_mascota`, `listar_por_estados`, `listar_agendadas_desde(fecha)`, `agrupar_por_mascota`, `agrupar_por_mascota_del_propietario`, `obtener_por_id_estricto`; conteos con `COUNT`: `contar_por_veterinario`, `contar_recetas_con_medicamento`. No elimina consultas: son historial clínico |
+| `CitaDAO` | `insertar(..., hoy) -> Cita` (revisa el cupo y "un RUT, una cita" en la misma transacción), `listar_por_fecha`, `listar_por_asignar`, `listar_activas_por_rut`, `listar_activas_desde`, `obtener_por_id_estricto`, `listar_horas_llenas(fecha, id_especie)`, `listar_veterinarios_libres(cita)`, `contar_por_asignar`, `contar_por_veterinario`, `asignar_veterinario`, `cambiar_hora`, `cancelar` |
+| `ConsultaDAO` | `insertar(id_mascota, fecha, motivo, valor_base, veterinario) -> Consulta`, `insertar_de_cita(cita, id_mascota, valor_base) -> Consulta` (consulta nueva + cita RECIBIDA en UNA transacción), `registrar_detalle(id_consulta, diagnostico, tratamiento) -> DetalleConsulta`, `insertar_receta(id_detalle, cantidad, instrucciones, medicamento) -> RecetaMedica`, `actualizar_receta`, `eliminar_receta`, `cancelar`, `completar` (estado + stock + precios en UNA transacción); lecturas filtradas por la BD: `listar_todas`, `listar_por_mascota`, `listar_por_estados`, `agrupar_por_mascota`, `agrupar_por_mascota_del_propietario`, `obtener_por_id_estricto`; conteos con `COUNT`: `contar_por_veterinario`, `contar_recetas_con_medicamento`. No elimina consultas: son historial clínico |
 | `DivisaDAO` | `guardar` (*upsert*: `ON CONFLICT (codigo) DO UPDATE ... WHERE` la fecha nueva no es más vieja), `obtener_por_codigo_estricto` |
 
 Las lecturas evitan el **problema N+1** (una consulta a la BD por cada
@@ -2087,7 +2194,7 @@ elemento de una lista): las relaciones se leen en consultas agrupadas con un
 número fijo de `SELECT`, sin importar cuántos registros haya (los tests los
 cuentan). Además, **la BD filtra, no Python**: para responder "¿qué
 veterinarios atienden perros?", "¿cuántas recetas tiene este medicamento?" o
-"¿qué consultas están agendadas desde hoy?" se usa `WHERE`, `JOIN` y
+"¿a qué horas ya no queda cupo?" se usa `WHERE`, `JOIN` y
 `COUNT`, en vez de traer todo y recorrerlo. Una consulta pide al
 `VeterinarioDAO` y al `MedicamentoDAO` **solo** los veterinarios y
 medicamentos que aparecen en sus filas (`listar_por_ids`). Los tests lo
@@ -2095,22 +2202,24 @@ comprueban mirando el SQL que llega a SQLite.
 
 ### Negocio (`services/`)
 
-Seis servicios, uno por tema. Importan las funciones que necesitan de
+Siete servicios, uno por tema. Importan las funciones que necesitan de
 **`services/ayudantes.py`** (`obtener`: busca o lanza
 `ElementoNoEncontradoError`, la usan las reglas; `buscar_o_none`: solo para los
-`buscar_*` que llaman las pantallas; `cambiar_datos_persona`), limpian los datos con
+`buscar_*` que llaman las pantallas; `exigir_confirmacion_feriado`;
+`cambiar_datos_persona`), limpian los datos con
 `validar_datos` del modelo y reciben por el constructor **solo** lo que usan:
 
 | Servicio (constructor) | Métodos |
 |---|---|
 | `CatalogoService(especie_dao, especialidad_dao, raza_dao)` (al crearse carga los catálogos si faltan) | `crear_catalogo_especies/especialidades/razas` (estáticos), `listar_especies/especialidades`, `listar_razas_de(id_especie)`, `obtener_raza`, `obtener_raza_no_especificada(id_especie)`, `buscar_especie/especialidad_por_id`, `obtener_especie/especialidad` (o error), `actualizar_edad_geriatrica_especie` |
 | `PropietarioService(propietario_dao, mascota_dao, consulta_dao)` | `registrar_propietario`, `actualizar_propietario` (incluido el RUT), `eliminar_propietario`, `listar_propietarios`, `buscar_propietario_por_id/rut`, `obtener_historial_facturacion`, `revisar_comuna`, `buscar_comunas_parecidas` |
-| `VeterinarioService(veterinario_dao, catalogo, consulta_dao)` | `registrar_veterinario` (una o más especialidades), `actualizar_veterinario`, `eliminar_veterinario`, `agregar/quitar_especialidad_a_veterinario`, `asignar_especie_a_veterinario` (regla de exóticos), `listar_veterinarios`, `listar_veterinarios_que_atienden(id_especie)`, `buscar_veterinario_por_id/rut` |
+| `VeterinarioService(veterinario_dao, catalogo, consulta_dao, cita_dao)` | `registrar_veterinario` (una o más especialidades), `actualizar_veterinario`, `eliminar_veterinario`, `agregar/quitar_especialidad_a_veterinario`, `asignar_especie_a_veterinario` (regla de exóticos), `listar_veterinarios`, `listar_veterinarios_que_atienden(id_especie)`, `buscar_veterinario_por_id/rut` |
 | `MascotaService(mascota_dao, propietario_dao, catalogo, consulta_dao)` | `registrar_mascota`, `actualizar_mascota`, `eliminar_mascota`, `listar_mascotas`, `buscar_mascota_por_id` |
 | `FarmaciaService(medicamento_dao, consulta_dao)` | `registrar_medicamento`, `revisar_nombre_medicamento`, `buscar_medicamentos_parecidos` (`difflib`), `unidades_desconocidas`, `corregir_nombre_medicamento`, `actualizar_precio_medicamento`, `reponer_stock_medicamento`, `eliminar_medicamento`, `listar_medicamentos`, `buscar_medicamento_por_id/nombre` |
-| `ConsultaService(consulta_dao, mascota_dao, veterinario_dao, medicamento_dao, propietario_dao, feriado_service)` | `agendar_consulta` (con `confirmar_feriado`), `consultar_feriado(fecha)`, `agregar_detalle_consulta`, `agregar/modificar/anular_receta_de_consulta`, `finalizar_consulta`, `cancelar_consulta`, `calcular_costo_consulta`, `listar_consultas(*estados)`, `buscar_consulta_por_id`, `duenos_y_mascotas_de(consultas)`, `revisar_consultas_en_feriados() -> ConsultasEnFeriado(en_feriado, sin_verificar)` |
+| `CitaService(cita_dao, veterinario_dao, catalogo, feriado_service, ahora=datetime.now)` | `horas_del_dia(fecha, id_especie) -> list[HoraAgenda(hora, disponible)]`, `reservar` (con `confirmar_feriado`), `asignar_veterinario`, `cambiar_hora`, `cancelar`, `buscar_cita_activa(rut)`, `listar_citas_del_dia`, `listar_por_asignar`, `contar_por_asignar`, `listar_veterinarios_libres`, `ultima_fecha()`, `consultar_feriado(fecha)`, `revisar_citas_en_feriados() -> CitasEnFeriado(en_feriado, sin_verificar)` |
+| `ConsultaService(consulta_dao, mascota_dao, veterinario_dao, medicamento_dao, propietario_dao, cita_dao, ahora=datetime.now)` | `recibir_cita(id_cita, id_mascota, valor_base)`, `registrar_sin_hora(id_mascota, id_veterinario, motivo, valor_base)`, `agregar_detalle_consulta`, `agregar/modificar/anular_receta_de_consulta`, `finalizar_consulta`, `cancelar_consulta`, `calcular_costo_consulta`, `listar_consultas(*estados)`, `buscar_consulta_por_id`, `duenos_y_mascotas_de(consultas)` |
 
-**`ServiciosClinica`** (`@dataclass(frozen=True)`) solo agrupa los seis para
+**`ServiciosClinica`** (`@dataclass(frozen=True)`) solo agrupa los siete para
 que `main.py` los entregue al menú; no tiene lógica. Cada pantalla recibe
 únicamente el servicio de su tema (por ejemplo, Farmacia recibe
 `FarmaciaService`; Mascotas recibe `MascotaService`, `CatalogoService` y
@@ -2127,7 +2236,7 @@ que `main.py` los entregue al menú; no tiene lógica. Cada pantalla recibe
   un `ValueError` de Python.
 - Los `buscar_*` de los servicios devuelven `X | None` para que las pantallas
   pregunten "¿existe?"; Pylance obliga a revisar el `None`. La regla "sin
-  opcionales" se aplica a los DAO y al dominio, como pide la pauta.
+  opcionales" se aplica a los DAO y al dominio.
 
 ### Servicios de las APIs y de la auditoría (`dolar_service.py`, `clima_service.py`, `feriado_service.py`, `auditoria_service.py`)
 
@@ -2166,7 +2275,7 @@ que `main.py` los entregue al menú; no tiene lógica. Cada pantalla recibe
   `estados()` y `cantidad_operativos()`. Cada estado es un
   `EstadoServicio(disponible, milisegundos, motivo)`. `reloj` y `ahora` se
   inyectan para que los tests fijen los tiempos.
-- Los resultados (`DolarObtenido`, `AlertasClima`, `ConsultasEnFeriado`,
+- Los resultados (`DolarObtenido`, `AlertasClima`, `CitasEnFeriado`,
   `ResultadoAuditoria`, `EstadoServicio`) son
   `@dataclass(frozen=True)` con tuplas: la pantalla los muestra, pero no los
   puede modificar.
@@ -2228,14 +2337,18 @@ servicio vuelve a revisar todo. Eliminar y completar piden confirmación s/n.
   actualice su encabezado.
 - `feriado_screen.py`: línea del próximo feriado ("en 2 días", "mañana",
   "hoy"; los días de la semana escritos a mano porque `strftime("%A")`
-  depende del idioma de Windows) y la opción 3, `subflujo_consultas_en_feriados`.
-- `consultas_screen.preguntar_si_es_feriado`: apenas se escribe la fecha al
-  agendar, avisa si es feriado y pregunta "¿Agendar igual? (s/n)"; sin
+  depende del idioma de Windows), la opción 3 (`subflujo_citas_en_feriados`) y
+  `preguntar_si_es_feriado`: apenas se escribe la fecha al reservar, avisa si es
+  feriado y pregunta "¿Agendar igual? (s/n)"; sin
   internet avisa que no se pudo verificar.
+- `agenda_screen.py`: opción 10. `pedir_hora` numera solo las horas con cupo;
+  `mostrar_aviso_por_asignar` es la línea del menú principal; al recibir a un
+  paciente nuevo usa los mismos formularios de Propietarios y Mascotas
+  (`registrar_propietario`, `registrar_mascota`).
 - `dolar_screen.py`: encabezado, opción 8 y el total en dólares de una
   consulta; si el valor es el guardado, lo avisa con `[!]`.
 - `clima_screen.py`: encabezado y panel `[MONITOREO CLIMÁTICO COMUNAL]` de la
-  ficha; `mostrar_alerta` arma cada alerta con el formato del enunciado y la
+  ficha; `mostrar_alerta` arma cada alerta y la
   corta a 80 columnas con `textwrap`; `texto_riesgo_calor` escribe la línea
   de cada mascota: su raza braquicéfala o el mensaje fijo si no se sabe.
 - `mascotas_screen.pedir_raza`: lista numerada de las razas de la especie
@@ -2260,7 +2373,7 @@ Ver la [jerarquía en la sección 3](#3-flujo-y-manejo-de-excepciones-por-capas)
   `validar_texto`, `validar_nombre`, `validar_nombre_persona`,
   `validar_nombre_mascota`, `validar_nombre_en_mayusculas` (medicamentos,
   especies y especialidades), `validar_rut` (módulo 11, guarda `CUERPO-DV`),
-  `validar_telefono`, `validar_fecha`, `convertir_fecha_iso`, `validar_fecha_no_futura`,
+  `validar_telefono`, `validar_fecha`, `validar_hora`, `convertir_fecha_iso`, `validar_fecha_no_futura`,
   `validar_entero_positivo`, `validar_entero_no_negativo`, `validar_booleano`,
   `validar_id`, `validar_email`, `validar_comuna` (devuelve el nombre
   oficial), `validar_decimal_positivo` y `validar_decimal_en_rango` (datos de
@@ -2282,7 +2395,7 @@ Ver la [jerarquía en la sección 3](#3-flujo-y-manejo-de-excepciones-por-capas)
 
 ### Pruebas (`tests/`)
 
-**781 pruebas** con `unittest`. Cada test usa **una base de datos temporal
+**853 pruebas** con `unittest`. Cada test usa **una base de datos temporal
 nueva** y los DAO reales (`armar_servicios` de `main.py`), así se prueban
 también los `CHECK`, las llaves foráneas y las transacciones; la base de
 datos real nunca se toca. Para revisar un resultado se **vuelve a leer** de
@@ -2295,8 +2408,9 @@ para comprobar que algún test falla con cada una.
 
 | Archivo | Qué prueba |
 |---|---|
-| `test_seguridad_sqli.py` | Auditoría SQLi de los 9 DAO (ver sección 2) |
-| `test_clinica_service.py` | Todas las reglas de negocio de los 6 servicios, editar/eliminar, topes, cerrar y abrir el programa, dos ventanas a la vez, N+1, agendar en feriado (con y sin confirmar, sin internet), la lista de consultas en feriados, que ningún modelo exista sin ID y que ninguno redefina la igualdad |
+| `test_seguridad_sqli.py` | Auditoría SQLi de los 10 DAO (ver sección 2) |
+| `test_clinica_service.py` | Las reglas de negocio de los servicios (menos la agenda), editar/eliminar, topes, cerrar y abrir el programa, dos ventanas a la vez, N+1, que ningún modelo exista sin ID y que ninguno redefina la igualdad |
+| `test_cita.py`, `test_cita_service.py`, `test_agenda_screen.py` | La agenda: horario y límite de meses, cupos por especie, dos ventanas por el último cupo, un RUT una cita, feriados (con y sin confirmar, sin internet), asignar, cambiar, cancelar, recibir al paciente, urgencias y las pantallas |
 | `test_*_dao.py` | Cada DAO: CRUD, `CHECK`, llaves foráneas, duplicados, filas dañadas, ataques en las búsquedas, datos inválidos que no llegan a la BD, y que los filtros estén **en el SQL** (se revisa el SQL que recibe SQLite) |
 | `test_conexion.py` | `commit`, `rollback`, `PRAGMA foreign_keys`, ruta absoluta, revisión de integridad (base sana, una página dañada a propósito y un archivo que no es base de datos) |
 | `test_utilidades.py` | Entradas por teclado (simuladas con `unittest.mock`), datos de demostración y `main()` (sin `.env` no abre la BD) |
@@ -2330,56 +2444,57 @@ Desde la carpeta del proyecto (en Windows se usa `py`; en otros sistemas,
 py main.py
 ```
 
-La **base de datos poblada** (`database/clinica_vetcare.db`) se entrega
-aparte; no está en el repositorio porque `.gitignore` excluye los `.db`.
-Contiene los catálogos de especies y especialidades
-y los datos de demostración (2 propietarios, 2 veterinarios, 4 mascotas,
-3 medicamentos y 6 consultas). Las consultas quedan en **los 4 estados**:
-dos agendadas, una **en atención** con receta (para completarla en vivo), una
-**completada** y cobrada (la ficha de Ana muestra $25.000 facturados y el
-stock de Amoxicilina bajó de 20 a 18), una **cancelada** y una agendada en el
-próximo feriado de fecha fija que **no** es irrenunciable (por ejemplo el
-21 de mayo), para el menú 3 "Agenda en feriados". Son datos **ficticios**;
-los RUT tienen dígito verificador válido pero no corresponden a personas
-reales.
+La base de datos (`database/clinica_vetcare.db`) no está en el repositorio
+(`.gitignore` excluye los `.db`): se crea sola la primera vez, con los
+catálogos de especies, especialidades y razas. Para probar el sistema con
+datos, elija la opción **9. Cargar datos de demostración** (solo en una base
+vacía: pasan por los mismos servicios y validaciones que un usuario, no es una
+puerta trasera). Carga 2 propietarios, 2 veterinarios, 4 mascotas, 3
+medicamentos, 5 consultas en **los 4 estados** (dos en espera, una **en
+atención** con receta, una **completada** y cobrada, una **cancelada**) y 3
+citas: una de Pedro ya asignada (hoy, si quedan horas), una por asignar de
+alguien que nunca ha venido y una de Ana, que cae en un feriado si hay uno
+antes del límite para reservar. Son datos **ficticios**; los RUT tienen dígito
+verificador válido pero no corresponden a personas reales.
 
 **Para empezar de cero:** cierre el programa y borre
 `database/clinica_vetcare.db`; al abrirlo de nuevo se crea vacía, solo con
-los catálogos. Los datos de demostración se vuelven a cargar con la opción
-**9. Cargar datos de demostración** (solo en una base vacía: pasan por los
-mismos servicios y validaciones que un usuario, no es una puerta trasera).
+los catálogos.
 
 ### Menús
 
 | Menú | Opciones |
 |---|---|
-| **Principal** (dashboard: sucursal, clima en vivo con alerta general, dólar y próximo feriado en el encabezado; se consultan una vez al iniciar) | 1 Gestión farmacéutica · 2 Propietarios y fichas clínicas · 3 Agenda en feriados: consultas por confirmar (API 3) · 4 Auditoría y estado de conectividad (revisa en el momento la BD y las 3 APIs, con su tiempo de respuesta; actualiza el encabezado) · 5 Veterinarios · 6 Mascotas · 7 Consultas y recetas · 8 Ver dólar del día (mindicador.cl; sin internet muestra el último guardado; actualiza el encabezado) · 9 Cargar datos de demostración · 0 Salir. Las opciones 1 a 4 tienen los números del enunciado v3 |
+| **Principal** (dashboard: sucursal, clima en vivo con alerta general, dólar y próximo feriado en el encabezado; se consultan una vez al iniciar) | 1 Gestión farmacéutica · 2 Propietarios y fichas clínicas · 3 Agenda en feriados: horas por confirmar (API 3) · 4 Auditoría y estado de conectividad (revisa en el momento la BD y las 3 APIs, con su tiempo de respuesta; actualiza el encabezado) · 5 Veterinarios · 6 Mascotas · 7 Consultas y recetas · 8 Ver dólar del día (mindicador.cl; sin internet muestra el último guardado; actualiza el encabezado) · 9 Cargar datos de demostración · 10 Agenda (el encabezado avisa cuántas horas esperan veterinario) · 0 Salir |
 | **1. Farmacia** | 1 Listar inventario · 2 Registrar medicamento · 3 Actualizar precio · 4 Reponer stock · 5 Eliminar (solo si no está en recetas) · 6 Corregir nombre (solo si no está en recetas) · 7 Ver detalle (precio en USD calculado en memoria con `calcular_arancel_usd`; no se guarda en la BD) |
 | **2. Propietarios** | 1 Listar · 2 Registrar (la comuna se revisa apenas se escribe, con sugerencias) · 3 Ficha integral (RUT con puntos, teléfono +56, comuna, mascotas, total facturado y clima de su comuna con alertas para sus mascotas) · 4 Editar datos (RUT, nombre, teléfono, comuna, email) · 5 Eliminar (solo sin mascotas) |
-| **5. Veterinarios** | 1 Listar · 2 Registrar (una o más especialidades) · 3 Asignar especie · 4 Agregar especialidad · 5 Quitar especialidad · 6 Editar datos · 7 Eliminar (solo sin consultas) |
+| **5. Veterinarios** | 1 Listar · 2 Registrar (una o más especialidades) · 3 Asignar especie · 4 Agregar especialidad · 5 Quitar especialidad · 6 Editar datos · 7 Eliminar (solo sin consultas ni citas) |
 | **6. Mascotas** | 1 Listar · 2 Registrar · 3 Ver ficha (historial) · 4 Editar (la especie solo sin consultas) · 5 Eliminar (solo sin consultas) · 6 Cambiar edad geriátrica de una especie |
-| **7. Consultas** | 1 Listar · 2 Agendar (si la fecha es feriado, pregunta si se agenda igual) · 3 Ver detalle (incluye el total aproximado en dólares) · 4 Iniciar atención (diagnóstico) · 5 Receta (agregar o quitar medicamentos) · 6 Completar (cobrar) · 7 Cancelar |
+| **7. Consultas** | 1 Listar · 2 Atención sin hora (urgencia, para hoy) · 3 Ver detalle (incluye el total aproximado en dólares) · 4 Iniciar atención (diagnóstico) · 5 Receta (agregar o quitar medicamentos) · 6 Completar (cobrar) · 7 Cancelar |
+| **10. Agenda** | 1 Reservar una hora (si la fecha es feriado, pregunta si se reserva igual) · 2 Asignar veterinario a una hora reservada · 3 Ver la agenda de un día · 4 Recibir a un paciente (llegó a su hora) · 5 Cambiar el día o la hora · 6 Cambiar el veterinario · 7 Cancelar una hora |
 
 En todos los menús, **0 = volver**. Al editar, **Enter vacío mantiene el
 valor actual**. Las fechas se escriben `DD-MM-AAAA`.
 
-**Flujo de una consulta:**
+**Flujo de una consulta** (la crea Agenda 4 al recibir al paciente, o
+Consultas 2 si es una urgencia):
 
 ```
-Agendar ──► Iniciar atención (diagnóstico) ──► Receta (medicamentos) ──► Completar
-   │                       │                                    (descuenta stock y cobra)
+En espera ──► Iniciar atención (diagnóstico) ──► Receta (medicamentos) ──► Completar
+   │                       │                                      (descuenta stock y cobra)
    └───────────────────────┴──► Cancelar (no toca el stock)
 ```
 
 ### Ejecutar las pruebas
 
 ```bash
-py -m unittest -v                              # todas (781, ~50 s)
+py -m unittest -v                              # todas (853, ~2 min)
 py -m unittest tests.test_seguridad_sqli -v    # solo la auditoría SQLi
 py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes en consola)
 ```
 
-**Resultado obtenido (todas las pruebas):**
+**Resultado obtenido (todas las pruebas; captura del 09-12-2026, cuando eran
+720):**
 
 ![Evidencia - Ejecución de todas las pruebas](tests/image/resultado_todos_los_tests.png)
 
@@ -2396,9 +2511,16 @@ py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes
   con IDs, sin datos personales ni la clave.
 - **Cifrar los datos personales en disco** (hallazgo #5): cifrado del disco
   del equipo o una base de datos cifrada (SQLCipher).
-- **Horario de consultas:** bloques de 30 minutos en el horario de la
-  clínica, sin que un veterinario o una mascota tengan dos consultas en el
-  mismo bloque.
+- **Agenda por internet:** que el dueño reserve desde una página web, con un
+  calendario mensual para elegir el día. `CitaService` ya tiene las reglas; la
+  web no debe mostrar los datos de una reserva solo con el RUT, porque el RUT
+  no prueba quién es (hace falta una cuenta con clave).
+- **Bloquear horas de un veterinario** (vacaciones, licencia, cirugía): hoy
+  recepción simplemente no se las asigna.
+- **Avisar al dueño** por correo o WhatsApp cuando se le asigna veterinario o
+  cambia su hora.
+- **Segunda hora para el mismo RUT**, autorizada por recepción (dos mascotas).
+- **BPMN de la agenda** (opción 10).
 - **Traspaso de una mascota a otro dueño** y **quitar especies a un
   veterinario** (con sus reglas para el historial).
 - Separar el nombre del medicamento en nombre, concentración y unidad.
@@ -2411,10 +2533,10 @@ py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes
   las comunas que la API no reconoce por nombre (Hualpén, San Pedro de la
   Paz...).
 - **Recargo de urgencia en domingos y feriados:** cobrar un porcentaje extra
-  sobre el valor de la atención, calculado al agendar y guardado en la
-  consulta (como el precio congelado de los medicamentos).
-- **Reagendar una consulta** directamente desde la lista de consultas en
-  feriados (hoy se cancela y se agenda de nuevo).
+  sobre el valor de la atención, calculado al recibir al paciente y guardado
+  en la consulta (como el precio congelado de los medicamentos).
+- **Cambiar la hora** directamente desde la lista de horas en feriados (hoy se
+  hace en Agenda, opción 5).
 
 ---
 
@@ -2437,8 +2559,9 @@ decisiones de diseño. El trabajo se repartió así:
    planteaba las opciones posibles (2 o 3 caminos, con sus ventajas y
    riesgos) y el usuario decidía cuál seguir, o pedía otra. Así se
    definieron, por ejemplo, la regla de exóticos, que el stock solo baje al
-   completar, preguntar antes de agendar en un feriado, el respaldo del
-   dólar en la BD y separar el servicio en 6 (todas las de [Reglas de Negocio, Invariantes y Decisiones de Diseño](#reglas-de-negocio-invariantes-y-decisiones-de-diseño)).
+   completar, preguntar antes de reservar en un feriado, el respaldo del
+   dólar en la BD, separar los servicios por tema y que el veterinario de una
+   cita lo asigne una persona (todas las de [Reglas de Negocio, Invariantes y Decisiones de Diseño](#reglas-de-negocio-invariantes-y-decisiones-de-diseño)).
    Con la opción elegida, el desarrollo se realizó en conjunto: la IA
    escribía una primera versión y el usuario la revisaba, la probaba en el
    programa y pedía ajustes cuando algo tenía errores o no hacía lo
@@ -2452,7 +2575,7 @@ El detalle por carpeta está en [10.8](#108-qué-partes-se-apoyaron-en-ia).
 | Control | Qué detecta |
 | :--- | :--- |
 | **Probar antes de afirmar** | Cada afirmación sobre SQLite, Python o una API se comprobó con un script pequeño antes de usarla en el código (casos en 10.4). |
-| **Tests automáticos** (`unittest`, 781) | Que el programa hace lo que debe y que los errores se rechazan. |
+| **Tests automáticos** (`unittest`, 853) | Que el programa hace lo que debe y que los errores se rechazan. |
 | **Pruebas de mutación** | Se rompía el código a propósito en una copia (por ejemplo, quitar una regla) y se revisaba que algún test fallara. Si ningún test fallaba, faltaba un test y se agregaba. |
 | **Sesiones simuladas** | El programa real se ejecutaba con respuestas escritas en un archivo, para revisar las pantallas completas, incluso con las APIs caídas. |
 | **Pylance y Black** | Errores de tipos y formato del código. |
@@ -2463,9 +2586,9 @@ El detalle por carpeta está en [10.8](#108-qué-partes-se-apoyaron-en-ia).
 | Sugerencia o idea | Por qué se descartó | Qué se hizo |
 | :--- | :--- | :--- |
 | Un "superadministrador" oculto para hacer pruebas | Sería una puerta trasera con una credencial en el código (CWE-798) | Pruebas con tests y datos de demostración (opción 9) |
-| `limpiar_pantalla` con `shell=True` (así venía en el tutorial) | Abre la puerta a la inyección de comandos (CWE-78) | `subprocess.run` con una lista de argumentos |
+| `limpiar_pantalla` con `shell=True` (así venía en un tutorial) | Abre la puerta a la inyección de comandos (CWE-78) | `subprocess.run` con una lista de argumentos |
 | `INSERT OR IGNORE` para cargar los catálogos | Se probó que se salta **en silencio** una fila que rompe un `CHECK` | `ON CONFLICT (id) DO NOTHING`, que solo ignora el ID repetido |
-| Tests del servicio con DAO "falsos" | Habría que mantener 7 clases que se porten igual que las reales; si una difiere, el test pasa y el programa falla | Tests con los DAO reales y una BD temporal |
+| Tests del servicio con DAO "falsos" | Habría que mantener una clase falsa por DAO que se porte igual que la real; si una difiere, el test pasa y el programa falla | Tests con los DAO reales y una BD temporal |
 | Un archivo DAO inseguro para mostrar la inyección SQL | Ningún código inseguro dentro del proyecto | La comparación f-string vs. `?` va solo como texto (sección 2) y los ataques se hacen contra los DAO reales |
 
 ### 10.4 Supuestos que resultaron falsos al probarlos
@@ -2493,9 +2616,9 @@ Estos casos muestran por qué no se aceptó nada sin probarlo:
 ### 10.5 IA en la auditoría de seguridad
 
 La auditoría de [`audit/informe_auditoria_ia.md`](audit/informe_auditoria_ia.md)
-se hizo con los dos prompts de la clase, copiados tal cual en su Anexo A:
+se hizo con dos prompts, copiados tal cual en su Anexo A:
 
-- **Prompt especializado para SAST avanzado** (Semana 13): consumo de las
+- **Prompt especializado para SAST avanzado:** consumo de las
   APIs (timeouts, fuga de credenciales y errores transitorios).
 - **Prompt de auditoría estática (SAST) con formato estricto:** todo el
   código contra el OWASP Top 10:2021 y CWE.
@@ -2520,8 +2643,8 @@ trató así:
   repitió el prompt 2 sobre el código que cambió. No hubo vulnerabilidades
   nuevas; el estado de los 7 hallazgos se mantuvo.
 
-El mismo método sirvió para revisar el **ejemplo "seguro" de la clase**: un
-script mostró que el mensaje de `ConnectionError` de `requests` incluye la
+El mismo método sirvió para revisar un **ejemplo "seguro"** de consumo de
+APIs: un script mostró que el mensaje de `ConnectionError` de `requests` incluye la
 URL completa con `?key=...`, así que imprimirlo filtra la clave de la API
 (CWE-532/209). Por eso `ClienteHTTP` nunca muestra los mensajes de
 `requests`, y un test lo vigila
@@ -2554,11 +2677,12 @@ IA acelera el trabajo, pero el criterio final es humano.
 | Carpeta | Origen | Qué se corrigió, adaptó o descartó |
 |---|---|---|
 | `models/` | **Escrito por el usuario**, revisado y corregido con IA | Validaciones reunidas en `utils/validaciones.py`; RUT y teléfono solo con dígitos ASCII; textos sin caracteres invisibles (CWE-150); topes de largo y valor; se **quitó** la clase `Entidad` y los `None` del dominio; `DatosInvalidosError` como excepción de dominio |
-| `dao/` | **Escrito por el usuario** (base: tutorial de clases), revisado y corregido con IA | Un ID escrito como texto cerraba el programa (`es_id_posible`); `LIKE ? ESCAPE`; `ON CONFLICT DO NOTHING` en vez de `INSERT OR IGNORE`; stock restado en el SQL (dos ventanas); filtros y conteos en la BD (`JOIN`, `COUNT`, `json_each`); se **descartó** `@contextmanager` en los DAO |
+| `dao/` | **Escrito por el usuario** (base: un tutorial), revisado y corregido con IA | Un ID escrito como texto cerraba el programa (`es_id_posible`); `LIKE ? ESCAPE`; `ON CONFLICT DO NOTHING` en vez de `INSERT OR IGNORE`; stock restado en el SQL (dos ventanas); filtros y conteos en la BD (`JOIN`, `COUNT`, `json_each`); se **descartó** `@contextmanager` en los DAO |
 | `exceptions/` | **Escrito por el usuario** | Se agregaron `PersistenciaError`, `ReferenciaIntegridadError`, `ServicioExternoError` y `ConfiguracionError` al sumar la BD y las APIs; `DatosInvalidosError` pasó a ser la excepción de dominio (hereda también de `ValueError`) |
-| `database/conexion.py` | Tutorial de clases, ajustado con IA | Ruta absoluta; `rollback` también con Ctrl+C; se **quitó** el tipo `Iterator` (igual al ejemplo de clases) |
-| `services/` | Desarrollado en colaboración con la IA, con las reglas y decisiones del usuario | Se separó el servicio único en 6 servicios por tema; las reglas de negocio las definió el usuario (exóticos, stock al completar, feriados) |
+| `database/conexion.py` | Un tutorial, ajustado con IA | Ruta absoluta; `rollback` también con Ctrl+C; se **quitó** el tipo `Iterator` |
+| `services/` | Desarrollado en colaboración con la IA, con las reglas y decisiones del usuario | Se separó el servicio único en servicios por tema; las reglas de negocio las definió el usuario (exóticos, stock al completar, feriados, cupos de la agenda) |
 | `screens/`, `utils/` | Elaborado de forma conjunta con la IA, con decisiones del usuario | Se **descartó** `shell=True` al limpiar la pantalla (CWE-78); textos repetidos movidos a `utils/mensajes.py` |
+| Agenda (`cita*.py`, `agenda_screen.py`) | Escrita por la IA con el diseño y las decisiones del usuario | El usuario definió que se reserve solo con el RUT, un RUT una hora, el cupo según el equipo y que recepción asigne a mano; se **descartaron** por ahora los bloqueos de veterinarios |
 | `clientes/`, `config/` (APIs) | Implementado en colaboración con la IA, con decisiones del usuario | Fecha con `[:10]` y `fromisoformat` dejaban pasar datos malos; WeatherAPI devolvía otro país; la clave no puede aparecer en mensajes de error; hallazgos #3, #4 y #7 de la auditoría |
 | `tests/` | Elaborado en conjunto con la IA | El usuario comprobó con pruebas de mutación que detectan errores; se agregaron los tests que faltaban |
-| `audit/` | Generado por IA con los prompts de clase | Cada hallazgo lo verificó el usuario a mano (Anexo D del informe) |
+| `audit/` | Generado por IA con dos prompts de auditoría | Cada hallazgo lo verificó el usuario a mano (Anexo D del informe) |
