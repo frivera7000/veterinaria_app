@@ -177,7 +177,7 @@ detalle en la sección 10).
 | **Supuesto sin probar:** "con `timeout=5` la petición nunca demora más de 5 segundos". | El `timeout` de `requests` vale por cada lectura, no por la respuesta completa: un servidor de prueba que enviaba la respuesta de a poco tardó 4 s con `timeout=1`. | Plazo total (timeout × 3) medido con `time.monotonic()` (hallazgo #7 de la auditoría). | `test_h07_respuesta_que_llega_de_a_poco_se_corta`. |
 | **Validación débil de datos externos:** leer la fecha de una API con `texto[:10]` o con `datetime.fromisoformat`. | Deja pasar fechas con basura al final y formatos como `"20261225"` o `"2026-W52-5"`. | Se exige primero el formato `AAAA-MM-DD` con una expresión regular y después se convierte. | `test_fecha_con_otro_formato_o_imposible` (feriados) y `test_fecha_invalida` (dólar). |
 | **Atajo de SQL:** `INSERT OR IGNORE` para cargar los catálogos. | Se probó que se salta en silencio una fila que rompe un `CHECK`. | `ON CONFLICT (id) DO NOTHING`, que solo ignora el ID repetido. | `test_dato_invalido_en_el_catalogo_no_se_salta_en_silencio`. |
-| **BPMN monolítico:** la IA describe el flujo como una sola secuencia, sin decir qué rol ejecuta cada tarea. | No se distinguen los carriles (*lanes*) de responsabilidad. | Un carril por rol que ejecuta tareas en ese proceso; el Tutor y las APIs como pools externos; sin carriles vacíos. Los procesos de atención (Consultas) y de ficha (Propietarios) incluyen los 4 roles: **Tutor**, **Recepcionista**, **Veterinario** y **Sistema**. | Archivos `docs/bpmn/01_…` a `08_….drawio`. |
+| **BPMN monolítico:** la IA describe el flujo como una sola secuencia, sin decir qué rol ejecuta cada tarea. | No se distinguen los carriles (*lanes*) de responsabilidad. | Un carril por rol que ejecuta tareas en ese proceso; el Tutor y las APIs como pools externos; sin carriles vacíos. Los procesos de atención (Consultas) y de ficha (Propietarios) incluyen los 4 roles: **Tutor**, **Recepcionista**, **Veterinario** y **Sistema**. | Archivos de `docs/bpmn/`. |
 
 ---
 
@@ -487,8 +487,8 @@ Para:   que la agenda muestre siempre lo que de verdad va a pasar
 
 Une cada requerimiento con la historia de usuario que lo entrega, el BPMN que
 modela su proceso, las clases del [diagrama de clases](docs/Diagrama_UML_clases.md)
-que lo implementan y el test que lo comprueba. Hay un BPMN por cada opción del 1 al 8
-del menú principal, por eso algunos RF no tienen uno propio (su proceso ocurre dentro de
+que lo implementan y el test que lo comprueba. Hay un BPMN por cada opción del menú
+principal (menos la 9), por eso algunos RF no tienen uno propio (su proceso ocurre dentro de
 otra opción).
 
 | RF | Historia | BPMN (opción) | Clases del diagrama UML | Test que lo comprueba |
@@ -505,14 +505,14 @@ otra opción).
 | RF-10 | HU-04 | — | `FarmaciaService`, `ConsultaDAO.contar_recetas_con_medicamento`, `MedicamentoDAO` | `test_no_se_elimina_si_esta_recetado` |
 | RF-11 | HU-07 | [8](docs/bpmn/08_dolar_del_dia.drawio) | `Medicamento.calcular_arancel_usd`, `Divisa`, `MindicadorCliente`, `DolarService` | `test_precio_en_dolares_exacto` |
 | RF-12 | HU-07 | [8](docs/bpmn/08_dolar_del_dia.drawio) | `DolarService`, `DivisaDAO` | `test_sin_internet_usa_el_guardado_y_avisa` |
-| RF-13 | HU-05 | — | `Cita`, `EstadoCita`, `MotivoCita`, `CitaService.reservar`, `CitaDAO` | `test_dos_veterinarios_dos_cupos` |
+| RF-13 | HU-05 | [10](docs/bpmn/10_submenu_agenda.drawio) | `Cita`, `EstadoCita`, `MotivoCita`, `CitaService.reservar`, `CitaDAO` | `test_dos_veterinarios_dos_cupos` |
 | RF-14 | HU-09 | [3](docs/bpmn/03_agenda_feriados.drawio) | `FeriadoService`, `FeriadosCliente`, `CitaService` | `test_feriado_pide_confirmacion` |
 | RF-15 | HU-06 | [7](docs/bpmn/07_submenu_consultas.drawio) | `Consulta`, `DetalleConsulta`, `RecetaMedica`, `EstadoConsulta`, `ConsultaService` | `test_registrar_detalle_inicia_la_atencion` |
 | RF-16 | HU-06 | — | `Consulta.medicamentos_sin_stock`, `ConsultaService.finalizar_consulta`, `ConsultaDAO.completar` | `test_completar_descuenta_stock` |
 | RF-17 | HU-06 | — | `Consulta.calcular_costo_total_consulta`, `RecetaMedica`, `ConsultaService` | `test_costo_total_consulta` |
 | RF-18 | HU-08 | [2](docs/bpmn/02_submenu_propietarios.drawio) | `Clima`, `WeatherApiCliente`, `ClimaService.revisar_clima_de` | `test_calor_segun_la_raza_registrada` |
 | RF-19 | HU-10 | [4](docs/bpmn/04_auditoria_conectividad.drawio) | `AuditoriaService`, `ConexionDB.revisar_integridad` | `test_una_falla_no_detiene_las_demas` |
-| RF-20 | HU-05 | — | `CitaService.asignar_veterinario`, `CitaDAO.listar_veterinarios_libres` | `test_solo_ofrece_a_los_que_atienden_y_estan_libres` |
+| RF-20 | HU-05 | [10](docs/bpmn/10_submenu_agenda.drawio) | `CitaService.asignar_veterinario`, `CitaDAO.listar_veterinarios_libres` | `test_solo_ofrece_a_los_que_atienden_y_estan_libres` |
 | RF-21 | HU-11 | — | `ConsultaService.recibir_cita`, `ConsultaService.registrar_sin_hora`, `ConsultaDAO.insertar_de_cita` | `test_crea_la_consulta_con_los_datos_de_la_cita` |
 | RF-22 | HU-11 | — | `CitaService.cambiar_hora`, `CitaService.cancelar`, `CitaDAO` | `test_mantiene_al_veterinario_libre_y_suelta_la_hora` |
 
@@ -813,9 +813,8 @@ Una revisión del código (diciembre de 2026) dejó observaciones.
 
 ## Diagramas de Procesos (BPMN 2.0)
 
-Hay un diagrama BPMN por cada opción del 1 al 8 del menú principal. La 9
-(datos de demostración) no es un proceso de la clínica, y la 10 (agenda)
-todavía no tiene el suyo.
+Hay un diagrama BPMN por cada opción del menú principal, menos la 9 (datos de
+demostración), que no es un proceso de la clínica.
 Los archivos están en [`docs/bpmn/`](docs/bpmn/) y se abren en VS Code con la
 extensión **Draw.io Integration**.
 
@@ -829,6 +828,7 @@ extensión **Draw.io Integration**.
 | 6 | [`06_submenu_mascotas.drawio`](docs/bpmn/06_submenu_mascotas.drawio) | Eliminar mascota | Tutor, Recepcionista, Sistema |
 | 7 | [`07_submenu_consultas.drawio`](docs/bpmn/07_submenu_consultas.drawio) | Iniciar atención (registrar diagnóstico) | Tutor, Recepcionista, Veterinario, Sistema |
 | 8 | [`08_dolar_del_dia.drawio`](docs/bpmn/08_dolar_del_dia.drawio) | Ver dólar del día | Recepcionista, Sistema, API mindicador |
+| 10 | [`10_submenu_agenda.drawio`](docs/bpmn/10_submenu_agenda.drawio) | Reservar una hora y asignar veterinario | Tutor, Recepcionista, Sistema, API Feriados |
 
 **Convenciones usadas**
 
@@ -987,6 +987,28 @@ El proceso empieza cuando la recepcionista abre la opción 8, donde el sistema l
 En caso de no existir uno, el sistema pide el dólar a la API, si logra responder con datos correctos el sistema guarda el valor nuevo en la DB, si no responde por falla de conexión, timeout o datos sucios, la aplicación busca igualmente el último valor guardado como respaldo, si no hay uno, aparece el mensaje que no está disponible el valor del dólar.
 
 Cuando hay un valor el sistema lo muestra con fecha y si es un respaldo también se indica con sus datos, para que el recepcionista sepa que el valor no es del día de hoy, finalmente se actualiza el encabezado del menú con su respectiva información
+
+### Opción 10: Reservar una hora y asignar veterinario
+
+Diagrama: [`docs/bpmn/10_submenu_agenda.drawio`](docs/bpmn/10_submenu_agenda.drawio)
+
+**Trazabilidad:** RF-13, RF-20 · HU-05
+
+**Explicación:**
+
+**Participantes:**
+
+- Tutor (participante externo), que pide la hora.
+- Pool de la Clínica VetCare y sus dos carriles: Recepcionista y Sistema.
+- API de feriados (participante externo).
+
+El proceso empieza cuando el tutor pide una hora. La recepcionista ingresa su RUT y el sistema revisa que sea válido y que no tenga otra hora activa. Después ingresa el teléfono y el animal; si ningún veterinario lo atiende, el proceso termina ahí. No se piden datos de la mascota, porque eso se ve cuando llega.
+
+Luego ingresa el motivo y la fecha. El sistema rechaza los domingos, las fechas pasadas y las que van más allá de este mes y los dos siguientes. Si es feriado, la recepcionista decide si hay quien atienda. Con la fecha aceptada se muestran las horas del día, y si ninguna sirve se puede probar con otra fecha.
+
+Al guardar, el sistema revisa todo de nuevo, porque otra ventana pudo tomar el último cupo. Si se guarda, la recepcionista le confirma la hora al tutor y puede asignar al veterinario en el momento, entre los que atienden ese animal y están libres. Si no lo hace, la hora queda por asignar y el menú principal lo avisa.
+
+Las otras opciones de la agenda (recibir, cambiar y cancelar) están descritas en la [Guía de Uso](#8-guía-de-uso-y-ejecución).
 
 ---
 
@@ -1696,7 +1718,7 @@ Sistema Veterinarias/
 │
 ├── docs/                        # Documentación del proyecto
 │   ├── Diagrama_UML_clases.md   # Diagrama de clases UML 2.5 en código PlantUML (con su explicación)
-│   └── bpmn/                    # Un BPMN por opción del menú, de la 1 a la 8 (01_… a 08_….drawio)
+│   └── bpmn/                    # Un BPMN por opción del menú (01_… a 08_… y 10_….drawio)
 │
 ├── models/                      # Dominio: POO, encapsulamiento, invariantes
 │   ├── __init__.py              # Exporta todas las clases
@@ -2496,7 +2518,6 @@ py -X utf8 -m unittest tests.test_mascota_dao -v   # un archivo (-X utf8: tildes
 - **Avisar al dueño** por correo o WhatsApp cuando se le asigna veterinario o
   cambia su hora.
 - **Segunda hora para el mismo RUT**, autorizada por recepción (dos mascotas).
-- **BPMN de la agenda** (opción 10).
 - **Traspaso de una mascota a otro dueño** y **quitar especies a un
   veterinario** (con sus reglas para el historial).
 - Separar el nombre del medicamento en nombre, concentración y unidad.
